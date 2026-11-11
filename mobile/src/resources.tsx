@@ -359,6 +359,12 @@ export function MembersScreen() {
           </View>
         </Card>
       ))}
+      {!loading && !error && data?.length === 0 ? (
+        <Empty
+          title="No members to show yet"
+          body="Family members appear here after their first sign-in."
+        />
+      ) : null}
     </ScrollView>
   );
 }

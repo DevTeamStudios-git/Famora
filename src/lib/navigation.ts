@@ -26,7 +26,7 @@ import type { NavItem } from "@/types/navigation";
 export const mainNavItems: readonly NavItem[] = [
   { title: "Home", href: "/", icon: Home },
   {
-    title: "Agenda",
+    title: "Family Agenda",
     href: "/agenda",
     icon: CalendarDays,
     featureKey: "agenda",
@@ -89,6 +89,12 @@ export const mainNavItems: readonly NavItem[] = [
 
 export const toolsNavItems: readonly NavItem[] = [
   { title: "Tools", href: "/tools", icon: Settings },
+  {
+    title: "Personal Agenda",
+    href: "/agenda/personal",
+    icon: CalendarDays,
+    featureKey: "agenda",
+  },
   {
     title: "Contacts",
     href: "/contacts",

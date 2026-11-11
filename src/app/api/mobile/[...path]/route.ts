@@ -7,6 +7,7 @@ import { modules, type ModuleKey } from "@/lib/workspace";
 import { requireAccess } from "@/server/workspace-access";
 import { resolveEffectivePermissions } from "@/lib/authorization/authorization";
 import { loadWorkspace } from "@/server/queries/workspace";
+import { listFamilyMembers } from "@/server/queries/members";
 import {
   saveWorkspaceItem,
   deleteWorkspaceItem,
@@ -331,21 +332,7 @@ async function handle(request: NextRequest, context: Context) {
           );
         }
         if (resource === "members") {
-          await requireAccess("members.read");
-          return json(
-            await prisma.familyMember.findMany({
-              where: {
-                familyId: access.familyId,
-                status: "ACTIVE",
-                internalRole: { not: "HIDDEN_ADMIN" },
-              },
-              select: {
-                id: true,
-                displayRole: true,
-                user: { select: { displayName: true, avatarUrl: true } },
-              },
-            }),
-          );
+          return json(await listFamilyMembers());
         }
       } else if (request.method === "DELETE" && resource === "workspace") {
         return json(

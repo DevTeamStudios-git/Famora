@@ -11,6 +11,7 @@ import {
 } from "@/server/queries/agenda";
 import { EmptyState } from "@/components/core/empty-state";
 import { AgendaView } from "@/components/agenda/agenda-view";
+import { AgendaTabs } from "@/components/agenda/agenda-tabs";
 import { startOfMonth, endOfMonth, startOfWeek, endOfWeek } from "date-fns";
 import { prisma } from "@/lib/prisma/client";
 
@@ -64,6 +65,7 @@ export default async function AgendaPage() {
 
   return (
     <div className="agenda-full-bleed flex flex-1 min-h-0 flex-col">
+      <AgendaTabs active="family" />
       <AgendaView
         familyId={familyId}
         memberId={memberId}

@@ -16,6 +16,7 @@ import type { Field } from "@/lib/workspace";
 export function EventEditor({
   event,
   date,
+  endDate,
   categories,
   members,
   onSaved,
@@ -23,6 +24,7 @@ export function EventEditor({
 }: {
   event?: AgendaEvent | null;
   date: Date;
+  endDate?: Date | null;
   categories: AgendaEventCategory[];
   members: AgendaMember[];
   onSaved: () => void;
@@ -40,7 +42,7 @@ export function EventEditor({
     { name: "recurrenceRule", label: "Repeat (e.g. FREQ=WEEKLY;COUNT=12)" },
   ];
   const start = new Date(date);
-  start.setMinutes(0, 0, 0);
+  start.setSeconds(0, 0);
   const values: Record<string, string | boolean> = event
     ? {
         title: event.title,
@@ -55,7 +57,7 @@ export function EventEditor({
       }
     : {
         startAt: start.toISOString(),
-        endAt: new Date(start.getTime() + 3600000).toISOString(),
+        endAt: (endDate ?? new Date(start.getTime() + 3600000)).toISOString(),
       };
   return (
     <div className="space-y-4">

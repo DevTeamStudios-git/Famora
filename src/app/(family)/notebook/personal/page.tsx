@@ -1,4 +1,4 @@
-import { WorkspacePage } from "@/components/core/workspace-page";
+import { NotebookPage } from "@/components/notebook/notebook-page";
 export default function Page() {
-  return <WorkspacePage kind="personal" />;
+  return <NotebookPage scope="personal" />;
 }

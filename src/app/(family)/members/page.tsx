@@ -1,21 +1,13 @@
-import { requireAccess } from "@/server/workspace-access";
-import { prisma } from "@/lib/prisma/client";
-import { getDisplayRoleLabel } from "@/lib/authorization/roles";
+import { DISPLAY_ROLE_LABELS } from "@/lib/authorization/roles";
+import { listFamilyMembers } from "@/server/queries/members";
+import {
+  Avatar,
+  AvatarFallback,
+  AvatarImage,
+  initialsOf,
+} from "@/components/ui/avatar";
 export default async function Page() {
-  const access = await requireAccess("members.read");
-  const members = await prisma.familyMember.findMany({
-    where: {
-      familyId: access.familyId,
-      status: "ACTIVE",
-      internalRole: { not: "HIDDEN_ADMIN" },
-    },
-    select: {
-      id: true,
-      internalRole: true,
-      user: { select: { displayName: true, bio: true } },
-    },
-    orderBy: { joinedAt: "asc" },
-  });
+  const members = await listFamilyMembers();
   return (
     <div className="space-y-5">
       <h1 className="text-2xl font-semibold">Family Members</h1>
@@ -25,14 +17,34 @@ export default async function Page() {
             className="space-y-2 rounded-xl border bg-card p-5"
             key={m.id}
           >
-            <h2 className="font-semibold">{m.user.displayName}</h2>
-            <p className="text-xs text-muted-foreground">
-              {getDisplayRoleLabel(m.internalRole)}
-            </p>
+            <div className="flex items-center gap-3">
+              <Avatar>
+                {m.user.avatarUrl ? (
+                  <AvatarImage src={m.user.avatarUrl} alt="" />
+                ) : null}
+                <AvatarFallback>
+                  {initialsOf(m.user.displayName)}
+                </AvatarFallback>
+              </Avatar>
+              <div>
+                <h2 className="font-semibold">{m.user.displayName}</h2>
+                <p className="text-xs text-muted-foreground">
+                  {DISPLAY_ROLE_LABELS[m.displayRole]}
+                </p>
+              </div>
+            </div>
             <p className="text-sm">{m.user.bio}</p>
           </article>
         ))}
       </div>
+      {members.length === 0 ? (
+        <div className="rounded-xl border bg-card p-6">
+          <h2 className="font-medium">No members to show yet</h2>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Family members appear here after their first sign-in.
+          </p>
+        </div>
+      ) : null}
     </div>
   );
 }

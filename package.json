@@ -20,6 +20,7 @@
     "db:seed": "prisma db seed",
     "db:migrate": "prisma migrate dev",
     "db:push": "prisma db push",
+    "tempo:dev": "npm --prefix ../tempo-agenda-production/tempo run dev -- -p 3100",
     "android:apk": "node scripts/android-apk.mjs",
     "android:apk:debug": "node scripts/android-apk.mjs --debug",
     "test:android": "node scripts/android-test.mjs",

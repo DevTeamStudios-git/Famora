@@ -16,6 +16,10 @@ import {
   Video,
   MoreHorizontal,
   Home,
+  BookOpen,
+  Search,
+  Download,
+  CalendarClock,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -69,8 +73,10 @@ import {
   updateAgendaEvent,
 } from "@/server/actions/agenda";
 import { packIntervals, blockStyle } from "@/lib/agenda/layout";
+import { exportSchedule, scheduleMatches } from "@/lib/agenda/tempo-family";
+import { FamilyBookView, FamilyTimeFinder } from "@/components/agenda/family-planner";
 
-type ViewMode = "day" | "week" | "month" | "year" | "agenda";
+type ViewMode = "day" | "week" | "month" | "year" | "agenda" | "book";
 
 const SIDEBAR_WIDTH = 280;
 const SIDEBAR_COLLAPSED_WIDTH = 56;
@@ -114,10 +120,14 @@ export function AgendaView({
   const [leftPanelOpen, setLeftPanelOpen] = React.useState(true);
   const [showCreatePopover, setShowCreatePopover] = React.useState(false);
   const [createDate, setCreateDate] = React.useState<Date | null>(null);
+  const [createEndDate, setCreateEndDate] = React.useState<Date | null>(null);
+  const [search, setSearch] = React.useState("");
+  const [memberFilter, setMemberFilter] = React.useState("all");
+  const [plannerOpen, setPlannerOpen] = React.useState(false);
+  const [planningEvents, setPlanningEvents] = React.useState<AgendaEvent[] | null>(null);
+  const [planningError, setPlanningError] = React.useState("");
   const DEFAULT_CALENDARS: AgendaEventCategory[] = [
     { id: "family-default", familyId, name: "Family", color: "#4285F4" },
-    { id: "birthdays-default", familyId, name: "Birthdays", color: "#34A853" },
-    { id: "tasks-default", familyId, name: "Tasks", color: "#FBBC05" },
   ];
   const displayCategories =
     categories.length > 0 ? categories : DEFAULT_CALENDARS;
@@ -162,8 +172,8 @@ export function AgendaView({
         return { start, end: endOfWeek(start, { weekStartsOn: 1 }) };
       }
       case "month": {
-        const start = startOfMonth(date);
-        return { start, end: endOfMonth(date) };
+        const start = startOfWeek(startOfMonth(date), { weekStartsOn: 1 });
+        return { start, end: endOfWeek(endOfMonth(date), { weekStartsOn: 1 }) };
       }
       case "year": {
         const start = startOfYear(date);
@@ -173,6 +183,8 @@ export function AgendaView({
         const start = startOfDay(date);
         return { start, end: addDays(start, 30) };
       }
+      case "book":
+        return { start: startOfDay(date), end: endOfDay(addDays(date, 1)) };
     }
   }, [view, currentDate]);
 
@@ -202,10 +214,11 @@ export function AgendaView({
       window.clearInterval(interval);
     };
   }, [rangeStartISO, rangeEndISO]);
-  const openCreate = (date = currentDate) => {
+  const openCreate = (date = currentDate, endDate: Date | null = null) => {
     if (permissions.canCreate) {
       setEditingEvent(null);
       setCreateDate(date);
+      setCreateEndDate(endDate);
       setShowCreatePopover(true);
     }
   };
@@ -342,9 +355,11 @@ export function AgendaView({
     return byCalendar.filter((e) => {
       const eventStart = new Date(e.startAt);
       const eventEnd = new Date(e.endAt);
-      return eventStart <= rangeEnd && eventEnd >= rangeStart;
+      return eventStart <= rangeEnd && eventEnd > rangeStart &&
+        scheduleMatches(e, search) &&
+        (memberFilter === "all" || e.createdByMemberId === memberFilter || e.attendees.some((attendee) => attendee.memberId === memberFilter));
     });
-  }, [events, rangeStart, rangeEnd, visibleCalendars, categories.length]);
+  }, [events, rangeStart, rangeEnd, visibleCalendars, categories.length, search, memberFilter]);
 
   const toggleCalendarVisibility = (categoryId: string) => {
     setVisibleCalendars((prev) => {
@@ -372,10 +387,29 @@ export function AgendaView({
       case "agenda":
         setCurrentDate((d) => addDays(d, delta * 7));
         break;
+      case "book":
+        setCurrentDate((d) => addDays(d, delta * 2));
+        break;
     }
   };
 
   const goToToday = () => setCurrentDate(new Date());
+  const openPlanner = () => {
+    setPlannerOpen(true);
+    setPlanningEvents(null);
+    setPlanningError("");
+    void fetchAgendaRange(startOfDay(currentDate).toISOString(), endOfDay(addDays(currentDate, 30)).toISOString())
+      .then(setPlanningEvents)
+      .catch(() => setPlanningError("Could not load availability. Close this dialog and try again."));
+  };
+  const downloadCalendar = () => {
+    const url = URL.createObjectURL(new Blob([exportSchedule(visibleEvents)], { type: "text/calendar;charset=utf-8" }));
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = `famora-family-${format(currentDate, "yyyy-MM-dd")}.ics`;
+    anchor.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
 
   const getEventStyle = (event: AgendaEvent) => {
     const cat = (categories.length > 0 ? categories : DEFAULT_CALENDARS).find(
@@ -864,6 +898,8 @@ export function AgendaView({
         return renderMonthView();
       case "agenda":
         return renderAgendaView();
+      case "book":
+        return <FamilyBookView day={currentDate} events={visibleEvents} canCreate={permissions.canCreate} onCreate={openCreate} onSelect={setSelectedEvent} />;
       case "year":
         return (
           <div className="grid gap-4 overflow-auto p-4 sm:grid-cols-2 xl:grid-cols-3">
@@ -882,7 +918,7 @@ export function AgendaView({
                 <h2 className="font-semibold">{format(date, "MMMM")}</h2>
                 <p className="text-sm text-muted-foreground">
                   {
-                    events.filter((e) => isSameMonth(new Date(e.startAt), date))
+                    visibleEvents.filter((e) => isSameMonth(new Date(e.startAt), date))
                       .length
                   }{" "}
                   events
@@ -959,6 +995,8 @@ export function AgendaView({
                 return (
                   <button
                     key={d}
+                    aria-label={format(day, "EEEE, MMMM d, yyyy")}
+                    aria-pressed={isSameDay(day, currentDate)}
                     onClick={() => setCurrentDate(day)}
                     className={cn(
                       "aspect-square rounded-lg text-sm font-medium transition-colors",
@@ -995,11 +1033,13 @@ export function AgendaView({
         return format(currentDate, "yyyy");
       case "agenda":
         return `Next 30 days from ${format(currentDate, "MMM d")}`;
+      case "book":
+        return `${format(currentDate, "MMM d")} – ${format(addDays(currentDate, 1), "MMM d, yyyy")}`;
     }
   };
 
   return (
-    <div className="flex h-full flex-col bg-background overflow-hidden">
+    <div className="flex h-full min-h-[640px] flex-col overflow-hidden rounded-2xl border bg-background shadow-sm">
       <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-4 p-2 sm:p-4 border-b border-border bg-background/80 backdrop-blur-sm sticky top-0 z-10 flex-shrink-0">
         <div className="flex items-center gap-2 sm:gap-3">
           <Button
@@ -1012,10 +1052,10 @@ export function AgendaView({
             <Calendar className="h-4 w-4 sm:h-5 sm:w-5" />
           </Button>
           <div className="hidden sm:flex items-center gap-2">
-            <span className="text-base sm:text-lg font-semibold">Famora</span>
+            <span className="text-base sm:text-lg font-semibold">Family Agenda</span>
             <Separator className="h-6 hidden sm:block" orientation="vertical" />
             <span className="text-base sm:text-lg font-medium text-muted-foreground hidden md:inline">
-              Agenda
+              Tempo for families
             </span>
           </div>
         </div>
@@ -1075,7 +1115,7 @@ export function AgendaView({
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent className="w-40" align="end">
-              {(["day", "week", "month", "year", "agenda"] as ViewMode[]).map(
+              {(["day", "week", "month", "year", "agenda", "book"] as ViewMode[]).map(
                 (v) => (
                   <DropdownMenuItem
                     key={v}
@@ -1087,6 +1127,7 @@ export function AgendaView({
                     {v === "month" && <CalendarDays className="mr-2 h-4 w-4" />}
                     {v === "year" && <Calendar className="mr-2 h-4 w-4" />}
                     {v === "agenda" && <List className="mr-2 h-4 w-4" />}
+                    {v === "book" && <BookOpen className="mr-2 h-4 w-4" />}
                     {v.charAt(0).toUpperCase() + v.slice(1)}
                   </DropdownMenuItem>
                 ),
@@ -1105,6 +1146,12 @@ export function AgendaView({
             <span className="sm:hidden">Create</span>
           </Button>
         </div>
+      </div>
+      <div className="flex flex-wrap items-center gap-3 border-b bg-muted/20 px-4 py-3">
+        <div className="relative min-w-48 flex-1"><Search className="absolute left-3 top-3 size-4 text-muted-foreground" /><Input aria-label="Search family events" placeholder="Search this calendar view" value={search} onChange={(event) => setSearch(event.target.value)} className="pl-9" /></div>
+        <select aria-label="Filter by family member" className="h-10 max-w-48 rounded-md border bg-background px-3 text-sm" value={memberFilter} onChange={(event) => setMemberFilter(event.target.value)}><option value="all">Everyone</option><option value={memberId}>My events</option>{members.filter((member) => member.id !== memberId).map((member) => <option key={member.id} value={member.id}>{member.displayName}</option>)}</select>
+        {permissions.canCreate && <Button variant="outline" size="sm" onClick={openPlanner}><CalendarClock className="mr-2 size-4" />Find a time</Button>}
+        <Button variant="ghost" size="sm" onClick={downloadCalendar} disabled={visibleEvents.length === 0}><Download className="mr-2 size-4" />Export view</Button>
       </div>
       <div className="flex-1 flex overflow-hidden">
         <aside
@@ -1202,7 +1249,7 @@ export function AgendaView({
           </main>
         </div>
 
-        <aside className="hidden lg:block w-80 border-l border-border bg-card flex-shrink-0">
+        <aside className={cn("hidden w-80 border-l border-border bg-card flex-shrink-0", selectedEvent && "lg:block")}>
           {selectedEvent && (
             <div className="flex-1 flex flex-col overflow-y-auto p-4 space-y-4">
               <div className="flex items-start justify-between">
@@ -1305,6 +1352,7 @@ export function AgendaView({
             key={editingEvent?.id ?? createDate?.toISOString() ?? "new"}
             event={editingEvent}
             date={createDate ?? currentDate}
+            endDate={createEndDate}
             categories={categories}
             members={members}
             canDelete={
@@ -1383,7 +1431,12 @@ export function AgendaView({
             </div>
           )}
         </DialogContent>
-      </Dialog>{" "}
+      </Dialog>
+      <Dialog open={plannerOpen} onOpenChange={setPlannerOpen}>
+        <DialogContent><DialogHeader><DialogTitle>Find a family time</DialogTitle></DialogHeader>
+          {planningError ? <p role="alert" className="text-sm text-destructive">{planningError}</p> : planningEvents ? <FamilyTimeFinder day={currentDate} events={planningEvents} onCreate={(start, end) => { setPlannerOpen(false); openCreate(start, end); }} /> : <p role="status" className="py-8 text-center text-sm text-muted-foreground">Checking the next 30 days…</p>}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

@@ -15,6 +15,7 @@ import {
   Vote,
   LayoutGrid,
   List,
+  Eye,
 } from "lucide-react";
 import {
   modules,
@@ -29,6 +30,7 @@ import {
 } from "@/server/actions/workspace";
 import { Refresh } from "@/components/core/refresh";
 import { NotebookHistory } from "@/components/core/notebook-history";
+import { MultiFileViewer } from "@/components/files/multi-file-viewer";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -160,6 +162,7 @@ export function Workspace({
   const [pending, startTransition] = useTransition();
   const [status, setStatus] = useState("all");
   const [layout, setLayout] = useState<"grid" | "list">("grid");
+  const [viewerIndex, setViewerIndex] = useState<number | null>(null);
   const [optimisticItems, changeItems] = useOptimistic(
     items,
     applyWorkspaceChange,
@@ -183,6 +186,7 @@ export function Workspace({
       (status === "all" || i.values.status === status),
   );
   const draft = editor && editor !== "new" ? editor : null;
+  const viewerFiles = (kind === "files" ? visible : []).filter((i) => !!i.url);
   const editing = draft && draft.id !== "new" ? draft : null;
   return (
     <div className="space-y-5">
@@ -308,9 +312,23 @@ export function Workspace({
               {item.body}
             </p>
             {item.url && kind === "files" && (
-              <a href={item.url} className="text-sm text-primary underline">
-                Download file
-              </a>
+              <div className="flex items-center gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() =>
+                    setViewerIndex(
+                      viewerFiles.findIndex((f) => f.id === item.id),
+                    )
+                  }
+                >
+                  <Eye className="h-4 w-4" />
+                  View
+                </Button>
+                <a href={item.url} className="text-sm text-primary underline">
+                  Download file
+                </a>
+              </div>
             )}
             {item.options && (
               <div className="space-y-2">
@@ -515,6 +533,14 @@ export function Workspace({
           )}
         </DialogContent>
       </Dialog>
+      {viewerIndex !== null && viewerFiles[viewerIndex] && (
+        <MultiFileViewer
+          files={viewerFiles}
+          index={viewerIndex}
+          onIndexChange={setViewerIndex}
+          onClose={() => setViewerIndex(null)}
+        />
+      )}
     </div>
   );
 }
