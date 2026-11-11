@@ -74,6 +74,22 @@ def enableProguardInReleaseBuilds = false
  */
 def jscFlavor = 'io.github.react-native-community:jsc-android:2026004.+'
 
+/** Release signing input: Gradle property first, then environment variable. */
+def releaseSigningValue(String name) {
+    def value = project.findProperty(name) ?: System.getenv(name)
+    return value ? value.toString() : null
+}
+
+// Fail release builds loudly instead of producing an unsigned or debug-signed APK.
+gradle.taskGraph.whenReady { graph ->
+    def buildsRelease = graph.allTasks.any { it.project == project && it.name.toLowerCase().contains('release') }
+    def missing = ['FAMORA_RELEASE_STORE_FILE', 'FAMORA_RELEASE_STORE_PASSWORD', 'FAMORA_RELEASE_KEY_ALIAS', 'FAMORA_RELEASE_KEY_PASSWORD']
+        .findAll { !releaseSigningValue(it) }
+    if (buildsRelease && missing) {
+        throw new GradleException("Release signing is not configured. Set ${missing.join(', ')} (environment or ~/.gradle/gradle.properties). The public debug key is never used for release builds.")
+    }
+}
+
 android {
     ndkVersion rootProject.ext.ndkVersion
     buildToolsVersion rootProject.ext.buildToolsVersion
@@ -95,15 +111,27 @@ android {
             keyAlias 'androiddebugkey'
             keyPassword 'android'
         }
+        // Release builds must be signed with the family's private upload key.
+        // The committed debug.keystore is public, so an APK signed with it
+        // could be impersonated by anyone (and installed as an "update").
+        // Supply the key via environment variables or ~/.gradle/gradle.properties;
+        // never commit the keystore or its passwords.
+        if (releaseSigningValue('FAMORA_RELEASE_STORE_FILE')) {
+            release {
+                storeFile file(releaseSigningValue('FAMORA_RELEASE_STORE_FILE'))
+                storePassword releaseSigningValue('FAMORA_RELEASE_STORE_PASSWORD')
+                keyAlias releaseSigningValue('FAMORA_RELEASE_KEY_ALIAS')
+                keyPassword releaseSigningValue('FAMORA_RELEASE_KEY_PASSWORD')
+            }
+        }
     }
     buildTypes {
         debug {
             signingConfig signingConfigs.debug
         }
         release {
-            // Caution! In production, you need to generate your own keystore file.
-            // see https://reactnative.dev/docs/signed-apk-android.
-            signingConfig signingConfigs.debug
+            // Never fall back to the public debug key: see signingConfigs.release.
+            signingConfig signingConfigs.findByName('release')
             minifyEnabled enableProguardInReleaseBuilds
             proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
         }

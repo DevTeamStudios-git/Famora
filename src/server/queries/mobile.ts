@@ -1,5 +1,6 @@
 import "server-only";
 import { prisma } from "@/lib/prisma/client";
+import { listAuditEntries } from "@/server/queries/audit";
 import { requireAccess } from "@/server/workspace-access";
 import { hasPermission } from "@/lib/authorization/authorization";
 import {
@@ -216,24 +217,12 @@ export async function mobileAdmin(section: string) {
     links.push({ title: "Moderate family chat", path: "/chat" });
   } else if (section === "audit-log") {
     title = "Audit log";
-    const rows = await prisma.auditLog.findMany({
-      where: {
-        familyId,
-        actorRole: { not: "HIDDEN_ADMIN" },
-        OR: [
-          { targetMemberId: null },
-          { target: { internalRole: { not: "HIDDEN_ADMIN" } } },
-        ],
-      },
-      select: { id: true, action: true, result: true, createdAt: true },
-      orderBy: { createdAt: "desc" },
-      take: 100,
-    });
+    const rows = await listAuditEntries(familyId);
     items.push(
       ...rows.map((r) => ({
         id: r.id,
         title: r.action,
-        body: `${r.result} · ${r.createdAt.toISOString()}`,
+        body: `${r.result} · ${r.actor} · ${r.createdAt.toISOString()}`,
       })),
     );
   } else if (section === "overview") {

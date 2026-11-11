@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { requireAccess } from "@/server/workspace-access";
 import { prisma } from "@/lib/prisma/client";
+import { listAuditEntries } from "@/server/queries/audit";
 import { administer } from "@/server/actions/admin";
 import { ActionForm } from "@/components/core/action-form";
 import { FormField } from "@/components/core/workspace";
@@ -313,19 +314,7 @@ export async function AdminPage({ section }: { section: string }) {
     );
   }
   if (section === "audit-log") {
-    const rows = await prisma.auditLog.findMany({
-      where: {
-        familyId,
-        actorRole: { not: "HIDDEN_ADMIN" },
-        OR: [
-          { targetMemberId: null },
-          { target: { internalRole: { not: "HIDDEN_ADMIN" } } },
-        ],
-      },
-      select: { id: true, action: true, result: true, createdAt: true },
-      orderBy: { createdAt: "desc" },
-      take: 100,
-    });
+    const rows = await listAuditEntries(familyId);
     return (
       <div className="space-y-4">
         <h1 className="text-xl font-semibold">Audit Log</h1>
@@ -334,7 +323,7 @@ export async function AdminPage({ section }: { section: string }) {
           <article className="rounded-lg border p-3 text-sm" key={r.id}>
             {r.action} · {r.result}
             <p className="text-xs text-muted-foreground">
-              {r.createdAt.toLocaleString()}
+              {r.actor} · {r.createdAt.toLocaleString()}
             </p>
           </article>
         ))}

@@ -51,8 +51,10 @@ These checks do not imply that every planned feature below has been implemented.
 Every new server mutation validates inputs and resolves current membership and
 permissions. Family resources are scoped by family; personal notebooks by owner;
 DMs by participation. Access changes require explicit confirmation in the app.
-Hidden-admin roles are excluded from member/admin selection lists and audit
-projections; only the holder's role settings disclose their own internal role.
+Hidden-admin roles are excluded from member/admin selection lists; only the
+holder's role settings disclose their own internal role in family-facing UI.
+The audit log (visible only with `audit.read`) lists every administrative
+action with its actor, labelling Hidden Admin actions so they stay accountable.
 
 ## Verification
 
