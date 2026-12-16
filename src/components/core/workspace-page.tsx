@@ -17,8 +17,8 @@ export async function WorkspacePage({ kind }: { kind: ModuleKey }) {
   }
   if (unavailable || !data)
     return (
-      <div className="space-y-3 rounded-xl border p-6">
-        <h1 className="text-xl font-semibold">Tool unavailable</h1>
+      <div className="max-w-xl space-y-2 rounded-2xl border border-border bg-card p-6">
+        <h1 className="text-lg font-medium">Tool unavailable</h1>
         <p className="text-sm text-muted-foreground">{unavailable}</p>
       </div>
     );

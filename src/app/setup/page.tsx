@@ -19,7 +19,7 @@ export default function SetupPage() {
 
   return (
     <div className="mx-auto w-full max-w-2xl pt-16">
-      <Card className="shadow-popover">
+      <Card>
         <CardHeader>
           <CardTitle>Famora is not configured yet</CardTitle>
           <CardDescription>

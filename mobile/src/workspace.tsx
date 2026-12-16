@@ -29,6 +29,7 @@ import {
   notifyError,
   styles,
   usePalette,
+  radius,
 } from './ui';
 import { optimisticItem, toMultipart } from './model';
 import { download } from './native';
@@ -243,7 +244,7 @@ export function WorkspaceScreen({ kind }: { kind: string }) {
               <Image
                 source={{ uri: item.url }}
                 accessibilityLabel={item.title}
-                style={{ height: 190, borderRadius: 16, width: '100%' }}
+                style={{ height: 190, borderRadius: radius.chip + 4, width: '100%' }}
               />
             ) : null}
             <Label style={{ fontSize: 19, fontWeight: '500' }}>
@@ -277,7 +278,7 @@ export function WorkspaceScreen({ kind }: { kind: string }) {
                   void vote(item, option.id);
                 }}
               >
-                {option.mine ? '✓ ' : ''}
+                {option.mine ? 'Your vote · ' : ''}
                 {option.label} · {option.votes}
               </Button>
             ))}

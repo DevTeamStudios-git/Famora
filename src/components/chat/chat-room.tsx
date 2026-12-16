@@ -418,7 +418,7 @@ export function ChatRoom({
           : null;
 
   return (
-    <div className="flex h-[calc(100dvh-8rem)] flex-col overflow-hidden rounded-xl border border-border bg-card">
+    <div className="flex h-[calc(100dvh-var(--topbar-height)-9rem)] min-h-[420px] flex-col overflow-hidden rounded-2xl border border-border bg-card max-sm:h-[calc(100dvh-var(--topbar-height)-11rem)]">
       {!connected ? (
         <div className="flex items-center gap-2 border-b border-border bg-muted px-3 py-1.5 text-xs text-muted-foreground">
           <WifiOff className="h-3.5 w-3.5" aria-hidden />
@@ -460,7 +460,7 @@ export function ChatRoom({
                     {message.body ||
                       (message.deletedAt ? "This message was deleted." : "")}
                   </span>
-                  <span className="shrink-0 text-[10px] text-muted-foreground">
+                  <span className="shrink-0 text-[11px] text-muted-foreground">
                     {new Date(message.createdAt).toLocaleDateString(undefined, {
                       month: "short",
                       day: "numeric",

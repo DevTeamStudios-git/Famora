@@ -40,7 +40,7 @@ export function UserMenu({ user }: UserMenuProps) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="icon" className="rounded-full" aria-label="Account menu">
+        <Button variant="ghost" size="icon" className="rounded-full p-0" aria-label="Account menu">
           <Avatar className="h-8 w-8">
             {user.avatarUrl ? (
               <AvatarImage src={user.avatarUrl} alt={user.name} />
@@ -52,7 +52,7 @@ export function UserMenu({ user }: UserMenuProps) {
       <DropdownMenuContent align="end" className="w-64">
         <DropdownMenuLabel className="font-normal">
           <div className="flex flex-col gap-0.5">
-            <span className="text-sm font-semibold text-foreground">{user.name}</span>
+            <span className="text-sm font-medium text-foreground">{user.name}</span>
             <span className="text-xs text-muted-foreground">{user.email}</span>
             <span className="mt-1 text-xs text-muted-foreground">
               {user.displayRoleLabel}

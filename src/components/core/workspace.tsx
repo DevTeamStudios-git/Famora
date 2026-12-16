@@ -16,6 +16,7 @@ import {
   LayoutGrid,
   List,
   Eye,
+  Check,
 } from "lucide-react";
 import {
   modules,
@@ -161,7 +162,11 @@ export function Workspace({
   const [deleting, setDeleting] = useState<WorkspaceItem | null>(null);
   const [pending, startTransition] = useTransition();
   const [status, setStatus] = useState("all");
-  const [layout, setLayout] = useState<"grid" | "list">("grid");
+  const [layout, setLayout] = useState<"grid" | "list">(
+    kind === "memories" || kind === "recipes" || kind === "polls"
+      ? "grid"
+      : "list",
+  );
   const [viewerIndex, setViewerIndex] = useState<number | null>(null);
   const [optimisticItems, changeItems] = useOptimistic(
     items,
@@ -191,16 +196,18 @@ export function Workspace({
   return (
     <div className="space-y-5">
       <Refresh />
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="workspace-heading">
-          <span className="workspace-symbol">
-            <Icon className="h-6 w-6" />
-          </span>
-          <div>
-            <h1 className="text-2xl font-medium tracking-tight sm:text-3xl">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div className="flex min-w-0 items-start gap-3">
+          <Icon
+            className="mt-2 h-5 w-5 shrink-0 text-muted-foreground"
+            strokeWidth={1.75}
+            aria-hidden
+          />
+          <div className="min-w-0">
+            <h1 className="text-[26px] font-medium leading-tight sm:text-[28px]">
               {config.title}
             </h1>
-            <p className="text-sm text-muted-foreground">
+            <p className="mt-0.5 text-sm tabular-nums text-muted-foreground">
               {kind === "personal"
                 ? "Notes visible only to you."
                 : `${optimisticItems.length} ${optimisticItems.length === 1 ? "item" : "items"} in your family workspace.`}
@@ -219,9 +226,12 @@ export function Workspace({
           </Button>
         )}
       </div>
-      <div className="flex flex-wrap items-center gap-3 rounded-2xl bg-muted/60 p-3">
-        <div className="relative max-w-md flex-1">
-          <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
+      <div className="flex flex-wrap items-center gap-2 border-b border-border pb-4">
+        <div className="relative w-full sm:w-auto sm:max-w-md sm:flex-1">
+          <Search
+            className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-muted-foreground"
+            aria-hidden
+          />
           <Input
             className="pl-9"
             aria-label={`Search ${config.title}`}
@@ -245,10 +255,11 @@ export function Workspace({
             ))}
           </select>
         )}
-        <div className="ml-auto flex gap-1">
+        <div className="ml-auto flex gap-0.5 rounded-lg bg-secondary p-0.5">
           <Button
-            size="icon"
-            variant={layout === "grid" ? "secondary" : "ghost"}
+            size="iconSm"
+            variant="ghost"
+            className={layout === "grid" ? "bg-card text-foreground shadow-sm hover:bg-card" : "text-muted-foreground"}
             aria-label="Grid view"
             aria-pressed={layout === "grid"}
             onClick={() => setLayout("grid")}
@@ -256,8 +267,9 @@ export function Workspace({
             <LayoutGrid />
           </Button>
           <Button
-            size="icon"
-            variant={layout === "list" ? "secondary" : "ghost"}
+            size="iconSm"
+            variant="ghost"
+            className={layout === "list" ? "bg-card text-foreground shadow-sm hover:bg-card" : "text-muted-foreground"}
             aria-label="List view"
             aria-pressed={layout === "list"}
             onClick={() => setLayout("list")}
@@ -267,29 +279,29 @@ export function Workspace({
         </div>
       </div>
       {!visible.length && (
-        <div className="rounded-xl border border-dashed p-12 text-center text-muted-foreground">
+        <div className="rounded-2xl border border-dashed border-border px-6 py-14 text-center text-sm text-muted-foreground">
           {query || status !== "all"
             ? "No matching items."
             : "Nothing here yet. Add the first item to get started."}
         </div>
       )}
       <div
-        className={`workspace-grid grid gap-4 ${layout === "grid" ? "md:grid-cols-2 xl:grid-cols-3" : "grid-cols-1"}`}
+        className={`workspace-grid grid ${layout === "grid" ? "gap-4 md:grid-cols-2 xl:grid-cols-3" : "gap-2 grid-cols-1"}`}
       >
         {visible.map((item) => (
           <article
             key={item.id}
             aria-busy={item.values.__pending === true}
-            className="flex min-w-0 flex-col gap-3 rounded-xl border bg-card p-5 shadow-sm"
+            className={`flex min-w-0 flex-col rounded-2xl border bg-card ${layout === "grid" ? "gap-3 p-5" : "gap-2 px-5 py-4"}`}
           >
             {item.url && item.mediaType?.startsWith("image/") && (
               <Image
                 width={480}
-                height={192}
+                height={360}
                 unoptimized
                 src={item.url}
                 alt={item.title}
-                className="h-48 w-full rounded-lg object-cover"
+                className={`w-full rounded-xl bg-muted object-cover ${kind === "memories" ? "aspect-[4/3]" : "aspect-[16/9]"}`}
               />
             )}
             {item.url && item.mediaType?.startsWith("video/") && (
@@ -297,20 +309,30 @@ export function Workspace({
                 src={item.url}
                 controls
                 preload="metadata"
-                className="w-full rounded-lg"
+                className="w-full rounded-xl bg-muted"
               />
             )}
             <div>
-              <h2 className="break-words font-semibold">{item.title}</h2>
+              <h2 className="break-words text-[15px] font-medium leading-snug">
+                {item.title}
+              </h2>
               {item.detail && (
-                <p className="mt-1 text-xs text-muted-foreground">
+                <p className="mt-1 text-[13px] tabular-nums text-muted-foreground">
                   {item.detail}
                 </p>
               )}
             </div>
-            <p className="whitespace-pre-wrap break-words text-sm text-muted-foreground">
-              {item.body}
-            </p>
+            {item.body ? (
+              <p
+                className={
+                  kind === "notebook" || kind === "personal"
+                    ? "ruled-surface line-clamp-6 whitespace-pre-wrap break-words rounded-md text-sm text-foreground/85"
+                    : "line-clamp-6 whitespace-pre-wrap break-words text-sm text-muted-foreground"
+                }
+              >
+                {item.body}
+              </p>
+            ) : null}
             {item.url && kind === "files" && (
               <div className="flex items-center gap-2">
                 <Button
@@ -325,18 +347,26 @@ export function Workspace({
                   <Eye className="h-4 w-4" />
                   View
                 </Button>
-                <a href={item.url} className="text-sm text-primary underline">
+                <a
+                  href={item.url}
+                  className="text-sm font-medium text-primary underline-offset-4 hover:underline"
+                >
                   Download file
                 </a>
               </div>
             )}
             {item.options && (
-              <div className="space-y-2">
-                {item.options.map((option) => (
+              <div className="space-y-1.5">
+                {item.options.map((option) => {
+                  const total =
+                    item.options?.reduce((sum, o) => sum + o.votes, 0) ?? 0;
+                  const share = total ? (option.votes / total) * 100 : 0;
+                  return (
                   <Button
                     key={option.id}
-                    variant={option.mine ? "default" : "outline"}
-                    className="h-auto w-full justify-between whitespace-normal py-2"
+                    variant="outline"
+                    aria-pressed={option.mine}
+                    className={`relative h-auto w-full justify-between overflow-hidden whitespace-normal py-2 text-left ${option.mine ? "border-primary/50" : ""}`}
                     disabled={
                       pending ||
                       item.values.__pending === true ||
@@ -360,16 +390,26 @@ export function Workspace({
                       })
                     }
                   >
-                    <span>
+                    <span
+                      aria-hidden
+                      className={`absolute inset-y-0 left-0 ${option.mine ? "bg-accent" : "bg-muted"}`}
+                      style={{ width: `${share}%` }}
+                    />
+                    <span className="relative flex items-center gap-1.5">
+                      {option.mine ? (
+                        <Check className="text-primary" aria-label="Your vote" />
+                      ) : null}
                       {option.label}
-                      {option.mine ? " ✓" : ""}
                     </span>
-                    <span className="ml-3">{option.votes}</span>
+                    <span className="relative ml-3 tabular-nums text-muted-foreground">
+                      {option.votes}
+                    </span>
                   </Button>
-                ))}
+                  );
+                })}
               </div>
             )}
-            <div className="mt-auto flex gap-2 pt-2">
+            <div className="mt-auto flex flex-wrap gap-1.5 pt-1">
               {(kind === "notebook" || kind === "personal") && (
                 <NotebookHistory
                   pageId={item.id}
@@ -526,7 +566,11 @@ export function Workspace({
                 });
               }}
             >
-              <Button type="submit" disabled={pending}>
+              <Button
+                type="submit"
+                variant={kind === "polls" ? "default" : "destructive"}
+                disabled={pending}
+              >
                 {kind === "polls" ? "Close poll" : "Confirm delete"}
               </Button>
             </form>

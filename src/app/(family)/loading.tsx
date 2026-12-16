@@ -1,13 +1,15 @@
 export default function Loading() {
   return (
-    <div className="space-y-7 p-1" role="status" aria-label="Loading workspace">
-      <div className="h-8 w-56 animate-pulse rounded-full bg-muted" />
-      <div className="h-12 max-w-xl animate-pulse rounded-full bg-muted" />
+    <div className="space-y-6" role="status" aria-label="Loading workspace">
+      <div className="space-y-2 border-b border-border pb-6">
+        <div className="h-3.5 w-40 animate-pulse rounded bg-muted" />
+        <div className="h-7 w-64 animate-pulse rounded-md bg-muted" />
+      </div>
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         {Array.from({ length: 6 }, (_, index) => (
           <div
             key={index}
-            className="h-44 animate-pulse rounded-3xl bg-muted/70"
+            className="h-40 animate-pulse rounded-2xl bg-muted/70"
           />
         ))}
       </div>

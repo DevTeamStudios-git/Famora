@@ -6,6 +6,8 @@ import { hasPermission } from "@/lib/authorization/authorization";
 import { Refresh } from "@/components/core/refresh";
 import { preferencesForUser } from "@/server/queries/preferences";
 import { redirect } from "next/navigation";
+import { EmptyState } from "@/components/core/empty-state";
+import { SectionHeader, StatusLabel } from "@/components/core/page-header";
 import {
   BookOpen,
   CalendarDays,
@@ -14,6 +16,7 @@ import {
   Folder,
   Images,
   LayoutGrid,
+  MapPin,
   ListChecks,
   Megaphone,
   MessagesSquare,
@@ -33,6 +36,8 @@ const shortcutIcons: Record<string, typeof BookOpen> = {
   "/tools/polls": Vote,
 };
 export const metadata = { title: "Home" };
+const addDays = (date: Date, days: number) =>
+  new Date(date.getTime() + days * 86_400_000);
 export default async function HomePage({
   searchParams,
 }: {
@@ -72,7 +77,13 @@ export default async function HomePage({
               { attendees: { some: { memberId: access.memberId } } },
             ],
           },
-          select: { id: true, title: true, startAt: true },
+          select: {
+            id: true,
+            title: true,
+            startAt: true,
+            allDay: true,
+            location: true,
+          },
           orderBy: { startAt: "asc" },
           take: 5,
         })
@@ -99,110 +110,276 @@ export default async function HomePage({
         })
       : [],
   ]);
+  const TZ = "America/Toronto";
+  const fmt = (options: Intl.DateTimeFormatOptions) =>
+    new Intl.DateTimeFormat("en-CA", { timeZone: TZ, ...options });
+  const dayKey = fmt({ year: "numeric", month: "2-digit", day: "2-digit" });
+  const now = new Date();
+  const todayKey = dayKey.format(now);
+  const tomorrowKey = dayKey.format(addDays(now, 1));
+  const relativeDay = (date: Date) => {
+    const key = dayKey.format(date);
+    if (key === todayKey) return "Today";
+    if (key === tomorrowKey) return "Tomorrow";
+    return fmt({ weekday: "short", month: "short", day: "numeric" }).format(date);
+  };
+  const timeOf = (date: Date) =>
+    fmt({ hour: "numeric", minute: "2-digit" }).format(date);
+  const eventWhen = (e: (typeof events)[number]) =>
+    e.allDay
+      ? `${relativeDay(e.startAt)} · All day`
+      : `${relativeDay(e.startAt)} · ${timeOf(e.startAt)}`;
+  const [next, ...later] = events;
+  const shortcuts = [
+    {
+      title: "Family Chat",
+      path: "/chat",
+      feature: "chat",
+      read: "chat.read" as const,
+    },
+    {
+      title: "Agenda",
+      path: "/agenda",
+      feature: "agenda",
+      read: "agenda.read" as const,
+    },
+    ...Object.values(modules),
+  ].filter(
+    (m) => enabled(m.feature) && hasPermission(access.membership, m.read),
+  );
+  const priorityTone = (p: string) =>
+    p === "URGENT" ? "danger" : p === "HIGH" || p === "IMPORTANT" ? "warning" : null;
+  const sentence = (value: string) =>
+    value.charAt(0) + value.slice(1).toLowerCase();
   return (
-    <div className="space-y-6">
+    <div className="space-y-8 lg:space-y-10">
       <Refresh />
-      <div className="dashboard-hero">
-        <p className="mb-2 text-xs font-semibold uppercase tracking-[0.16em]">
-          YOUR FAMILY WORKSPACE
+      <header className="flex flex-col gap-1 border-b border-border pb-6 sm:pb-8">
+        <p className="text-[13px] text-muted-foreground">
+          <time dateTime={now.toISOString()}>
+            {fmt({ dateStyle: "full" }).format(now)}
+          </time>
         </p>
-        <h1 className="relative z-10 text-3xl font-medium tracking-tight sm:text-4xl">
+        <h1 className="text-[28px] font-medium leading-tight sm:text-[32px]">
           A little more together.
         </h1>
-        <p className="relative z-10 mt-3 max-w-md text-sm opacity-80">
-          Make room for what matters. Your plans, conversations and family
-          memories, all in one place.
+        <p className="max-w-xl text-sm text-muted-foreground">
+          Plans, conversations and family records, kept in one place.
         </p>
-        <p className="relative z-10 mt-5 text-xs font-medium opacity-70">
-          {new Date().toLocaleDateString("en-CA", {
-            dateStyle: "full",
-            timeZone: "America/Toronto",
-          })}
-        </p>
-      </div>
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        {[
-          {
-            title: "Family Chat",
-            path: "/chat",
-            feature: "chat",
-            read: "chat.read" as const,
-          },
-          {
-            title: "Agenda",
-            path: "/agenda",
-            feature: "agenda",
-            read: "agenda.read" as const,
-          },
-          ...Object.values(modules),
-        ]
-          .filter(
-            (m) =>
-              enabled(m.feature) && hasPermission(access.membership, m.read),
-          )
-          .map((m) => {
-            const Icon = shortcutIcons[m.path] ?? LayoutGrid;
-            return (
+      </header>
+
+      <div className="grid gap-8 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] lg:gap-10">
+        {/* Primary column: what's coming up */}
+        <section aria-labelledby="coming-up" className="min-w-0 space-y-4">
+          <SectionHeader
+            id="coming-up"
+            title="Coming up"
+            action={
+              enabled("agenda") ? (
+                <Link href="/agenda" className="hover:text-foreground">
+                  Open agenda
+                </Link>
+              ) : null
+            }
+          />
+          {next ? (
+            <div className="overflow-hidden rounded-2xl border border-border bg-card">
               <Link
-                key={m.path}
-                href={m.path}
-                className="flex items-center gap-3 rounded-2xl bg-secondary/50 p-4 text-sm font-medium transition-colors hover:bg-accent"
+                href="/agenda"
+                className="group flex gap-5 p-5 transition-colors hover:bg-muted/50 sm:p-6"
               >
-                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-card text-primary">
-                  <Icon className="h-5 w-5" />
-                </span>
-                <span>{m.title}</span>
+                <div className="flex w-14 shrink-0 flex-col items-center border-r border-border pr-5 text-center">
+                  <span className="text-xs font-medium text-primary">
+                    {fmt({ month: "short" }).format(next.startAt)}
+                  </span>
+                  <span className="text-[28px] font-medium leading-none tabular-nums">
+                    {fmt({ day: "numeric" }).format(next.startAt)}
+                  </span>
+                  <span className="mt-1 text-xs text-muted-foreground">
+                    {fmt({ weekday: "short" }).format(next.startAt)}
+                  </span>
+                </div>
+                <div className="min-w-0 self-center">
+                  <p className="text-[13px] tabular-nums text-muted-foreground">
+                    {eventWhen(next)}
+                  </p>
+                  <p className="mt-0.5 truncate text-lg font-medium">
+                    {next.title}
+                  </p>
+                  {next.location ? (
+                    <p className="mt-1 flex items-center gap-1.5 truncate text-sm text-muted-foreground">
+                      <MapPin className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                      {next.location}
+                    </p>
+                  ) : null}
+                </div>
               </Link>
-            );
-          })}
-      </div>
-      <div className="grid gap-5 lg:grid-cols-3">
-        <section className="space-y-4 rounded-3xl border bg-card p-5">
-          <h2 className="font-semibold">Upcoming events</h2>
-          {events.length ? (
-            events.map((e) => (
-              <Link key={e.id} href="/agenda" className="block text-sm">
-                <p>{e.title}</p>
-                <p className="text-xs text-muted-foreground">
-                  {e.startAt.toLocaleString()}
-                </p>
-              </Link>
-            ))
+              {later.length ? (
+                <ul className="divide-y divide-border border-t border-border">
+                  {later.map((e) => (
+                    <li key={e.id}>
+                      <Link
+                        href="/agenda"
+                        className="flex items-baseline gap-4 px-5 py-3 text-sm transition-colors hover:bg-muted/50 sm:px-6"
+                      >
+                        <span className="w-28 shrink-0 text-[13px] tabular-nums text-muted-foreground">
+                          {eventWhen(e)}
+                        </span>
+                        <span className="min-w-0 truncate">{e.title}</span>
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+            </div>
           ) : (
-            <p className="text-sm text-muted-foreground">No upcoming events.</p>
+            <EmptyState
+              icon={CalendarDays}
+              title="Nothing scheduled"
+              description={
+                enabled("agenda")
+                  ? "Upcoming family events will appear here."
+                  : "The agenda is turned off for this family."
+              }
+              action={
+                enabled("agenda") ? (
+                  <Link
+                    href="/agenda"
+                    className="text-sm font-medium text-primary hover:underline"
+                  >
+                    Go to the agenda
+                  </Link>
+                ) : null
+              }
+            />
           )}
+
+          {/* Shortcuts */}
+          {shortcuts.length ? (
+            <nav aria-label="Shortcuts" className="pt-4">
+              <SectionHeader title="Shortcuts" className="mb-3" />
+              <ul className="grid grid-cols-2 gap-1 sm:grid-cols-3">
+                {shortcuts.map((m) => {
+                  const Icon = shortcutIcons[m.path] ?? LayoutGrid;
+                  return (
+                    <li key={m.path}>
+                      <Link
+                        href={m.path}
+                        className="flex h-11 items-center gap-2.5 rounded-lg px-3 text-sm transition-colors hover:bg-secondary"
+                      >
+                        <Icon
+                          className="h-4 w-4 shrink-0 text-muted-foreground"
+                          strokeWidth={1.75}
+                          aria-hidden
+                        />
+                        <span className="truncate">{m.title}</span>
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            </nav>
+          ) : null}
         </section>
-        <section className="space-y-4 rounded-3xl border bg-card p-5">
-          <h2 className="font-semibold">Open tasks</h2>
-          {tasks.length ? (
-            tasks.map((t) => (
-              <Link key={t.id} href="/tasks" className="block text-sm">
-                <p>{t.title}</p>
-                <p className="text-xs text-muted-foreground">
-                  {t.priority}
-                  {t.dueAt ? ` · ${t.dueAt.toLocaleDateString()}` : ""}
-                </p>
-              </Link>
-            ))
-          ) : (
-            <p className="text-sm text-muted-foreground">No open tasks.</p>
-          )}
-        </section>
-        <section className="space-y-4 rounded-3xl border bg-card p-5">
-          <h2 className="font-semibold">Announcements</h2>
-          {announcements.length ? (
-            announcements.map((a) => (
-              <Link key={a.id} href="/announcements" className="block text-sm">
-                {a.title}
-                <span className="ml-2 text-xs text-muted-foreground">
-                  {a.priority}
-                </span>
-              </Link>
-            ))
-          ) : (
-            <p className="text-sm text-muted-foreground">No announcements.</p>
-          )}
-        </section>
+
+        {/* Supporting column */}
+        <div className="min-w-0 space-y-8">
+          <section aria-labelledby="open-tasks" className="space-y-3">
+            <SectionHeader
+              id="open-tasks"
+              title="Open tasks"
+              action={
+                enabled("tasks") ? (
+                  <Link href="/tasks" className="hover:text-foreground">
+                    All tasks
+                  </Link>
+                ) : null
+              }
+            />
+            {tasks.length ? (
+              <ul className="divide-y divide-border rounded-2xl border border-border bg-card">
+                {tasks.map((t) => {
+                  const tone = priorityTone(t.priority);
+                  return (
+                    <li key={t.id}>
+                      <Link
+                        href="/tasks"
+                        className="flex items-start gap-3 px-4 py-3 transition-colors hover:bg-muted/50"
+                      >
+                        <span
+                          aria-hidden
+                          className="mt-0.5 size-4 shrink-0 rounded-[5px] border border-input"
+                        />
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-sm">{t.title}</span>
+                          <span className="mt-0.5 flex items-center gap-2 text-xs text-muted-foreground">
+                            {t.dueAt ? (
+                              <span className="tabular-nums">
+                                Due {relativeDay(t.dueAt)}
+                              </span>
+                            ) : (
+                              <span>No due date</span>
+                            )}
+                          </span>
+                        </span>
+                        {tone ? (
+                          <StatusLabel tone={tone}>{sentence(t.priority)}</StatusLabel>
+                        ) : null}
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : (
+              <p className="rounded-2xl border border-dashed border-border px-4 py-6 text-sm text-muted-foreground">
+                No open tasks.
+              </p>
+            )}
+          </section>
+
+          <section aria-labelledby="notices" className="space-y-3">
+            <SectionHeader
+              id="notices"
+              title="Announcements"
+              action={
+                enabled("announcements") ? (
+                  <Link href="/announcements" className="hover:text-foreground">
+                    All notices
+                  </Link>
+                ) : null
+              }
+            />
+            {announcements.length ? (
+              <ul className="space-y-1">
+                {announcements.map((a) => {
+                  const tone = priorityTone(a.priority);
+                  return (
+                    <li key={a.id}>
+                      <Link
+                        href="/announcements"
+                        className="flex items-center gap-3 rounded-lg px-1 py-2 text-sm transition-colors hover:bg-secondary"
+                      >
+                        <Megaphone
+                          className="h-4 w-4 shrink-0 text-muted-foreground"
+                          strokeWidth={1.75}
+                          aria-hidden
+                        />
+                        <span className="min-w-0 flex-1 truncate">{a.title}</span>
+                        {tone ? (
+                          <StatusLabel tone={tone}>{sentence(a.priority)}</StatusLabel>
+                        ) : null}
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : (
+              <p className="rounded-2xl border border-dashed border-border px-4 py-6 text-sm text-muted-foreground">
+                No announcements.
+              </p>
+            )}
+          </section>
+        </div>
       </div>
     </div>
   );

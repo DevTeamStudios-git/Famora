@@ -13,7 +13,10 @@ import {
   Button,
   Card,
   ErrorBanner,
+  FamoraMark,
   FormModal,
+  Icon,
+  IconButton,
   Label,
   Busy,
   Row,
@@ -216,7 +219,7 @@ export default function Famora() {
       style={{ flex: 1, backgroundColor: c.background }}
     >
       <StatusBar
-        barStyle={c.background === '#111318' ? 'light-content' : 'dark-content'}
+        barStyle={c.dark ? 'light-content' : 'dark-content'}
       />
       {!session ? (
         <ScrollView
@@ -227,35 +230,20 @@ export default function Famora() {
             gap: 22,
           }}
         >
-          <View
-            style={{
-              width: 64,
-              height: 64,
-              borderRadius: 22,
-              backgroundColor: c.primary,
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-          >
-            <Text
-              style={{ fontSize: 38, fontWeight: '700', color: c.onPrimary }}
-            >
-              F
-            </Text>
-          </View>
+          <FamoraMark size={56} />
           <Label large>Famora</Label>
           <Text
             style={{
-              fontSize: 34,
-              lineHeight: 42,
+              fontSize: 30,
+              lineHeight: 38,
               color: c.text,
               fontWeight: '500',
             }}
           >
-            Your family. A little more together.
+            A little more together.
           </Text>
           <Label muted>
-            Plan the week, share the everyday and keep what matters close.
+            Plans, conversations and family records, kept in one place.
           </Label>
           <ErrorBanner
             message={error}
@@ -292,13 +280,30 @@ export default function Famora() {
           <View
             style={[
               styles.row,
-              { paddingHorizontal: 16, paddingVertical: 10, minHeight: 66 },
+              {
+                paddingHorizontal: 12,
+                paddingVertical: 6,
+                minHeight: 60,
+                borderBottomWidth: 1,
+                borderBottomColor: c.line,
+              },
             ]}
           >
             {stack.length > 1 ? (
-              <Button quiet onPress={back} style={{ paddingHorizontal: 12 }}>
-                ‹
-              </Button>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Back"
+                onPress={back}
+                style={{
+                  width: 44,
+                  height: 44,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  transform: [{ rotate: '180deg' }],
+                }}
+              >
+                <Icon name="chevron-right" color={c.text} />
+              </Pressable>
             ) : null}
             <Pressable
               accessibilityRole="button"
@@ -306,33 +311,16 @@ export default function Famora() {
               onPress={() => tab('home')}
               style={[styles.row, { flex: 1 }]}
             >
-              <View
-                style={{
-                  width: 36,
-                  height: 36,
-                  borderRadius: 12,
-                  backgroundColor: c.primary,
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                }}
-              >
-                <Text
-                  style={{
-                    fontSize: 23,
-                    color: c.onPrimary,
-                    fontWeight: '700',
-                  }}
-                >
-                  F
-                </Text>
-              </View>
-              <Text style={{ color: c.text, fontSize: 22, fontWeight: '500' }}>
+              <FamoraMark />
+              <Text style={{ color: c.text, fontSize: 18, fontWeight: '500' }}>
                 Famora
               </Text>
             </Pressable>
-            <Button quiet onPress={() => navigate({ name: 'search' })}>
-              ⌕
-            </Button>
+            <IconButton
+              icon="search"
+              label="Search"
+              onPress={() => navigate({ name: 'search' })}
+            />
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Your profile and settings"
@@ -341,7 +329,7 @@ export default function Famora() {
               <Avatar
                 name={session.user.displayName}
                 url={session.user.avatarUrl}
-                size={38}
+                size={34}
               />
             </Pressable>
           </View>
@@ -353,10 +341,7 @@ export default function Famora() {
           <View
             style={{
               flex: 1,
-              backgroundColor: c.surface,
-              borderTopLeftRadius: 26,
-              borderTopRightRadius: 26,
-              overflow: 'hidden',
+              backgroundColor: c.background,
             }}
           >
             {content()}
@@ -364,28 +349,28 @@ export default function Famora() {
           <View
             style={{
               flexDirection: 'row',
-              paddingVertical: 8,
-              paddingHorizontal: 10,
+              paddingVertical: 6,
+              paddingHorizontal: 8,
               borderTopWidth: 1,
               borderTopColor: c.line,
               backgroundColor: c.background,
             }}
           >
             {[
-              { key: 'home', label: 'Home', symbol: '⌂', show: true },
+              { key: 'home', label: 'Home', icon: 'home' as const, show: true },
               {
                 key: 'chat',
                 label: 'Chat',
-                symbol: '☷',
+                icon: 'chat' as const,
                 show: permitted('chat.read', 'chat'),
               },
               {
                 key: 'agenda',
                 label: 'Agenda',
-                symbol: '▦',
+                icon: 'calendar' as const,
                 show: permitted('agenda.read', 'agenda'),
               },
-              { key: 'more', label: 'More', symbol: '☰', show: true },
+              { key: 'more', label: 'More', icon: 'more' as const, show: true },
             ]
               .filter(item => item.show)
               .map(item => (
@@ -405,29 +390,25 @@ export default function Famora() {
                 >
                   <View
                     style={{
-                      minWidth: 62,
-                      alignItems: 'center',
-                      borderRadius: 20,
-                      paddingHorizontal: 14,
-                      paddingVertical: 4,
+                      position: 'absolute',
+                      top: -7,
+                      width: 24,
+                      height: 2,
+                      borderBottomLeftRadius: 2,
+                      borderBottomRightRadius: 2,
                       backgroundColor:
-                        active === item.key ? c.tint : 'transparent',
+                        active === item.key ? c.primary : 'transparent',
                     }}
-                  >
-                    <Text
-                      style={{
-                        fontSize: 23,
-                        color: active === item.key ? c.primary : c.muted,
-                      }}
-                    >
-                      {item.symbol}
-                    </Text>
-                  </View>
+                  />
+                  <Icon
+                    name={item.icon}
+                    color={active === item.key ? c.text : c.muted}
+                  />
                   <Text
                     style={{
                       fontSize: 12,
-                      fontWeight: active === item.key ? '600' : '400',
-                      color: active === item.key ? c.primary : c.muted,
+                      fontWeight: active === item.key ? '500' : '400',
+                      color: active === item.key ? c.text : c.muted,
                     }}
                   >
                     {item.label}

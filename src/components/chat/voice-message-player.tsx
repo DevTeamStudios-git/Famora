@@ -38,7 +38,7 @@ export function VoiceMessagePlayer({
   }
 
   return (
-    <div className="mt-1 flex w-56 items-center gap-2 rounded-full border border-border bg-muted/40 px-2 py-1.5">
+    <div className="mt-1 flex w-56 items-center gap-2 rounded-xl border border-border bg-muted/40 px-2 py-1.5">
       <button
         type="button"
         onClick={toggle}
@@ -50,7 +50,7 @@ export function VoiceMessagePlayer({
       <div className="h-1 flex-1 overflow-hidden rounded-full bg-border">
         <div className="h-full bg-primary" style={{ width: `${progress * 100}%` }} />
       </div>
-      <span className="shrink-0 font-mono text-[10px] tabular-nums text-muted-foreground">
+      <span className="shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground">
         {formatDuration(currentMs || durationMs || 0)}
       </span>
       <audio

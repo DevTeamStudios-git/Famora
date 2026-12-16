@@ -105,7 +105,7 @@ export function MessageItem({
 
   return (
     <div
-      className="group flex gap-3 rounded-lg px-2 py-1.5 hover:bg-accent/40"
+      className={`group flex gap-3 rounded-xl px-2.5 py-2 transition-colors hover:bg-muted/70 ${message.isMine ? "bg-accent/35" : ""}`}
       onContextMenu={(e) => {
         e.preventDefault();
         setMenuOpen(true);
@@ -123,10 +123,10 @@ export function MessageItem({
 
       <div className="min-w-0 flex-1">
         <div className="flex items-baseline gap-2">
-          <span className="text-sm font-semibold">
+          <span className="text-sm font-medium">
             {message.sender?.displayName ?? "Removed member"}
           </span>
-          <span className="text-[11px] text-muted-foreground">
+          <span className="text-xs tabular-nums text-muted-foreground">
             {new Date(message.createdAt).toLocaleTimeString(undefined, {
               hour: "numeric",
               minute: "2-digit",
@@ -186,7 +186,7 @@ export function MessageItem({
             {message.body || (!message.attachments.length && message.type !== "VOICE") ? (
               <p
                 className={cn(
-                  "mt-0.5 whitespace-pre-wrap break-words text-sm",
+                  "mt-0.5 max-w-[72ch] whitespace-pre-wrap break-words text-sm leading-relaxed",
                   isDeleted && "italic text-muted-foreground",
                 )}
               >

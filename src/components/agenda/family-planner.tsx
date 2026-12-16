@@ -15,10 +15,10 @@ export function FamilyBookView({ day, events, canCreate, onCreate, onSelect }: {
   return <div className="grid min-h-full gap-4 bg-muted/30 p-3 md:grid-cols-2 sm:p-6" aria-label="Family planner book">
     {[day, addDays(day, 1)].map((date) => <section key={date.toISOString()} className="rounded-2xl border bg-card p-5 shadow-sm">
       <header className="mb-6 flex items-center justify-between border-b pb-4">
-        <div><p className="text-sm font-medium text-primary">{format(date, "EEEE")}</p><h2 className="text-2xl font-semibold">{format(date, "MMMM d")}</h2></div>
+        <div><p className="text-sm font-medium text-primary">{format(date, "EEEE")}</p><h2 className="text-2xl font-medium tabular-nums">{format(date, "MMMM d")}</h2></div>
         {canCreate && <Button size="icon" variant="outline" aria-label={`Create event on ${format(date, "MMMM d")}`} onClick={() => onCreate(date)}><Plus className="size-4" /></Button>}
       </header>
-      <div className="space-y-3">{entriesForDay(events, date).map((event) => <button key={event.occurrenceKey ?? event.id} onClick={() => onSelect(event)} className="w-full rounded-xl border-l-4 bg-muted/40 p-4 text-left transition-colors hover:bg-accent" style={{ borderLeftColor: event.category?.color ?? "#0b57d0" }}>
+      <div className="space-y-3">{entriesForDay(events, date).map((event) => <button key={event.occurrenceKey ?? event.id} onClick={() => onSelect(event)} className="w-full rounded-xl border-l-4 bg-muted/40 p-4 text-left transition-colors hover:bg-accent" style={{ borderLeftColor: event.category?.color ?? "#3F684F" }}>
         <span className="mb-1 flex items-center gap-2 text-xs font-medium text-muted-foreground"><Clock className="size-3" />{event.allDay ? "All day" : `${format(new Date(event.startAt), "p")} – ${format(new Date(event.endAt), "p")}`}</span>
         <span className="block font-semibold">{event.title}</span>
         {event.location && <span className="mt-2 flex items-center gap-1 text-sm text-muted-foreground"><MapPin className="size-3" />{event.location}</span>}

@@ -127,7 +127,7 @@ export function AgendaView({
   const [planningEvents, setPlanningEvents] = React.useState<AgendaEvent[] | null>(null);
   const [planningError, setPlanningError] = React.useState("");
   const DEFAULT_CALENDARS: AgendaEventCategory[] = [
-    { id: "family-default", familyId, name: "Family", color: "#4285F4" },
+    { id: "family-default", familyId, name: "Family", color: "#3F684F" },
   ];
   const displayCategories =
     categories.length > 0 ? categories : DEFAULT_CALENDARS;
@@ -415,7 +415,7 @@ export function AgendaView({
     const cat = (categories.length > 0 ? categories : DEFAULT_CALENDARS).find(
       (c) => c.id === (event.categoryId ?? "family-default"),
     );
-    const color = cat?.color || "#4285F4";
+    const color = cat?.color || "#3F684F";
     return { backgroundColor: color + "20", borderLeftColor: color };
   };
 
@@ -461,14 +461,14 @@ export function AgendaView({
             </div>
           </div>
         )}
-        <div className="flex flex-1 min-h-0 overflow-auto [scrollbar-gutter:stable] overscroll-contain rounded-xl border border-border bg-card shadow-sm mx-2 mb-2 sm:mx-3 sm:mb-3">
+        <div className="flex flex-1 min-h-0 overflow-auto [scrollbar-gutter:stable] overscroll-contain rounded-2xl border border-border bg-card mx-2 mb-2 sm:mx-3 sm:mb-3">
           <div className="flex w-full min-h-[1440px]">
             <div className="w-[52px] sm:w-[64px] shrink-0 border-r border-border bg-muted/20">
               <div className="h-[24px] border-b border-transparent" />
               {hours.map((h) => (
                 <div
                   key={h}
-                  className="relative h-[60px] border-b border-border/50 text-[10px] sm:text-xs text-right pr-2 sm:pr-3 text-muted-foreground"
+                  className="relative h-[60px] border-b border-border/50 text-[11px] sm:text-xs text-right pr-2 sm:pr-3 text-muted-foreground"
                 >
                   <span className="absolute -top-2 right-2 sm:right-3 bg-background px-1 leading-none">
                     {formatHourLabel(h)}
@@ -497,10 +497,10 @@ export function AgendaView({
                 ))}
                 {isToday(currentDate) && (
                   <div
-                    className="absolute left-0 right-0 h-0.5 bg-red-500 shadow-[0_0_4px_rgba(239,68,68,0.8)]"
+                    className="absolute left-0 right-0 h-px bg-destructive"
                     style={{ top: `${getEventTop(now) + 24}px` }}
                   >
-                    <div className="absolute -left-3 -top-1.5 w-3 h-3 rounded-full bg-red-500 border-2 border-background" />
+                    <div className="absolute -left-1 -top-1 size-2 rounded-full bg-destructive" />
                   </div>
                 )}
                 {placedEvents(dayEvents, currentDate).map((placed) => {
@@ -514,7 +514,7 @@ export function AgendaView({
                     <div
                       key={e.occurrenceKey ?? e.id}
                       {...dragProps(e)}
-                      className="absolute left-1 right-1 sm:left-2 sm:right-2 rounded px-2 py-1 text-xs cursor-pointer hover:opacity-80 hover:shadow-md transition-all z-10 border-l-2"
+                      className="absolute left-1 right-1 sm:left-2 sm:right-2 rounded-md px-2 py-1 text-xs cursor-pointer transition-[filter] hover:brightness-95 dark:hover:brightness-110 z-10 border-l-[3px]"
                       style={{
                         ...geometry,
                         top: geometry.top + 24,
@@ -556,7 +556,7 @@ export function AgendaView({
               {hours.map((h) => (
                 <div
                   key={h}
-                  className="relative h-[60px] border-b border-border/50 text-[10px] sm:text-xs text-right pr-2 sm:pr-3 text-muted-foreground bg-muted/20"
+                  className="relative h-[60px] border-b border-border/50 text-[11px] sm:text-xs text-right pr-2 sm:pr-3 text-muted-foreground bg-muted/20"
                 >
                   <span className="absolute -top-2 right-2 sm:right-3 bg-muted/20 px-1 leading-none">
                     {formatHourLabel(h)}
@@ -645,7 +645,7 @@ export function AgendaView({
                           <div
                             key={e.occurrenceKey ?? e.id}
                             {...dragProps(e)}
-                            className="absolute left-1 right-1 rounded px-1 py-0.5 text-[10px] leading-tight cursor-pointer hover:opacity-80 hover:shadow-sm border-l-2 overflow-hidden"
+                            className="absolute left-1 right-1 rounded px-1 py-0.5 text-[11px] leading-tight cursor-pointer transition-[filter] hover:brightness-95 dark:hover:brightness-110 border-l-[3px] overflow-hidden"
                             style={{
                               ...geometry,
                               top: geometry.top + 24,
@@ -669,10 +669,10 @@ export function AgendaView({
                       })}
                       {isTodayDay && (
                         <div
-                          className="absolute left-0 right-0 h-0.5 bg-red-500 z-20"
+                          className="absolute left-0 right-0 h-px bg-destructive z-20"
                           style={{ top: `${getEventTop(now) + 24}px` }}
                         >
-                          <div className="absolute -left-1 -top-1 w-2 h-2 rounded-full bg-red-500" />
+                          <div className="absolute -left-1 -top-1 size-2 rounded-full bg-destructive" />
                         </div>
                       )}
                     </div>
@@ -827,7 +827,7 @@ export function AgendaView({
                       {...dragProps(e)}
                       className="flex items-start gap-3 p-3 rounded-lg border border-border hover:bg-accent/50 cursor-pointer"
                       style={{
-                        borderLeft: `3px solid ${displayCategories.find((c) => c.id === e.categoryId)?.color || "#4285F4"}`,
+                        borderLeft: `3px solid ${displayCategories.find((c) => c.id === e.categoryId)?.color || "#3F684F"}`,
                       }}
                       onClick={() => setSelectedEvent(e)}
                     >
@@ -875,7 +875,7 @@ export function AgendaView({
                         style={{
                           backgroundColor:
                             displayCategories.find((c) => c.id === e.categoryId)
-                              ?.color || "#4285F4",
+                              ?.color || "#3F684F",
                         }}
                       />
                     </div>
@@ -908,14 +908,14 @@ export function AgendaView({
               (_, month) => new Date(currentDate.getFullYear(), month, 1),
             ).map((date) => (
               <button
-                className="rounded-xl border p-5 text-left hover:bg-accent"
+                className="rounded-2xl border border-border bg-card p-5 text-left transition-colors hover:border-foreground/25"
                 key={date.toISOString()}
                 onClick={() => {
                   setCurrentDate(date);
                   setView("month");
                 }}
               >
-                <h2 className="font-semibold">{format(date, "MMMM")}</h2>
+                <h2 className="font-medium">{format(date, "MMMM")}</h2>
                 <p className="text-sm text-muted-foreground">
                   {
                     visibleEvents.filter((e) => isSameMonth(new Date(e.startAt), date))
@@ -1039,7 +1039,7 @@ export function AgendaView({
   };
 
   return (
-    <div className="flex h-full min-h-[640px] flex-col overflow-hidden rounded-2xl border bg-background shadow-sm">
+    <div className="flex h-full min-h-[640px] flex-col overflow-hidden rounded-2xl border border-border bg-background">
       <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-4 p-2 sm:p-4 border-b border-border bg-background/80 backdrop-blur-sm sticky top-0 z-10 flex-shrink-0">
         <div className="flex items-center gap-2 sm:gap-3">
           <Button
@@ -1052,7 +1052,7 @@ export function AgendaView({
             <Calendar className="h-4 w-4 sm:h-5 sm:w-5" />
           </Button>
           <div className="hidden sm:flex items-center gap-2">
-            <span className="text-base sm:text-lg font-semibold">Family Agenda</span>
+            <span className="text-base sm:text-lg font-medium">Family Agenda</span>
             <Separator className="h-6 hidden sm:block" orientation="vertical" />
             <span className="text-base sm:text-lg font-medium text-muted-foreground hidden md:inline">
               Tempo for families
@@ -1080,7 +1080,7 @@ export function AgendaView({
             >
               <ChevronLeft className="h-4 w-4" />
             </Button>
-            <span className="text-sm sm:text-lg font-semibold text-center min-w-[140px] sm:min-w-0 sm:w-56 truncate">
+            <span className="text-sm sm:text-lg font-medium tabular-nums text-center min-w-[140px] sm:min-w-0 sm:w-56 truncate">
               {getCurrentDateDisplay()}
             </span>
             <Button
@@ -1139,7 +1139,7 @@ export function AgendaView({
             aria-label="Create event"
             disabled={!permissions.canCreate}
             onClick={() => openCreate()}
-            className="gap-1 sm:gap-2 bg-primary text-primary-foreground hover:bg-primary/90 h-7 sm:h-9 px-2 sm:px-4 text-xs sm:text-sm"
+            className="gap-1 sm:gap-2 h-8 sm:h-9 px-2.5 sm:px-3.5 text-[13px] sm:text-sm"
           >
             <Plus className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
             <span className="hidden sm:inline">Create</span>
@@ -1156,7 +1156,7 @@ export function AgendaView({
       <div className="flex-1 flex overflow-hidden">
         <aside
           className={cn(
-            "hidden lg:flex flex-col border-r border-border bg-sidebar flex-shrink-0 transition-all duration-200",
+            "hidden lg:flex flex-col border-r border-border bg-sidebar flex-shrink-0",
             leftPanelOpen
               ? `w-[${SIDEBAR_WIDTH}px]`
               : `w-[${SIDEBAR_COLLAPSED_WIDTH}px]`,
@@ -1172,7 +1172,7 @@ export function AgendaView({
 
             {leftPanelOpen && (
               <div className="space-y-2 pt-2 border-t border-border">
-                <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground px-2">
+                <h3 className="text-xs font-medium text-muted-foreground px-2">
                   Family Calendars
                 </h3>
                 <div className="space-y-1">
@@ -1222,7 +1222,7 @@ export function AgendaView({
                   </label>
                   <label className="block text-sm">
                     Color
-                    <Input name="color" type="color" defaultValue="#4285F4" />
+                    <Input name="color" type="color" defaultValue="#3F684F" />
                   </label>
                 </ActionForm>
               </details>
@@ -1254,7 +1254,7 @@ export function AgendaView({
             <div className="flex-1 flex flex-col overflow-y-auto p-4 space-y-4">
               <div className="flex items-start justify-between">
                 <div className="flex-1 min-w-0">
-                  <h3 className="font-semibold truncate">
+                  <h3 className="font-medium truncate">
                     {selectedEvent.title}
                   </h3>
                   <p className="text-sm text-muted-foreground">
@@ -1305,7 +1305,7 @@ export function AgendaView({
                       backgroundColor:
                         displayCategories.find(
                           (c) => c.id === selectedEvent.categoryId,
-                        )?.color || "#4285F4",
+                        )?.color || "#3F684F",
                     }}
                   />
                   <span className="text-sm text-muted-foreground">

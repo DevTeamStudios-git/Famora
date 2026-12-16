@@ -23,35 +23,66 @@ import type { Field, PickedFile, Values } from './types';
 import { initialValues, validateFields } from './model';
 import { pickDateTime, pickFile } from './native';
 import { useClient } from './client';
+import { Icon } from './icons';
+export { Icon, type IconName } from './icons';
 
+/*
+ * Famora "Family Almanac" palette — a deliberate mirror of the web token
+ * contract in src/app/globals.css. Keep the two in step role-for-role:
+ *
+ *   native       web variable
+ *   ----------   ---------------------
+ *   background   --background
+ *   surface      --card
+ *   text         --foreground
+ *   muted        --muted-foreground
+ *   line         --border
+ *   primary      --primary            (evergreen ink accent)
+ *   onPrimary    --primary-foreground
+ *   tint         --accent             (selected / quiet surfaces)
+ *   onTint       --accent-foreground
+ *   subtle       --secondary
+ *   input        --card + --input border
+ *   danger       --destructive
+ *   success      --success
+ */
+export const radius = { control: 10, card: 16, panel: 20, chip: 8 } as const;
 const light = {
-  background: '#f0f4f9',
+  dark: false,
+  background: '#f5f5f1',
   surface: '#ffffff',
-  text: '#1f1f1f',
-  muted: '#5f6368',
-  line: '#e3e7ed',
-  primary: '#0b57d0',
+  text: '#242923',
+  muted: '#646c63',
+  line: '#e0e2da',
+  primary: '#3f684f',
   onPrimary: '#ffffff',
-  tint: '#e8f0fe',
-  input: '#f3f6fb',
-  danger: '#b3261e',
-  success: '#146c2e',
+  tint: '#e7eee7',
+  onTint: '#294b35',
+  subtle: '#ecede8',
+  input: '#ffffff',
+  inputLine: '#c8cdc4',
+  danger: '#a7443d',
+  success: '#3f684f',
   fontScale: 1,
   reducedMotion: false,
   compact: false,
 };
-const dark = {
-  background: '#111318',
-  surface: '#1e1f20',
-  text: '#e3e3e3',
-  muted: '#a9adb4',
-  line: '#383b42',
-  primary: '#a8c7fa',
-  onPrimary: '#062e6f',
-  tint: '#263750',
-  input: '#282a2c',
-  danger: '#ffb4ab',
-  success: '#b5e8bb',
+const dark: typeof light = {
+  dark: true,
+  background: '#171a18',
+  surface: '#1f2420',
+  text: '#e7e9e4',
+  muted: '#aab2a9',
+  line: '#363d37',
+  primary: '#a7c4aa',
+  onPrimary: '#17231a',
+  tint: '#2c3a2f',
+  onTint: '#dce9dc',
+  subtle: '#2a302b',
+  input: '#1f2420',
+  inputLine: '#4a554b',
+  danger: '#e58c83',
+  success: '#a7c4aa',
   fontScale: 1,
   reducedMotion: false,
   compact: false,
@@ -75,8 +106,8 @@ export function AppTheme({ children }: { children: React.ReactNode }) {
         line:
           accessibility?.highContrast === true
             ? base === dark
-              ? '#c4c7c5'
-              : '#5f6368'
+              ? '#8d978e'
+              : '#8a9288'
             : base.line,
       }}
     >
@@ -142,15 +173,15 @@ export function Button({
       style={({ pressed }) => [
         {
           minHeight: 46,
-          borderRadius: 24,
-          paddingHorizontal: 19,
+          borderRadius: radius.control,
+          paddingHorizontal: 18,
           paddingVertical: 11,
           alignItems: 'center',
           justifyContent: 'center',
           backgroundColor: quiet
             ? 'transparent'
             : secondary
-            ? c.tint
+            ? c.subtle
             : danger
             ? c.danger
             : c.primary,
@@ -166,10 +197,10 @@ export function Button({
               ? c.danger
               : c.primary
             : secondary
-            ? c.primary
+            ? c.text
             : c.onPrimary,
-          fontSize: 14 * c.fontScale,
-          fontWeight: '600',
+          fontSize: 15 * c.fontScale,
+          fontWeight: '500',
         }}
       >
         {children}
@@ -190,7 +221,7 @@ export function Card({
       style={[
         {
           backgroundColor: c.surface,
-          borderRadius: 22,
+          borderRadius: radius.card,
           padding: c.compact ? 14 : 18,
           gap: 11,
           borderWidth: 1,
@@ -245,8 +276,8 @@ export function Input({
           backgroundColor: c.input,
           color: c.text,
           borderWidth: 1,
-          borderColor: c.line,
-          borderRadius: 14,
+          borderColor: c.inputLine,
+          borderRadius: radius.control,
           paddingHorizontal: 14,
           paddingVertical: 12,
           fontSize: 16 * c.fontScale,
@@ -270,7 +301,14 @@ export function ErrorBanner({
   return (
     <View
       accessibilityRole="alert"
-      style={{ backgroundColor: c.tint, padding: 16, borderRadius: 16, gap: 8 }}
+      style={{
+        backgroundColor: c.surface,
+        borderColor: c.danger,
+        borderWidth: 1,
+        padding: 16,
+        borderRadius: radius.card,
+        gap: 8,
+      }}
     >
       <Text style={{ color: c.danger, lineHeight: 21 }}>{message}</Text>
       {retry ? (
@@ -423,7 +461,13 @@ export function Row({
         <Label>{title}</Label>
         {body ? <Label muted>{body}</Label> : null}
       </View>
-      {trailing || onPress ? <Label muted>{trailing || '›'}</Label> : null}
+      {typeof trailing === 'string' ? (
+        <Label muted>{trailing}</Label>
+      ) : trailing ? (
+        trailing
+      ) : onPress ? (
+        <Icon name="chevron-right" color={c.muted} size={18} />
+      ) : null}
     </Pressable>
   );
 }
@@ -451,16 +495,16 @@ export function Choice({
         onPress={() => setOpen(true)}
         style={{
           backgroundColor: c.input,
-          borderRadius: 14,
+          borderRadius: radius.control,
           padding: 15,
           borderWidth: 1,
-          borderColor: c.line,
+          borderColor: c.inputLine,
           flexDirection: 'row',
           justifyContent: 'space-between',
         }}
       >
         <Label>{options.find(x => x.value === value)?.label || 'Choose'}</Label>
-        <Label>⌄</Label>
+        <Icon name="chevron-down" color={c.muted} />
       </Pressable>
       <Modal
         visible={open}
@@ -472,7 +516,7 @@ export function Choice({
           onPress={() => setOpen(false)}
           style={{
             flex: 1,
-            backgroundColor: '#0008',
+            backgroundColor: '#141813aa',
             justifyContent: 'flex-end',
           }}
         >
@@ -480,8 +524,8 @@ export function Choice({
             onPress={() => {}}
             style={{
               backgroundColor: c.surface,
-              borderTopLeftRadius: 24,
-              borderTopRightRadius: 24,
+              borderTopLeftRadius: radius.panel,
+              borderTopRightRadius: radius.panel,
               padding: 24,
               maxHeight: '75%',
             }}
@@ -492,7 +536,7 @@ export function Choice({
                 <Row
                   key={option.value}
                   title={option.label}
-                  trailing={value === option.value ? '✓' : undefined}
+                  trailing={value === option.value ? <Icon name="check" color={c.primary} /> : undefined}
                   onPress={() => {
                     onChange(option.value);
                     setOpen(false);
@@ -822,3 +866,74 @@ export const styles = StyleSheet.create({
   sectionTitle: { fontSize: 19, fontWeight: '500' },
   caption: { fontSize: 12, lineHeight: 18 },
 });
+/** Square, icon-only control with a 44dp touch target and an accessible name. */
+export function IconButton({
+  icon,
+  label,
+  onPress,
+  testID,
+}: {
+  icon: React.ComponentProps<typeof Icon>['name'];
+  label: string;
+  onPress: () => void;
+  testID?: string;
+}) {
+  const c = usePalette();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      testID={testID}
+      onPress={onPress}
+      hitSlop={4}
+      style={({ pressed }) => ({
+        width: 44,
+        height: 44,
+        borderRadius: radius.control,
+        alignItems: 'center',
+        justifyContent: 'center',
+        backgroundColor: pressed ? c.subtle : 'transparent',
+      })}
+    >
+      <Icon name={icon} color={c.muted} />
+    </Pressable>
+  );
+}
+/** Flat Famora mark: ink "F" on a small index card with one page-tab notch. */
+export function FamoraMark({ size = 32 }: { size?: number }) {
+  const c = usePalette();
+  return (
+    <View
+      style={{
+        width: size,
+        height: size,
+        borderRadius: size * 0.25,
+        backgroundColor: c.primary,
+        alignItems: 'center',
+        justifyContent: 'center',
+      }}
+    >
+      <Text
+        style={{
+          color: c.onPrimary,
+          fontSize: size * 0.48,
+          fontWeight: '600',
+        }}
+      >
+        F
+      </Text>
+      <View
+        style={{
+          position: 'absolute',
+          right: 0,
+          top: size * 0.18,
+          width: Math.max(2, size * 0.09),
+          height: size * 0.3,
+          borderTopLeftRadius: 2,
+          borderBottomLeftRadius: 2,
+          backgroundColor: c.background,
+        }}
+      />
+    </View>
+  );
+}

@@ -51,3 +51,6 @@ next-env.d.ts
 # Native build outputs and generated public client configuration
 /artifacts/
 /mobile/src/generated/
+
+# Local database and storage backups (contain user data; never commit)
+/DB_Backups/

@@ -3,8 +3,8 @@
 import * as React from "react";
 import Link from "next/link";
 import {
-  ChevronLeft,
-  ChevronRight,
+  PanelLeftClose,
+  PanelLeftOpen,
   Plus,
   Search,
   ShieldCheck,
@@ -12,8 +12,11 @@ import {
 import { mainNavItems, toolsNavItems } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
-import { Separator } from "@/components/ui/separator";
-import { SidebarNavItem } from "@/components/layout/sidebar-nav-item";
+import {
+  SidebarGroupLabel,
+  SidebarNavItem,
+} from "@/components/layout/sidebar-nav-item";
+import { FamoraMark } from "@/components/layout/famora-mark";
 import type { ShellUser } from "@/components/layout/user-menu";
 
 type AppSidebarProps = {
@@ -67,81 +70,105 @@ export function AppSidebar({
   return (
     <aside
       className={cn(
-        "sticky top-0 hidden h-dvh shrink-0 flex-col bg-sidebar py-3 lg:flex",
-        collapsed ? "w-20" : "w-[260px]",
+        "sticky top-0 hidden h-dvh shrink-0 flex-col border-r border-sidebar-border bg-sidebar lg:flex",
+        collapsed ? "w-[68px]" : "w-[260px]",
       )}
     >
-      {/* Top: identity + family */}
-      <div className={cn("flex flex-col gap-6 px-6 py-4", collapsed && "px-4")}>
-        <div
-          className={cn(
-            "flex items-center gap-2",
-            collapsed && "justify-center",
-          )}
+      {/* Identity */}
+      <div
+        className={cn(
+          "flex h-[var(--topbar-height)] items-center gap-2 px-4",
+          collapsed && "justify-center px-0",
+        )}
+      >
+        <Link
+          href="/"
+          aria-label={collapsed ? `${familyName} home` : undefined}
+          className="flex min-w-0 items-center gap-2.5 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
-          <Link
-            href="/"
-            className="flex items-center gap-2 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <span className="famora-mark flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-primary text-xl font-semibold text-primary-foreground">
-              F
-            </span>
-            {!collapsed ? (
-              <span className="text-xl font-medium tracking-tight">
+          <FamoraMark />
+          {!collapsed ? (
+            <span className="min-w-0">
+              <span className="block truncate text-[15px] font-medium leading-tight">
                 {familyName}
               </span>
-            ) : null}
-          </Link>
-        </div>
+              <span className="block text-xs leading-tight text-muted-foreground">
+                Famora
+              </span>
+            </span>
+          ) : null}
+        </Link>
+      </div>
 
-        {/* Global search entry point */}
-        <Button
-          variant="outline"
+      {/* Search entry */}
+      <div className={cn("px-3 pb-2", collapsed && "flex justify-center px-0")}>
+        <button
+          type="button"
+          aria-label={collapsed ? "Search" : undefined}
+          title={collapsed ? "Search (Ctrl K)" : undefined}
           className={cn(
-            "justify-start gap-2 text-muted-foreground",
-            collapsed && "px-2",
+            "flex h-9 items-center gap-2.5 rounded-md border border-input bg-card px-2.5 text-sm text-muted-foreground transition-colors hover:border-foreground/25 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+            collapsed ? "w-9 justify-center px-0" : "w-full",
           )}
           onClick={() =>
             document.dispatchEvent(new CustomEvent("famora:open-search"))
           }
         >
-          <Search className="h-4 w-4" aria-hidden />
+          <Search className="h-4 w-4 shrink-0" aria-hidden />
           {!collapsed ? (
             <>
               <span className="flex-1 text-left">Search</span>
-              <kbd className="pointer-events-none rounded border border-border bg-muted px-1.5 py-0.5 font-mono text-[10px]">
+              <kbd className="pointer-events-none rounded border border-border bg-muted px-1 font-mono text-[11px] leading-4 text-muted-foreground">
                 Ctrl K
               </kbd>
             </>
           ) : null}
-        </Button>
+        </button>
       </div>
 
       {/* Navigation */}
       <nav
-        className="flex-1 space-y-1 overflow-y-auto px-3"
+        className={cn(
+          "flex-1 overflow-y-auto px-3 pb-4 pt-2",
+          collapsed && "px-2.5",
+        )}
         aria-label="Main navigation"
       >
-        {visibleMain.map((item) => (
-          <SidebarNavItem
-            key={item.href}
-            item={item}
-            badgeCount={item.badgeKey ? (badges[item.badgeKey] ?? 0) : 0}
-            collapsed={collapsed}
-          />
-        ))}
-        <Separator className="my-3" />
-        {!collapsed ? (
-          <div className="px-3 pb-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-            Tools
-          </div>
+        <div className="space-y-0.5">
+          {visibleMain.map((item) => (
+            <SidebarNavItem
+              key={item.href}
+              item={item}
+              badgeCount={item.badgeKey ? (badges[item.badgeKey] ?? 0) : 0}
+              collapsed={collapsed}
+            />
+          ))}
+        </div>
+        {visibleTools.length ? (
+          <>
+            {collapsed ? (
+              <div className="mx-2 my-4 h-px bg-sidebar-border" />
+            ) : (
+              <SidebarGroupLabel>Tools</SidebarGroupLabel>
+            )}
+            <div className="space-y-0.5">
+              {visibleTools.map((item) => (
+                <SidebarNavItem
+                  key={item.href}
+                  item={item}
+                  collapsed={collapsed}
+                />
+              ))}
+            </div>
+          </>
         ) : null}
-        {visibleTools.map((item) => (
-          <SidebarNavItem key={item.href} item={item} collapsed={collapsed} />
-        ))}
         {isAdmin ? (
           <>
-            <Separator className="my-3" />
+            {collapsed ? (
+              <div className="mx-2 my-4 h-px bg-sidebar-border" />
+            ) : (
+              <SidebarGroupLabel>Administration</SidebarGroupLabel>
+            )}
             <SidebarNavItem
               item={{ title: "Admin Panel", href: "/admin", icon: ShieldCheck }}
               collapsed={collapsed}
@@ -150,33 +177,39 @@ export function AppSidebar({
         ) : null}
       </nav>
 
-      {/* Bottom: quick action + user */}
-      <div className="p-4" aria-label={`Signed in as ${user.name}`}>
-        <div className={cn("flex items-center gap-2", collapsed && "flex-col")}>
-          <Button
-            size={collapsed ? "icon" : "default"}
-            className={cn("flex-1", collapsed && "flex-none")}
-            onClick={() =>
-              document.dispatchEvent(new CustomEvent("famora:open-create"))
-            }
-          >
-            <Plus className="h-4 w-4" aria-hidden />
-            {!collapsed ? "Create" : null}
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon"
-            className="h-9 w-9"
-            onClick={() => setCollapsed(!collapsed)}
-            aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-          >
-            {collapsed ? (
-              <ChevronRight className="h-4 w-4" aria-hidden />
-            ) : (
-              <ChevronLeft className="h-4 w-4" aria-hidden />
-            )}
-          </Button>
-        </div>
+      {/* Quick action + collapse */}
+      <div
+        className={cn(
+          "flex items-center gap-2 border-t border-sidebar-border p-3",
+          collapsed && "flex-col px-0",
+        )}
+        aria-label={`Signed in as ${user.name}`}
+      >
+        <Button
+          size={collapsed ? "icon" : "default"}
+          className={cn("flex-1", collapsed && "flex-none")}
+          aria-label={collapsed ? "Create" : undefined}
+          onClick={() =>
+            document.dispatchEvent(new CustomEvent("famora:open-create"))
+          }
+        >
+          <Plus aria-hidden />
+          {!collapsed ? "Create" : null}
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon"
+          className="text-muted-foreground"
+          onClick={() => setCollapsed(!collapsed)}
+          aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+          title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+        >
+          {collapsed ? (
+            <PanelLeftOpen aria-hidden />
+          ) : (
+            <PanelLeftClose aria-hidden />
+          )}
+        </Button>
       </div>
     </aside>
   );

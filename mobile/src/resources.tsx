@@ -16,6 +16,18 @@ import type {
   Workspace,
 } from './types';
 import { routeForPath, toMultipart } from './model';
+
+const toolIcons: Record<string, IconName> = {
+  tasks: 'tasks',
+  notebook: 'notebook',
+  personal: 'notebook',
+  contacts: 'contacts',
+  recipes: 'recipes',
+  announcements: 'announcements',
+  files: 'files',
+  memories: 'memories',
+  polls: 'polls',
+};
 import {
   Avatar,
   Button,
@@ -23,6 +35,8 @@ import {
   Empty,
   ErrorBanner,
   FormModal,
+  Icon,
+  type IconName,
   Input,
   Label,
   Busy,
@@ -76,13 +90,13 @@ export function HomeScreen({ navigate }: { navigate: Navigate }) {
     >
       <View
         style={{
-          borderRadius: 24,
-          backgroundColor: c.tint,
-          padding: 24,
-          gap: 12,
+          gap: 4,
+          paddingBottom: 18,
+          borderBottomWidth: 1,
+          borderBottomColor: c.line,
         }}
       >
-        <Label muted>
+        <Label muted style={{ fontSize: 13 * c.fontScale }}>
           {new Date().toLocaleDateString(undefined, {
             weekday: 'long',
             month: 'long',
@@ -90,60 +104,34 @@ export function HomeScreen({ navigate }: { navigate: Navigate }) {
           })}
         </Label>
         <Label large>A little more together.</Label>
-        <Label>
+        <Label muted>
           Hi {session?.user.displayName.split(' ')[0]}, welcome to{' '}
           {session?.family.name}.
         </Label>
-        <View style={styles.wrap}>
-          {can('agenda.read') ? (
-            <Button onPress={() => navigate({ name: 'agenda' })}>
-              Open calendar
-            </Button>
-          ) : null}
-          {session?.modules.tasks ? (
-            <Button
-              secondary
-              onPress={() => navigate({ name: 'workspace', kind: 'tasks' })}
-            >
-              Your tasks
-            </Button>
-          ) : null}
-        </View>
-      </View>
-      <Label style={styles.sectionTitle}>Your family workspace</Label>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
-        {Object.entries(session?.modules || {}).map(([kind, tool]) => (
-          <Pressable
-            key={kind}
-            accessibilityRole="button"
-            accessibilityLabel={tool.title}
-            onPress={() => navigate({ name: 'workspace', kind })}
-            style={{ width: '48%' }}
-          >
-            <Card style={{ minHeight: 105, justifyContent: 'center' }}>
-              <Label style={{ color: c.primary, fontSize: 24 }}>
-                {
-                  (
-                    {
-                      tasks: '✓',
-                      notebook: '▤',
-                      personal: '▤',
-                      contacts: '☷',
-                      recipes: '♧',
-                      announcements: '⚑',
-                      files: '▱',
-                      memories: '▧',
-                      polls: '◉',
-                    } as Record<string, string>
-                  )[kind]
-                }
-              </Label>
-              <Label>{tool.title}</Label>
-            </Card>
-          </Pressable>
-        ))}
       </View>
       <ErrorBanner message={error} />
+      {can('agenda.read') ? (
+        <Card>
+          <Label style={styles.sectionTitle}>Coming up</Label>
+          {events?.slice(0, 4).map(event => (
+            <Row
+              key={`${event.id}-${event.startAt}`}
+              title={event.title}
+              body={new Date(event.startAt).toLocaleString(undefined, {
+                weekday: 'short',
+                month: 'short',
+                day: 'numeric',
+                hour: 'numeric',
+                minute: '2-digit',
+              })}
+              onPress={() =>
+                navigate({ name: 'event', id: event.id, item: event })
+              }
+            />
+          ))}
+          {!events?.length ? <Label muted>No upcoming events.</Label> : null}
+        </Card>
+      ) : null}
       {session?.modules.tasks ? (
         <Card>
           <View style={[styles.row, { justifyContent: 'space-between' }]}>
@@ -168,22 +156,6 @@ export function HomeScreen({ navigate }: { navigate: Navigate }) {
           ) : null}
         </Card>
       ) : null}
-      {can('agenda.read') ? (
-        <Card>
-          <Label style={styles.sectionTitle}>Coming up</Label>
-          {events?.slice(0, 4).map(event => (
-            <Row
-              key={`${event.id}-${event.startAt}`}
-              title={event.title}
-              body={new Date(event.startAt).toLocaleString()}
-              onPress={() =>
-                navigate({ name: 'event', id: event.id, item: event })
-              }
-            />
-          ))}
-          {!events?.length ? <Label muted>No upcoming events.</Label> : null}
-        </Card>
-      ) : null}
       {announcements?.items.length ? (
         <Card>
           <Label style={styles.sectionTitle}>Announcements</Label>
@@ -199,6 +171,30 @@ export function HomeScreen({ navigate }: { navigate: Navigate }) {
           ))}
         </Card>
       ) : null}
+      <Label style={styles.sectionTitle}>Shortcuts</Label>
+      <Card style={{ paddingVertical: 4, gap: 0 }}>
+        {Object.entries(session?.modules || {}).map(([kind, tool], index) => (
+          <Pressable
+            key={kind}
+            accessibilityRole="button"
+            accessibilityLabel={tool.title}
+            onPress={() => navigate({ name: 'workspace', kind })}
+            style={({ pressed }) => ({
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 12,
+              minHeight: 48,
+              borderTopWidth: index ? 1 : 0,
+              borderTopColor: c.line,
+              opacity: pressed ? 0.65 : 1,
+            })}
+          >
+            <Icon name={toolIcons[kind] ?? 'grid'} color={c.muted} />
+            <Label style={{ flex: 1 }}>{tool.title}</Label>
+            <Icon name="chevron-right" color={c.muted} size={16} />
+          </Pressable>
+        ))}
+      </Card>
     </ScrollView>
   );
 }

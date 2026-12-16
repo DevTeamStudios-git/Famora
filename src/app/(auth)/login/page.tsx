@@ -12,6 +12,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { isSupabaseConfigured } from "@/lib/env";
+import { FamoraMark } from "@/components/layout/famora-mark";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -49,12 +50,10 @@ export default function LoginPage() {
   }
 
   return (
-    <Card className="shadow-popover">
+    <Card>
       <CardHeader className="items-center text-center">
-        <div className="mb-1 flex h-12 w-12 items-center justify-center rounded-xl bg-primary text-lg font-bold text-primary-foreground">
-          F
-        </div>
-        <CardTitle className="text-2xl">Welcome to Famora</CardTitle>
+        <FamoraMark className="mb-2 size-10 text-lg" />
+        <CardTitle className="text-[22px]">Welcome to Famora</CardTitle>
         <CardDescription>
           Your private family home for chats, calendars, tasks and memories.
           Sign in with a Google account approved by your family.
@@ -67,7 +66,7 @@ export default function LoginPage() {
           loading={loading}
           onClick={signInWithGoogle}
         >
-          {/* Simple Google-style glyph */}
+          {/* Google brand glyph (provider identity, not app theme) */}
           <svg viewBox="0 0 24 24" className="h-4 w-4" aria-hidden>
             <path
               fill="#4285F4"

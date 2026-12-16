@@ -27,7 +27,10 @@ export function SettingsNav({ className }: { className?: string }) {
   const pathname = usePathname();
 
   return (
-    <nav className={cn("space-y-1", className)} aria-label="Settings">
+    <nav className={cn(
+        "-mx-4 flex gap-1 overflow-x-auto px-4 pb-1 md:mx-0 md:flex-col md:gap-0.5 md:px-0",
+        className,
+      )} aria-label="Settings">
       {settingsSections.map((section) => {
         const active =
           section.href === "/settings"
@@ -38,10 +41,10 @@ export function SettingsNav({ className }: { className?: string }) {
             key={section.href}
             href={section.href}
             className={cn(
-              "flex items-center rounded-lg px-3 py-2 text-sm font-medium transition-colors",
+              "flex h-9 shrink-0 items-center gap-2.5 whitespace-nowrap rounded-md px-2.5 text-sm transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
               active
-                ? "bg-accent text-accent-foreground"
-                : "text-muted-foreground hover:bg-accent/50 hover:text-foreground",
+                ? "index-tab bg-sidebar-accent font-medium text-sidebar-accent-foreground"
+                : "text-muted-foreground hover:bg-secondary hover:text-foreground",
             )}
           >
             {section.label}

@@ -49,9 +49,9 @@ export async function AdminPage({ section }: { section: string }) {
   if (section === "agenda")
     return (
       <div className="space-y-4">
-        <h1 className="text-xl font-semibold">Agenda Management</h1>
+        <h1 className="text-[26px] font-medium leading-tight">Agenda Management</h1>
         <p>Manage events and calendars in the family agenda.</p>
-        <Link className="text-primary underline" href="/agenda">
+        <Link className="font-medium text-primary underline-offset-4 hover:underline" href="/agenda">
           Open agenda
         </Link>
       </div>
@@ -64,7 +64,7 @@ export async function AdminPage({ section }: { section: string }) {
     });
     return (
       <div className="space-y-6">
-        <h1 className="text-xl font-semibold">Family Access</h1>
+        <h1 className="text-[26px] font-medium leading-tight">Family Access</h1>
         {hasPermission(access.membership, "whitelist.add") && (
           <ActionForm
             action={administer.bind(null, "whitelist")}
@@ -88,7 +88,7 @@ export async function AdminPage({ section }: { section: string }) {
           </ActionForm>
         )}
         {rows.map((r) => (
-          <article key={r.id} className="space-y-3 rounded-xl border p-4">
+          <article key={r.id} className="space-y-3 rounded-xl border bg-card p-4">
             <p className="font-medium">{r.email}</p>
             <p className="text-sm">
               {getDisplayRoleLabel(r.internalRole)} · {r.status}
@@ -132,11 +132,11 @@ export async function AdminPage({ section }: { section: string }) {
     });
     return (
       <div className="space-y-5">
-        <h1 className="text-xl font-semibold">
+        <h1 className="text-[26px] font-medium leading-tight">
           {section === "roles" ? "Roles & Permissions" : "Member Management"}
         </h1>
         {members.map((m) => (
-          <article key={m.id} className="space-y-3 rounded-xl border p-4">
+          <article key={m.id} className="space-y-3 rounded-xl border bg-card p-4">
             <h2 className="font-medium">{m.user.displayName}</h2>
             <p className="text-sm">
               {getDisplayRoleLabel(m.internalRole)} · {m.status}
@@ -230,12 +230,12 @@ export async function AdminPage({ section }: { section: string }) {
     const flags = await prisma.familyFeature.findMany({ where: { familyId } });
     return (
       <div className="space-y-5">
-        <h1 className="text-xl font-semibold">Tools Management</h1>
+        <h1 className="text-[26px] font-medium leading-tight">Tools Management</h1>
         {FEATURE_KEYS_LIST.map((key) => (
           <ActionForm
             key={key}
             action={administer.bind(null, "feature")}
-            className="rounded-xl border p-4"
+            className="rounded-xl border bg-card p-4"
           >
             <input type="hidden" name="key" value={key} />
             <FormField
@@ -257,7 +257,7 @@ export async function AdminPage({ section }: { section: string }) {
     });
     return (
       <div className="max-w-xl space-y-5">
-        <h1 className="text-xl font-semibold">Family Settings</h1>
+        <h1 className="text-[26px] font-medium leading-tight">Family Settings</h1>
         <ActionForm action={administer.bind(null, "family")}>
           <FormField
             field={{ name: "name", label: "Family name", required: true }}
@@ -285,7 +285,7 @@ export async function AdminPage({ section }: { section: string }) {
     });
     return (
       <div className="space-y-5">
-        <h1 className="text-xl font-semibold">Chat Management</h1>
+        <h1 className="text-[26px] font-medium leading-tight">Chat Management</h1>
         <ActionForm action={administer.bind(null, "chat")}>
           {(
             [
@@ -307,7 +307,7 @@ export async function AdminPage({ section }: { section: string }) {
             />
           ))}
         </ActionForm>
-        <Link className="text-primary underline" href="/chat">
+        <Link className="font-medium text-primary underline-offset-4 hover:underline" href="/chat">
           Open chat to moderate messages
         </Link>
       </div>
@@ -317,10 +317,10 @@ export async function AdminPage({ section }: { section: string }) {
     const rows = await listAuditEntries(familyId);
     return (
       <div className="space-y-4">
-        <h1 className="text-xl font-semibold">Audit Log</h1>
+        <h1 className="text-[26px] font-medium leading-tight">Audit Log</h1>
         {rows.length === 0 && <p>No administrative activity yet.</p>}
         {rows.map((r) => (
-          <article className="rounded-lg border p-3 text-sm" key={r.id}>
+          <article className="rounded-lg border bg-card p-3 text-sm" key={r.id}>
             {r.action} · {r.result}
             <p className="text-xs text-muted-foreground">
               {r.actor} · {r.createdAt.toLocaleString()}
@@ -333,19 +333,19 @@ export async function AdminPage({ section }: { section: string }) {
   if (section === "security")
     return (
       <div className="space-y-4">
-        <h1 className="text-xl font-semibold">Security</h1>
+        <h1 className="text-[26px] font-medium leading-tight">Security</h1>
         <p className="text-sm">
           Access requires an approved Google account and active family
           membership. All administrative changes are recorded.
         </p>
-        <Link className="block text-primary underline" href="/admin/access">
+        <Link className="block font-medium text-primary underline-offset-4 hover:underline" href="/admin/access">
           Manage approved accounts
         </Link>
-        <Link className="block text-primary underline" href="/admin/members">
+        <Link className="block font-medium text-primary underline-offset-4 hover:underline" href="/admin/members">
           Disable a member’s access
         </Link>
         <Link
-          className="block text-primary underline"
+          className="block font-medium text-primary underline-offset-4 hover:underline"
           href="/settings/sessions"
         >
           Sign out your devices
@@ -355,12 +355,12 @@ export async function AdminPage({ section }: { section: string }) {
   if (section === "notifications")
     return (
       <div className="space-y-4">
-        <h1 className="text-xl font-semibold">Notifications</h1>
+        <h1 className="text-[26px] font-medium leading-tight">Notifications</h1>
         <p className="text-sm">
           Members receive in-app notifications for direct messages and can
           manage their notification preferences.
         </p>
-        <Link className="text-primary underline" href="/settings/notifications">
+        <Link className="font-medium text-primary underline-offset-4 hover:underline" href="/settings/notifications">
           Manage your notification preferences
         </Link>
       </div>
@@ -383,7 +383,7 @@ export async function AdminPage({ section }: { section: string }) {
   ]);
   return (
     <div className="space-y-5">
-      <h1 className="text-xl font-semibold">Admin Overview</h1>
+      <h1 className="text-[26px] font-medium leading-tight">Admin Overview</h1>
       <div className="grid gap-4 sm:grid-cols-2">
         {Object.entries({
           "Active members": members,
@@ -393,11 +393,11 @@ export async function AdminPage({ section }: { section: string }) {
         }).map(([label, count]) => (
           <div key={label} className="rounded-xl border bg-card p-5">
             <p className="text-sm text-muted-foreground">{label}</p>
-            <p className="text-3xl font-semibold">{count}</p>
+            <p className="text-[28px] font-medium tabular-nums">{count}</p>
           </div>
         ))}
       </div>
-      <Link className="text-primary underline" href="/">
+      <Link className="font-medium text-primary underline-offset-4 hover:underline" href="/">
         Return to family home
       </Link>
     </div>

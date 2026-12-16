@@ -29,7 +29,7 @@ export default async function MyRoleAndPermissionsPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight">
+        <h1 className="text-[26px] font-medium leading-tight">
           My Role &amp; Permissions
         </h1>
         <p className="text-sm text-muted-foreground">
@@ -89,7 +89,7 @@ export default async function MyRoleAndPermissionsPage() {
             if (granted.length === 0) return null;
             return (
               <div key={group}>
-                <h3 className="mb-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                <h3 className="mb-1 text-xs font-medium text-muted-foreground">
                   {group}
                 </h3>
                 <ul className="grid gap-1 sm:grid-cols-2">

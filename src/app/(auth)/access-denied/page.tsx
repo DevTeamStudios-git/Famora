@@ -16,7 +16,7 @@ export default function AccessDeniedPage() {
   }
 
   return (
-    <Card className="shadow-popover">
+    <Card>
       <CardHeader className="items-center text-center">
         <CardTitle className="text-xl">You don&apos;t have access to this family</CardTitle>
         <CardDescription>

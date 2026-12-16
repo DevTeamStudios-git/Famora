@@ -27,6 +27,7 @@ import {
   notifyError,
   styles,
   usePalette,
+  radius,
 } from './ui';
 
 type AgendaMeta = {
@@ -164,7 +165,7 @@ export function AgendaScreen({
                       alignItems: 'center',
                       justifyContent: 'center',
                       gap: 4,
-                      borderRadius: 20,
+                      borderRadius: radius.control,
                       backgroundColor:
                         selected === key ? c.primary : 'transparent',
                     }}

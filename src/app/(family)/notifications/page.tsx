@@ -14,7 +14,7 @@ export default async function Page() {
   return (
     <div className="space-y-5">
       <Refresh />
-      <h1 className="text-2xl font-semibold">Notifications</h1>
+      <h1 className="text-[26px] font-medium leading-tight">Notifications</h1>
       {rows.some((r) => !r.readAt) && (
         <ActionForm
           action={async () => {
@@ -30,7 +30,7 @@ export default async function Page() {
       {rows.map((r) => (
         <article
           key={r.id}
-          className={`space-y-2 rounded-xl border p-4 ${r.readAt ? "" : "bg-accent/50"}`}
+          className={`space-y-2 rounded-xl border bg-card p-4 ${r.readAt ? "" : "bg-accent/50"}`}
         >
           <h2 className="font-medium">{r.title}</h2>
           <p className="text-sm">{r.body}</p>

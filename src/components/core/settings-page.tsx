@@ -33,7 +33,7 @@ export async function SettingsPage({ section }: { section: string }) {
     ];
     return (
       <div className="max-w-xl space-y-5">
-        <h1 className="text-xl font-semibold">My Profile</h1>
+        <h1 className="text-[26px] font-medium leading-tight">My Profile</h1>
         <ActionForm action={saveProfile}>
           {fields.map((field) => (
             <FormField
@@ -53,7 +53,7 @@ export async function SettingsPage({ section }: { section: string }) {
   if (section === "connected-accounts")
     return (
       <div className="space-y-4">
-        <h1 className="text-xl font-semibold">Connected Accounts</h1>
+        <h1 className="text-[26px] font-medium leading-tight">Connected Accounts</h1>
         <p className="text-sm">Google · {access.user.email}</p>
         <p className="text-sm text-muted-foreground">
           Your approved Google identity is used to sign in to Famora.
@@ -63,7 +63,7 @@ export async function SettingsPage({ section }: { section: string }) {
   if (section === "sessions")
     return (
       <div className="space-y-4">
-        <h1 className="text-xl font-semibold">Sessions & Devices</h1>
+        <h1 className="text-[26px] font-medium leading-tight">Sessions & Devices</h1>
         <p className="text-sm">
           Sign out of all devices. You will need to sign in again on this
           device.
@@ -80,7 +80,7 @@ export async function SettingsPage({ section }: { section: string }) {
   const values = { ...config.defaults, ...saved?.[section] };
   return (
     <div className="max-w-xl space-y-5">
-      <h1 className="text-xl font-semibold">{config.title}</h1>
+      <h1 className="text-[26px] font-medium leading-tight">{config.title}</h1>
       <ActionForm action={savePreferences.bind(null, section)}>
         {config.fields.map((field) => (
           <FormField

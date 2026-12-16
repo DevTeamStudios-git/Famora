@@ -36,6 +36,9 @@ import {
   notifyError,
   styles,
   usePalette,
+  Icon,
+  IconButton,
+  radius,
 } from './ui';
 import { download, pickFile, startRecording, stopRecording } from './native';
 
@@ -290,7 +293,10 @@ export function ChatScreen() {
         <View style={styles.row}>
           <Label large>Family chat</Label>
           <View style={{ flex: 1 }} />
-          <Label muted>● Live</Label>
+          <View style={[styles.row, { gap: 6 }]}>
+            <Icon name="dot" color={c.success} size={12} />
+            <Label muted>Live</Label>
+          </View>
         </View>
         <View style={styles.wrap}>
           {['all', 'pinned', 'saved'].map(value => (
@@ -361,7 +367,9 @@ export function ChatScreen() {
             <View
               style={{
                 backgroundColor: message.isMine ? c.tint : c.surface,
-                borderRadius: 20,
+                borderRadius: radius.card,
+                borderWidth: message.isMine ? 0 : 1,
+                borderColor: c.line,
                 padding: 14,
                 gap: 7,
                 opacity: message.pending ? 0.6 : 1,
@@ -425,7 +433,7 @@ export function ChatScreen() {
                         }}
                       >
                         {attachment.mimeType.startsWith('audio/')
-                          ? `▶ Voice message${
+                          ? `Play voice message${
                               message.voiceDurationMs
                                 ? ` · ${Math.round(
                                     message.voiceDurationMs / 1000,
@@ -497,13 +505,18 @@ export function ChatScreen() {
                   Replying to {reply.sender?.displayName}: {reply.body}
                 </Text>
               </View>
-              <Button quiet onPress={() => setReply(null)}>
-                ×
-              </Button>
+              <IconButton
+                icon="close"
+                label="Cancel reply"
+                onPress={() => setReply(null)}
+              />
             </View>
           ) : null}
           {recording ? (
-            <Label>● Recording voice message… Tap Stop to send.</Label>
+            <View style={[styles.row, { gap: 8 }]}>
+              <Icon name="dot" color={c.danger} size={14} />
+              <Label>Recording voice message… Tap Stop to send.</Label>
+            </View>
           ) : null}
           {attachments.length ? (
             <View style={styles.wrap}>
@@ -517,7 +530,7 @@ export function ChatScreen() {
                     )
                   }
                 >
-                  {file.name} ×
+                  {file.name} · Remove
                 </Button>
               ))}
             </View>
@@ -567,7 +580,7 @@ export function ChatScreen() {
               void record();
             }}
           >
-            {recording ? '■ Stop & send voice' : '◉ Record voice message'}
+            {recording ? 'Stop and send voice' : 'Record voice message'}
           </Button>
         </View>
       ) : null}
@@ -870,7 +883,7 @@ export function DMScreen({
                   ? c.tint
                   : c.surface,
               padding: 15,
-              borderRadius: 20,
+              borderRadius: radius.card,
               gap: 5,
             }}
           >

@@ -19,9 +19,9 @@ export default async function AdminLayout({
   if (!hasPermission(access.membership, "admin_panel.access")) redirect("/");
 
   return (
-    <div className="flex flex-col gap-6 md:flex-row">
-      <aside className="w-full shrink-0 md:w-60">
-        <div className="mb-3 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+    <div className="flex flex-col gap-6 md:flex-row md:gap-10">
+      <aside className="w-full shrink-0 md:sticky md:top-[calc(var(--topbar-height)+1.5rem)] md:w-56 md:self-start">
+        <div className="mb-2 hidden px-2.5 text-xs font-medium text-muted-foreground md:block">
           Admin Panel
         </div>
         <AdminNav />

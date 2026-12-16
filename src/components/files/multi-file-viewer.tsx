@@ -31,22 +31,28 @@ function isTextLike(mediaType?: string) {
 }
 
 function Preview({ file }: { file: ViewerFile }) {
-  const [text, setText] = useState<string | null>(null);
-  const [textError, setTextError] = useState(false);
+  // Results are keyed by URL so switching files never shows stale text.
+  const [loaded, setLoaded] = useState<{
+    url: string;
+    text: string | null;
+    error: boolean;
+  } | null>(null);
   const textLike = isTextLike(file.mediaType);
+  const current = loaded && loaded.url === file.url ? loaded : null;
+  const text = current?.text ?? null;
+  const textError = current?.error ?? false;
 
   useEffect(() => {
-    if (!textLike || !file.url) return;
-    setText(null);
-    setTextError(false);
+    const url = file.url;
+    if (!textLike || !url) return;
     let alive = true;
-    fetch(file.url)
+    fetch(url)
       .then((res) => res.text())
       .then((body) => {
-        if (alive) setText(body.slice(0, 100000));
+        if (alive) setLoaded({ url, text: body.slice(0, 100000), error: false });
       })
       .catch(() => {
-        if (alive) setTextError(true);
+        if (alive) setLoaded({ url, text: null, error: true });
       });
     return () => {
       alive = false;

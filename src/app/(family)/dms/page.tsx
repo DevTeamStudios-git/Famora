@@ -73,7 +73,7 @@ export default async function Page({
   return (
     <div className="space-y-5">
       <Refresh />
-      <h1 className="text-2xl font-semibold">Direct Messages</h1>
+      <h1 className="text-[26px] font-medium leading-tight">Direct Messages</h1>
       <div className="grid gap-6 md:grid-cols-[240px_1fr]">
         <aside className="space-y-5">
           <ActionForm action={startDirectMessage} submit="Start conversation">
@@ -99,7 +99,7 @@ export default async function Page({
               <Link
                 key={c.id}
                 href={`/dms?conversation=${c.id}`}
-                className={`block rounded-lg border p-3 text-sm ${active?.id === c.id ? "bg-accent" : ""}`}
+                className={`block rounded-lg border bg-card p-3 text-sm ${active?.id === c.id ? "bg-accent" : ""}`}
               >
                 {c.members
                   .filter((m) => m.memberId !== access.memberId)
@@ -118,7 +118,7 @@ export default async function Page({
                   .map((m) => m.member.user.displayName)
                   .join(", ")}
               </h2>
-              <div className="max-h-[55vh] space-y-3 overflow-y-auto rounded-xl border p-4">
+              <div className="max-h-[55vh] space-y-3 overflow-y-auto rounded-xl border bg-card p-4">
                 {messages.length === 0 && (
                   <p className="text-sm text-muted-foreground">
                     Send the first message.

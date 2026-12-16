@@ -125,7 +125,7 @@ export default async function Page({
   ];
   return (
     <div className="space-y-5">
-      <h1 className="text-2xl font-semibold">Search</h1>
+      <h1 className="text-[26px] font-medium leading-tight">Search</h1>
       <form className="flex max-w-xl gap-2">
         <Input
           name="q"

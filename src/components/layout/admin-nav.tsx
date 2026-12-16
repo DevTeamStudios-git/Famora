@@ -9,7 +9,10 @@ export function AdminNav() {
   const pathname = usePathname();
 
   return (
-    <nav className="space-y-1" aria-label="Admin">
+    <nav
+      className="-mx-4 flex gap-1 overflow-x-auto px-4 pb-1 md:mx-0 md:flex-col md:gap-0.5 md:px-0"
+      aria-label="Admin"
+    >
       {adminNavItems.map((item) => {
         const actualHref = item.href;
         const active =
@@ -21,13 +24,13 @@ export function AdminNav() {
             key={actualHref}
             href={actualHref}
             className={cn(
-              "flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors",
+              "flex h-9 shrink-0 items-center gap-2.5 whitespace-nowrap rounded-md px-2.5 text-sm transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
               active
-                ? "bg-accent text-accent-foreground"
-                : "text-muted-foreground hover:bg-accent/50 hover:text-foreground",
+                ? "index-tab bg-sidebar-accent font-medium text-sidebar-accent-foreground"
+                : "text-muted-foreground hover:bg-secondary hover:text-foreground",
             )}
           >
-            <item.icon className="h-4 w-4 shrink-0" aria-hidden />
+            <item.icon className="h-4 w-4 shrink-0" strokeWidth={1.75} aria-hidden />
             <span className="truncate">{item.title}</span>
           </Link>
         );

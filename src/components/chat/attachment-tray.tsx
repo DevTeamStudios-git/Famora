@@ -52,7 +52,7 @@ export function AttachmentTray({
                 <Loader2 className="h-4 w-4 animate-spin text-primary" aria-hidden />
                 <div className="h-1 w-16 overflow-hidden rounded-full bg-muted">
                   <div
-                    className="h-full bg-primary transition-all"
+                    className="h-full bg-primary transition-[width,opacity]"
                     style={{ width: `${a.progress}%` }}
                   />
                 </div>
@@ -77,11 +77,11 @@ export function AttachmentTray({
               {a.file.name}
             </p>
             {a.status === "error" ? (
-              <p className="truncate text-[10px] text-destructive" title={a.error}>
+              <p className="truncate text-[11px] text-destructive" title={a.error}>
                 {a.error}
               </p>
             ) : (
-              <p className="text-[10px] text-muted-foreground">{formatSize(a.file.size)}</p>
+              <p className="text-[11px] text-muted-foreground">{formatSize(a.file.size)}</p>
             )}
             {a.status === "uploaded" ? (
               <input
@@ -90,7 +90,7 @@ export function AttachmentTray({
                 placeholder="Add a caption…"
                 maxLength={500}
                 className={cn(
-                  "mt-1 w-full rounded border border-transparent bg-transparent px-1 py-0.5 text-[10px]",
+                  "mt-1 w-full rounded border border-transparent bg-transparent px-1 py-0.5 text-[11px]",
                   "focus:border-border focus:outline-none",
                 )}
               />

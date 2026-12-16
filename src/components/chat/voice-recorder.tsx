@@ -82,7 +82,7 @@ export function VoiceRecorderButton({
             />
           ))}
         </div>
-        <span className="shrink-0 text-[10px] text-muted-foreground">
+        <span className="shrink-0 text-[11px] text-muted-foreground">
           max {Math.floor(VOICE_MESSAGE_MAX_DURATION_SECONDS / 60)}:00
         </span>
         <Button

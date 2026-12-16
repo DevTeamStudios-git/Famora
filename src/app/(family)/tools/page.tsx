@@ -11,7 +11,7 @@ export default async function Page() {
   });
   return (
     <div className="space-y-5">
-      <h1 className="text-2xl font-semibold">Family Tools</h1>
+      <h1 className="text-[26px] font-medium leading-tight">Family Tools</h1>
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {Object.values(modules)
           .filter(

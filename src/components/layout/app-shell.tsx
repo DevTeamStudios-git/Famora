@@ -35,11 +35,11 @@ export function AppShell({
           isAdmin={isAdmin}
           enabledFeatures={enabledFeatures}
         />
-        <main className="workspace-canvas mx-auto w-full flex-1 px-4 py-6 pb-24 sm:px-7 lg:px-9 lg:py-8 lg:pb-8">
+        <main className="workspace-canvas mx-auto flex-1 px-4 pb-24 pt-4 sm:px-6 sm:pt-6 lg:px-8 lg:pb-10">
           {children}
         </main>
       </div>
-      <MobileNav enabledFeatures={enabledFeatures} />
+      <MobileNav enabledFeatures={enabledFeatures} isAdmin={isAdmin} />
     </div>
   );
 }
