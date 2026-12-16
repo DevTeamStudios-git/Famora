@@ -56,7 +56,7 @@ export default async function AgendaPage() {
   const [events, categories, members] = await Promise.all([
     listFamilyEvents(familyId, memberId, start, end),
     listFamilyEventCategories(familyId),
-    listFamilyMembersForAgenda(familyId),
+    listFamilyMembersForAgenda(familyId, access.internalRole),
   ]);
   const preferences = await prisma.familyMemberSettings.findUnique({
     where: { memberId },

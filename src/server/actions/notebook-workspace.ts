@@ -1,5 +1,6 @@
 "use server";
 import { z } from "zod";
+import { visibleMemberFilter } from "@/lib/authorization/roles";
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma/client";
 import { hasPermission } from "@/lib/authorization/authorization";
@@ -72,7 +73,7 @@ export async function shareNotebookPage(raw: { id: string; memberId: string; can
       const previous = await tx.notebookPage.findFirst({ where: { id: input.id, notebook: { type: "PERSONAL", ownerId: access.user.id }, deletedAt: null } });
       if (!previous) throw new Error("Only the owner can share this note.");
       if (input.canEdit !== null) {
-        const member = await tx.familyMember.findFirst({ where: { id: input.memberId, familyId: access.familyId, status: "ACTIVE", internalRole: { not: "HIDDEN_ADMIN" } } });
+        const member = await tx.familyMember.findFirst({ where: { id: input.memberId, familyId: access.familyId, status: "ACTIVE", ...visibleMemberFilter(access.internalRole) } });
         if (!member || member.id === access.memberId) throw new Error("Choose an active family member.");
         await tx.sharedPageGrant.upsert({ where: { pageId_memberId: { pageId: input.id, memberId: input.memberId } }, create: { pageId: input.id, memberId: input.memberId, canEdit: input.canEdit }, update: { canEdit: input.canEdit } });
       } else await tx.sharedPageGrant.deleteMany({ where: { pageId: input.id, memberId: input.memberId } });

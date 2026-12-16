@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { visibleMemberFilter } from "@/lib/authorization/roles";
 import { withNativeAuth } from "@/lib/auth/native-context";
 import { getAccessState } from "@/lib/auth/session";
 import { prisma } from "@/lib/prisma/client";
@@ -212,7 +213,7 @@ async function handle(request: NextRequest, context: Context) {
           await requireAccess("agenda.read", "agenda");
           const [categories, members] = await Promise.all([
             listFamilyEventCategories(access.familyId),
-            listFamilyMembersForAgenda(access.familyId),
+            listFamilyMembersForAgenda(access.familyId, access.internalRole),
           ]);
           return json({ categories, members });
         }
@@ -295,7 +296,7 @@ async function handle(request: NextRequest, context: Context) {
             where: {
               familyId: access.familyId,
               status: "ACTIVE",
-              internalRole: { not: "HIDDEN_ADMIN" },
+              ...visibleMemberFilter(access.internalRole),
               id: { not: access.memberId },
             },
             select: { id: true, user: { select: { displayName: true } } },

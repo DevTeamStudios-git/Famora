@@ -6,6 +6,7 @@ import { DISPLAY_ROLE_LABELS, getDisplayRole } from "@/lib/authorization/roles";
 import { AppShell } from "@/components/layout/app-shell";
 import { prisma } from "@/lib/prisma/client";
 import { PreferencesEffects } from "@/components/core/preferences-effects";
+import { RealtimeSync } from "@/components/core/realtime-sync";
 
 export default async function FamilyLayout({
   children,
@@ -61,6 +62,7 @@ export default async function FamilyLayout({
       isAdmin={isAdmin}
       enabledFeatures={[...family.features]}
     >
+      <RealtimeSync familyId={membership.familyId} />
       <PreferencesEffects
         theme={profile?.settings?.theme ?? "system"}
         density={profile?.settings?.density ?? "comfortable"}

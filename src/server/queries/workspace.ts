@@ -1,4 +1,5 @@
 import "server-only";
+import { visibleMemberFilter } from "@/lib/authorization/roles";
 import { prisma } from "@/lib/prisma/client";
 import { hasPermission } from "@/lib/authorization/authorization";
 import { requireAccess } from "@/server/workspace-access";
@@ -293,7 +294,7 @@ export async function loadWorkspace(kind: ModuleKey) {
           where: {
             familyId,
             status: "ACTIVE",
-            internalRole: { not: "HIDDEN_ADMIN" },
+            ...visibleMemberFilter(access.internalRole),
           },
           select: { id: true, user: { select: { displayName: true } } },
         })

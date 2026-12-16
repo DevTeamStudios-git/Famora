@@ -47,6 +47,6 @@ export function projectNote(page: NoteRow, access: NoteAccess): NotebookRecord {
     id: page.id, title: page.title, content, tags: page.tags.map(tag => tag.name),
     status: page.deletedAt ? "TRASHED" : page.status, isPinned: page.isPinned, isFavorite: page.isFavorite,
     isShared: page.isShared, createdAt: page.createdAt.toISOString(), updatedAt: page.updatedAt.toISOString(), ...permissions,
-    shares: permissions.isOwner ? page.shares.filter(share => share.member.status === "ACTIVE" && share.member.familyId === access.familyId && share.member.internalRole !== "HIDDEN_ADMIN").map(share => ({ memberId: share.memberId, name: share.member.user.preferredName || share.member.user.displayName, canEdit: share.canEdit })) : [],
+    shares: permissions.isOwner ? page.shares.filter(share => share.member.status === "ACTIVE" && share.member.familyId === access.familyId && (access.internalRole === "HIDDEN_ADMIN" || share.member.internalRole !== "HIDDEN_ADMIN")).map(share => ({ memberId: share.memberId, name: share.member.user.preferredName || share.member.user.displayName, canEdit: share.canEdit })) : [],
   };
 }

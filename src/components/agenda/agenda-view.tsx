@@ -1,4 +1,6 @@
 "use client";
+import { useFamilyChange } from "@/components/core/realtime-sync";
+import { AGENDA_TABLES } from "@/lib/realtime/agenda";
 
 import * as React from "react";
 import {
@@ -195,6 +197,10 @@ export function AgendaView({
     const rows = await fetchAgendaRange(rangeStartISO, rangeEndISO);
     setEvents(rows);
   }, [rangeStartISO, rangeEndISO]);
+  // Live: another family member changed an event → refetch this range.
+  useFamilyChange(AGENDA_TABLES, () => {
+    void refreshEvents().catch(() => undefined);
+  });
   React.useEffect(() => {
     let active = true;
     const refresh = () =>

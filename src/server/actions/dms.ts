@@ -1,5 +1,6 @@
 "use server";
 import { z } from "zod";
+import { visibleMemberFilter } from "@/lib/authorization/roles";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma/client";
@@ -23,7 +24,7 @@ export async function createDirectConversation(rawMemberId: string): Promise<{ i
       id: memberId,
       familyId: access.familyId,
       status: "ACTIVE",
-      internalRole: { not: "HIDDEN_ADMIN" },
+      ...visibleMemberFilter(access.internalRole),
     },
   });
   if (!target) return { error: "Member not available." };

@@ -1,5 +1,6 @@
 "use server";
 import { z } from "zod";
+import { visibleMemberFilter } from "@/lib/authorization/roles";
 import { revalidatePath } from "next/cache";
 import { fileTypeFromBuffer } from "file-type";
 import { prisma } from "@/lib/prisma/client";
@@ -102,7 +103,7 @@ export async function saveWorkspaceItem(
               id: assigneeIds[0],
               familyId,
               status: "ACTIVE",
-              internalRole: { not: "HIDDEN_ADMIN" },
+              ...visibleMemberFilter(access.internalRole),
             },
           }))
         )

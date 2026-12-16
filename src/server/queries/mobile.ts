@@ -1,4 +1,5 @@
 import "server-only";
+import { visibleMemberFilter } from "@/lib/authorization/roles";
 import { prisma } from "@/lib/prisma/client";
 import { listAuditEntries } from "@/server/queries/audit";
 import { requireAccess } from "@/server/workspace-access";
@@ -65,7 +66,7 @@ export async function mobileAdmin(section: string) {
   if (section === "access") {
     title = "Family access";
     const rows = await prisma.familyWhitelistEntry.findMany({
-      where: { familyId, internalRole: { not: "HIDDEN_ADMIN" } },
+      where: { familyId, ...visibleMemberFilter(access.internalRole) },
       select: { id: true, email: true, internalRole: true, status: true },
       orderBy: { email: "asc" },
     });
@@ -93,6 +94,7 @@ export async function mobileAdmin(section: string) {
       if (
         can("whitelist.disable") &&
         row.internalRole !== "FAMILY_CHIEF" &&
+        row.internalRole !== "HIDDEN_ADMIN" &&
         row.email !== access.user.email?.toLowerCase()
       )
         forms.push({
@@ -105,7 +107,7 @@ export async function mobileAdmin(section: string) {
   } else if (section === "members" || section === "roles") {
     title = section === "members" ? "Member management" : "Roles & permissions";
     const rows = await prisma.familyMember.findMany({
-      where: { familyId, internalRole: { not: "HIDDEN_ADMIN" } },
+      where: { familyId, ...visibleMemberFilter(access.internalRole) },
       select: {
         id: true,
         internalRole: true,
@@ -122,7 +124,7 @@ export async function mobileAdmin(section: string) {
         title: name,
         body: `${getDisplayRoleLabel(row.internalRole)} · ${row.status}\n${row.grants.map((g) => `${g.permission}: ${g.granted ? "allowed" : "denied"}`).join(" · ")}`,
       });
-      if (row.internalRole === "FAMILY_CHIEF" || row.id === access.memberId)
+      if (row.internalRole === "FAMILY_CHIEF" || row.internalRole === "HIDDEN_ADMIN" || row.id === access.memberId)
         continue;
       if (section === "members" && can("members.disable"))
         forms.push({
@@ -232,7 +234,7 @@ export async function mobileAdmin(section: string) {
         where: {
           familyId,
           status: "ACTIVE",
-          internalRole: { not: "HIDDEN_ADMIN" },
+          ...visibleMemberFilter(access.internalRole),
         },
       }),
       prisma.task.count({

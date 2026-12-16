@@ -1,4 +1,5 @@
 import "server-only";
+import { visibleMemberFilter, type InternalRole } from "@/lib/authorization/roles";
 
 import { prisma } from "@/lib/prisma/client";
 import { expandEvents } from "@/lib/agenda/recurrence";
@@ -282,12 +283,13 @@ export async function listFamilyEventCategories(
  */
 export async function listFamilyMembersForAgenda(
   familyId: string,
+  viewerRole: InternalRole = "MEMBER",
 ): Promise<AgendaMember[]> {
   const members = await prisma.familyMember.findMany({
     where: {
       familyId,
       status: "ACTIVE",
-      internalRole: { not: "HIDDEN_ADMIN" },
+      ...visibleMemberFilter(viewerRole),
     },
     include: {
       user: { select: { displayName: true, avatarUrl: true } },

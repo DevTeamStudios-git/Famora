@@ -69,6 +69,20 @@ export function isHiddenAdmin(internalRole: InternalRole): boolean {
   return internalRole === "HIDDEN_ADMIN";
 }
 
+/**
+ * Prisma `where` fragment restricting which family members a viewer may see.
+ * Hidden Admins stay invisible to everyone else, but they can see (and DM,
+ * assign, share with) each other — otherwise a family whose only signed-in
+ * accounts are Hidden Admins would appear empty to all of them.
+ */
+export function visibleMemberFilter(
+  viewerRole: InternalRole,
+): { internalRole?: { not: "HIDDEN_ADMIN" } } {
+  return viewerRole === "HIDDEN_ADMIN"
+    ? {}
+    : { internalRole: { not: "HIDDEN_ADMIN" } };
+}
+
 export function isAdministrator(internalRole: InternalRole): boolean {
   return (
     internalRole === "FAMILY_CHIEF" ||

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { visibleMemberFilter } from "@/lib/authorization/roles";
 import { requireAccess } from "@/server/workspace-access";
 import { prisma } from "@/lib/prisma/client";
 import { ActionForm } from "@/components/core/action-form";
@@ -39,7 +40,7 @@ export default async function Page({
         familyId: access.familyId,
         status: "ACTIVE",
         id: { not: access.memberId },
-        internalRole: { not: "HIDDEN_ADMIN" },
+        ...visibleMemberFilter(access.internalRole),
       },
       select: { id: true, user: { select: { displayName: true } } },
     }),

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { visibleMemberFilter } from "@/lib/authorization/roles";
 import { requireAccess } from "@/server/workspace-access";
 import { prisma } from "@/lib/prisma/client";
 import { listAuditEntries } from "@/server/queries/audit";
@@ -58,7 +59,7 @@ export async function AdminPage({ section }: { section: string }) {
     );
   if (section === "access") {
     const rows = await prisma.familyWhitelistEntry.findMany({
-      where: { familyId, internalRole: { not: "HIDDEN_ADMIN" } },
+      where: { familyId, ...visibleMemberFilter(access.internalRole) },
       select: { id: true, email: true, status: true, internalRole: true },
       orderBy: { email: "asc" },
     });
@@ -94,7 +95,8 @@ export async function AdminPage({ section }: { section: string }) {
               {getDisplayRoleLabel(r.internalRole)} · {r.status}
             </p>
             {hasPermission(access.membership, "whitelist.disable") &&
-              r.internalRole !== "FAMILY_CHIEF" && (
+              r.internalRole !== "FAMILY_CHIEF" &&
+              r.internalRole !== "HIDDEN_ADMIN" && (
                 <details>
                   <summary className="cursor-pointer text-sm text-primary">
                     Change access
@@ -120,7 +122,7 @@ export async function AdminPage({ section }: { section: string }) {
   }
   if (section === "members" || section === "roles") {
     const members = await prisma.familyMember.findMany({
-      where: { familyId, internalRole: { not: "HIDDEN_ADMIN" } },
+      where: { familyId, ...visibleMemberFilter(access.internalRole) },
       select: {
         id: true,
         status: true,
@@ -141,7 +143,7 @@ export async function AdminPage({ section }: { section: string }) {
             <p className="text-sm">
               {getDisplayRoleLabel(m.internalRole)} · {m.status}
             </p>
-            {m.internalRole !== "FAMILY_CHIEF" && m.id !== access.memberId && (
+            {m.internalRole !== "FAMILY_CHIEF" && m.internalRole !== "HIDDEN_ADMIN" && m.id !== access.memberId && (
               <>
                 {section === "members" &&
                   hasPermission(access.membership, "members.disable") && (
@@ -370,7 +372,7 @@ export async function AdminPage({ section }: { section: string }) {
       where: {
         familyId,
         status: "ACTIVE",
-        internalRole: { not: "HIDDEN_ADMIN" },
+        ...visibleMemberFilter(access.internalRole),
       },
     }),
     prisma.task.count({
