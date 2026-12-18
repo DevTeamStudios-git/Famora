@@ -21,6 +21,7 @@ import {
   Megaphone,
   MessagesSquare,
   Vote,
+  Gamepad2,
 } from "lucide-react";
 const shortcutIcons: Record<string, typeof BookOpen> = {
   "/chat": MessagesSquare,
@@ -34,6 +35,7 @@ const shortcutIcons: Record<string, typeof BookOpen> = {
   "/files": Folder,
   "/memories": Images,
   "/tools/polls": Vote,
+  "/games": Gamepad2,
 };
 export const metadata = { title: "Home" };
 const addDays = (date: Date, days: number) =>
@@ -144,6 +146,12 @@ export default async function HomePage({
       read: "agenda.read" as const,
     },
     ...Object.values(modules),
+    {
+      title: "Playroom",
+      path: "/games",
+      feature: "games",
+      read: "games.read" as const,
+    },
   ].filter(
     (m) => enabled(m.feature) && hasPermission(access.membership, m.read),
   );

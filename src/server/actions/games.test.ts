@@ -71,7 +71,7 @@ beforeEach(() => {
 describe("quiz library actions", () => {
   it("creates and publishes a valid quiz, recording family activity once", async () => {
     const result = await saveQuiz(null, draft, "publish");
-    expect(result).toEqual({ ok: true, data: { id: QUIZ, status: "PUBLISHED" } });
+    expect(result).toEqual({ ok: true, data: { id: QUIZ, status: "PUBLISHED", questionIds: ["q-new"] } });
     expect(m.db.quiz.create.mock.calls[0][0].data).toMatchObject({
       familyId: FAMILY,
       createdByMemberId: ME,

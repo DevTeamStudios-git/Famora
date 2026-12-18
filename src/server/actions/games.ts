@@ -8,6 +8,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
 import { prisma } from "@/lib/prisma/client";
+import { getSupabaseServerClient } from "@/lib/supabase/server";
 import { BUILT_IN_CATEGORIES, BUILT_IN_CATEGORY_KEYS } from "@/lib/games/constants";
 import { ACTIVITY_TYPES } from "@/lib/realtime/channels";
 import {
@@ -28,6 +29,14 @@ import {
 import type { Tx } from "@/server/games/db";
 
 const uuid = z.string().uuid();
+
+
+function assertFamilyImages(access: GameAccess, draft: QuizDraft) {
+  const prefix = `${access.familyId}/quizzes/`;
+  const paths = [draft.coverImagePath, ...draft.questions.map((q) => q.imagePath)].filter(Boolean) as string[];
+  if (paths.some((path) => !path.startsWith(prefix)))
+    throw new GameError("One of the images could not be found. Upload it again.");
+}
 const intentSchema = z.enum(["draft", "publish", "save"]);
 export type SaveQuizIntent = z.infer<typeof intentSchema>;
 
@@ -63,11 +72,12 @@ async function resolveCategory(tx: Tx, access: GameAccess, category: string): Pr
   return category;
 }
 
-async function writeQuestions(tx: Tx, quizId: string, questions: QuizDraft["questions"]) {
+async function writeQuestions(tx: Tx, quizId: string, questions: QuizDraft["questions"]): Promise<string[]> {
   const existing = await tx.quizQuestion.findMany({ where: { quizId }, select: { id: true } });
   const existingIds = new Set(existing.map((q) => q.id));
   const keepIds = new Set(questions.map((q) => q.id).filter((id): id is string => !!id && existingIds.has(id)));
   await tx.quizQuestion.deleteMany({ where: { quizId, id: { notIn: [...keepIds] } } });
+  const ids: string[] = [];
   for (const [position, q] of questions.entries()) {
     const data = {
       type: q.type,
@@ -90,7 +100,9 @@ async function writeQuestions(tx: Tx, quizId: string, questions: QuizDraft["ques
       await tx.quizQuestionOption.createMany({
         data: q.options.map((o, i) => ({ questionId, text: o.text, isCorrect: o.isCorrect, position: i })),
       });
+    ids.push(questionId);
   }
+  return ids;
 }
 
 /**
@@ -103,7 +115,7 @@ export async function saveQuiz(
   quizId: string | null,
   rawQuiz: unknown,
   rawIntent: SaveQuizIntent = "save",
-): Promise<GameResult<{ id: string; status: "DRAFT" | "PUBLISHED" }>> {
+): Promise<GameResult<{ id: string; status: "DRAFT" | "PUBLISHED"; questionIds: string[] }>> {
   return runGameAction(async () => {
     const access = await requireGameAccess("games.create");
     const intent = intentSchema.parse(rawIntent);
@@ -111,6 +123,7 @@ export async function saveQuiz(
     if (!parsed.success) throw new GameError(parsed.error.issues[0]?.message ?? "Check the quiz details.");
     const draft = parsed.data;
     if (quizId !== null && !uuid.safeParse(quizId).success) throw new GameError("This quiz could not be found.");
+    assertFamilyImages(access, draft);
 
     const result = await prisma.$transaction(async (tx) => {
       const current = quizId ? await editableQuiz(tx, access, quizId) : null;
@@ -140,7 +153,7 @@ export async function saveQuiz(
             data: { ...data, familyId: access.familyId, createdByMemberId: access.memberId },
             select: { id: true },
           });
-      await writeQuestions(tx, quiz.id, draft.questions);
+      const questionIds = await writeQuestions(tx, quiz.id, draft.questions);
       if (firstPublish)
         await tx.activityEvent.create({
           data: {
@@ -152,7 +165,7 @@ export async function saveQuiz(
             metadata: { title: draft.title },
           },
         });
-      return { id: quiz.id, status };
+      return { id: quiz.id, status, questionIds };
     });
     revalidateGames(result.id);
     return result;
@@ -303,4 +316,35 @@ export async function deleteQuizCategory(categoryId: string): Promise<GameResult
     revalidateGames();
     return { id };
   });
+}
+
+const IMAGE_TYPES: Record<string, { ext: string; magic: (b: Uint8Array) => boolean }> = {
+  "image/png": { ext: "png", magic: (b) => b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47 },
+  "image/jpeg": { ext: "jpg", magic: (b) => b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff },
+  "image/webp": {
+    ext: "webp",
+    magic: (b) => String.fromCharCode(...b.slice(0, 4)) === "RIFF" && String.fromCharCode(...b.slice(8, 12)) === "WEBP",
+  },
+  "image/gif": { ext: "gif", magic: (b) => String.fromCharCode(...b.slice(0, 4)) === "GIF8" },
+};
+const MAX_QUIZ_IMAGE_BYTES = 4 * 1024 * 1024;
+
+/** Uploads a cover or question image; returns its storage path and a preview URL. */
+export async function uploadQuizImage(form: FormData): Promise<GameResult<{ path: string; url: string }>> {
+  return runGameAction(async () => {
+    const access = await requireGameAccess("games.create");
+    const file = form.get("file");
+    if (!(file instanceof File)) throw new GameError("Choose an image.");
+    if (file.size > MAX_QUIZ_IMAGE_BYTES) throw new GameError("Images must be 4 MB or smaller.");
+    const type = IMAGE_TYPES[file.type];
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    // The declared type must match the file's real signature.
+    if (!type || !type.magic(bytes)) throw new GameError("Use a PNG, JPEG, WebP or GIF image.");
+    const path = `${access.familyId}/quizzes/${crypto.randomUUID()}.${type.ext}`;
+    const storage = (await getSupabaseServerClient()).storage.from("families");
+    const uploaded = await storage.upload(path, bytes, { contentType: file.type, upsert: false });
+    if (uploaded.error) throw new GameError("The image could not be uploaded. Please try again.");
+    const signed = await storage.createSignedUrl(path, 60 * 60);
+    return { path, url: signed.data?.signedUrl ?? "" };
+  }, "The image could not be uploaded. Please try again.");
 }

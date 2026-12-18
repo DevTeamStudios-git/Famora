@@ -1,0 +1,104 @@
+/*
+ * Famora Play (Quizora) — scoped game accents
+ * ------------------------------------------
+ * Layered on top of the Famora almanac tokens (globals.css) and scoped to
+ * `.famora-play`, so the global theme is untouched. Four warm "table game"
+ * accents — coral, teal, amber, blue — plus violet/green for answers 5–6.
+ * Every accent has an ink (text/icon-safe) and a soft (surface) value in both
+ * light and dark mode. Answer meaning is never carried by colour alone:
+ * answers also carry letters, and states carry icons and words.
+ */
+
+.famora-play {
+  --play-coral: #c4553c;
+  --play-coral-soft: #fbe7e0;
+  --play-teal: #1c7a73;
+  --play-teal-soft: #d9efec;
+  --play-amber: #9a6a0c;
+  --play-amber-soft: #f7ebcf;
+  --play-blue: #2f5fbd;
+  --play-blue-soft: #e0e8f8;
+  --play-violet: #6a4fb3;
+  --play-violet-soft: #ebe5f7;
+  --play-green: #3f6b2f;
+  --play-green-soft: #e3eedb;
+  /* The deep "game table" surface used for hero and stage panels. */
+  --play-stage: #1f2b3d;
+  --play-stage-raised: #2a3a52;
+  --play-stage-foreground: #f4f1ea;
+  --play-stage-muted: #b9c2d0;
+}
+
+.dark .famora-play {
+  --play-coral: #f0947d;
+  --play-coral-soft: #3a231d;
+  --play-teal: #6fcfc5;
+  --play-teal-soft: #17312e;
+  --play-amber: #e7b65a;
+  --play-amber-soft: #352a14;
+  --play-blue: #8fb0f0;
+  --play-blue-soft: #1c2840;
+  --play-violet: #b7a3ec;
+  --play-violet-soft: #2a2340;
+  --play-green: #9fcb8a;
+  --play-green-soft: #1f2d1a;
+  --play-stage: #141c29;
+  --play-stage-raised: #1d2838;
+  --play-stage-foreground: #eeeae2;
+  --play-stage-muted: #9aa5b6;
+}
+
+html[data-high-contrast="true"] .famora-play {
+  --play-coral: #8f2f1a;
+  --play-teal: #0b4f4a;
+  --play-amber: #5f4100;
+  --play-blue: #183f8f;
+  --play-violet: #44287f;
+  --play-green: #24461a;
+}
+html.dark[data-high-contrast="true"] .famora-play {
+  --play-coral: #ffb8a6;
+  --play-teal: #9ff0e7;
+  --play-amber: #ffd68a;
+  --play-blue: #bcd1ff;
+  --play-violet: #d8cbff;
+  --play-green: #c6ecb4;
+}
+
+/* Per-quiz / per-answer accent selection: sets --pa (ink) and --pa-soft. */
+.famora-play [data-accent="coral"] { --pa: var(--play-coral); --pa-soft: var(--play-coral-soft); }
+.famora-play [data-accent="teal"] { --pa: var(--play-teal); --pa-soft: var(--play-teal-soft); }
+.famora-play [data-accent="amber"] { --pa: var(--play-amber); --pa-soft: var(--play-amber-soft); }
+.famora-play [data-accent="blue"] { --pa: var(--play-blue); --pa-soft: var(--play-blue-soft); }
+.famora-play [data-accent="violet"] { --pa: var(--play-violet); --pa-soft: var(--play-violet-soft); }
+.famora-play [data-accent="green"] { --pa: var(--play-green); --pa-soft: var(--play-green-soft); }
+
+/* The game-table stage (hero, presentation panels). */
+.play-stage {
+  background:
+    radial-gradient(120% 90% at 100% 0%, var(--play-stage-raised) 0%, transparent 60%),
+    var(--play-stage);
+  color: var(--play-stage-foreground);
+}
+
+/* Quiet felt texture for the stage — pure CSS, no image asset. */
+.play-stage-texture {
+  background-image: radial-gradient(color-mix(in oklab, var(--play-stage-foreground) 7%, transparent) 1px, transparent 1px);
+  background-size: 14px 14px;
+}
+
+/* Tilted "playing card" used in the hero illustration. */
+.play-card-tilt {
+  transition: transform 0.35s var(--ease-out-quiet);
+}
+.play-hero:hover .play-card-tilt[data-i="0"] { transform: rotate(-14deg) translateY(-4px); }
+.play-hero:hover .play-card-tilt[data-i="2"] { transform: rotate(12deg) translateY(-4px); }
+
+/* Accent rule on top of library cards — an index-card tab, not a gradient. */
+.play-tab {
+  box-shadow: inset 0 3px 0 0 var(--pa, var(--primary));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .play-card-tilt { transition: none; }
+}

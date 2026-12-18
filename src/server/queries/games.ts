@@ -6,6 +6,7 @@ import "server-only";
 // games moderators; answer keys only to people allowed to edit the quiz.
 
 import { prisma } from "@/lib/prisma/client";
+import { getSupabaseServerClient } from "@/lib/supabase/server";
 import { hasPermission } from "@/lib/authorization/authorization";
 import {
   BUILT_IN_CATEGORIES,
@@ -340,4 +341,21 @@ export async function getResults(sessionId: string): Promise<GameResult<ResultsV
       new Date(),
     );
   });
+}
+
+/**
+ * Short-lived signed URLs for quiz images, keyed by storage path. Only paths
+ * inside the caller's family folder are signed; storage RLS applies too.
+ */
+export async function signQuizImages(paths: readonly (string | null | undefined)[]): Promise<Record<string, string>> {
+  const access = await requireGameAccess("games.read");
+  const prefix = `${access.familyId}/quizzes/`;
+  const wanted = [...new Set(paths.filter((p): p is string => !!p && p.startsWith(prefix)))];
+  if (!wanted.length) return {};
+  const { data } = await (await getSupabaseServerClient()).storage
+    .from("families")
+    .createSignedUrls(wanted, 60 * 60);
+  const signed: Record<string, string> = {};
+  for (const d of data ?? []) if (d.path && d.signedUrl) signed[d.path] = d.signedUrl;
+  return signed;
 }

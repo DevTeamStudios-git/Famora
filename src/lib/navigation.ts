@@ -15,6 +15,7 @@ import {
   Bell,
   Search,
   ShieldCheck,
+  Gamepad2,
 } from "lucide-react";
 import type { NavItem } from "@/types/navigation";
 
@@ -84,6 +85,13 @@ export const mainNavItems: readonly NavItem[] = [
     href: "/memories",
     icon: Images,
     featureKey: "memories",
+  },
+  {
+    title: "Playroom",
+    href: "/games",
+    icon: Gamepad2,
+    featureKey: "games",
+    permission: "games.read",
   },
 ];
 

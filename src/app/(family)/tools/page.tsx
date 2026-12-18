@@ -3,6 +3,13 @@ import { modules } from "@/lib/workspace";
 import { requireAccess } from "@/server/workspace-access";
 import { hasPermission } from "@/lib/authorization/authorization";
 import { prisma } from "@/lib/prisma/client";
+
+const playroom = {
+  title: "Playroom",
+  path: "/games",
+  feature: "games",
+  read: "games.read" as const,
+};
 export default async function Page() {
   const access = await requireAccess();
   const flags = await prisma.familyFeature.findMany({
@@ -13,7 +20,7 @@ export default async function Page() {
     <div className="space-y-5">
       <h1 className="text-[26px] font-medium leading-tight">Family Tools</h1>
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        {Object.values(modules)
+        {[...Object.values(modules), playroom]
           .filter(
             (m) =>
               hasPermission(access.membership, m.read) &&
