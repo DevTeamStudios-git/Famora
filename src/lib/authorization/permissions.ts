@@ -110,6 +110,13 @@ export const PERMISSIONS = {
   "notifications.read": "View notifications",
   "notifications.manage_prefs": "Manage notification preferences",
 
+  // games (Famora Play / Quizora)
+  "games.read": "Browse quizzes and game history",
+  "games.create": "Create and edit your own quizzes",
+  "games.play": "Join and play live games",
+  "games.host": "Host live games",
+  "games.moderate": "Moderate quizzes and live games",
+
   // tools & admin
   "tools.manage": "Enable/disable family tools",
   "audit.read": "Read administrative audit logs",
@@ -154,6 +161,7 @@ export const PERMISSION_GROUPS: Record<string, readonly PermissionKey[]> = {
   "Recipes": ["recipes.read", "recipes.create", "recipes.manage"],
   "Memories": ["memories.read", "memories.create", "memories.manage"],
   "Notifications": ["notifications.read", "notifications.manage_prefs"],
+  "Games": ["games.read", "games.create", "games.play", "games.host", "games.moderate"],
   "Administration": ["tools.manage", "audit.read", "security.manage", "security.emergency", "admin_panel.access"],
 };
 
@@ -205,6 +213,10 @@ const memberPermissions: readonly PermissionKey[] = [
   "memories.create",
   "notifications.read",
   "notifications.manage_prefs",
+  "games.read",
+  "games.create",
+  "games.play",
+  "games.host",
 ];
 
 /**
@@ -234,6 +246,7 @@ const coChiefPermissions: readonly PermissionKey[] = [
   "contacts.manage",
   "recipes.manage",
   "memories.manage",
+  "games.moderate",
   "tools.manage",
   "admin_panel.access",
 ];

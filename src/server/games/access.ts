@@ -1,0 +1,89 @@
+import "server-only";
+
+// Central guard for Famora Play. Every game query and action starts here:
+// authenticated + ACTIVE membership (getAccessState), the `games` feature
+// flag, and the requested permission — resolved through the existing
+// permission system, never by role names.
+
+import { redirect } from "next/navigation";
+import { ZodError } from "zod";
+
+import { getAccessState, type AccessState } from "@/lib/auth/session";
+import { hasPermission } from "@/lib/authorization/authorization";
+import type { PermissionKey } from "@/lib/authorization/permissions";
+import { prisma } from "@/lib/prisma/client";
+import { FEATURE_KEYS } from "@/lib/realtime/registry";
+import type { PublishIssue } from "@/lib/validation/games";
+
+export type GameAccess = Extract<AccessState, { status: "authorized" }>;
+
+export type GameResult<T = void> =
+  | { ok: true; data: T }
+  | { ok: false; error: string; issues?: PublishIssue[] };
+
+/** An expected, user-facing failure. Anything else becomes a generic error. */
+export class GameError extends Error {
+  constructor(
+    message: string,
+    readonly issues?: PublishIssue[],
+  ) {
+    super(message);
+    this.name = "GameError";
+  }
+}
+
+export const GAMES_DISABLED = "Famora Play is turned off for your family.";
+export const NO_PERMISSION = "You don't have permission to do this.";
+
+export async function requireGameAccess(permission: PermissionKey): Promise<GameAccess> {
+  const access = await getAccessState();
+  if (access.status !== "authorized")
+    redirect(access.status === "unauthenticated" ? "/login" : "/access-denied");
+  const flag = await prisma.familyFeature.findUnique({
+    where: { familyId_key: { familyId: access.familyId, key: FEATURE_KEYS.GAMES } },
+    select: { enabled: true },
+  });
+  if (flag?.enabled === false) throw new GameError(GAMES_DISABLED);
+  if (!hasPermission(access.membership, permission)) throw new GameError(NO_PERMISSION);
+  return access;
+}
+
+export function canModerateGames(access: GameAccess): boolean {
+  return hasPermission(access.membership, "games.moderate");
+}
+
+export function isUniqueViolation(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    (error as { code?: unknown }).code === "P2002"
+  );
+}
+
+function isRedirect(error: unknown): boolean {
+  const digest = (error as { digest?: unknown } | null)?.digest;
+  return typeof digest === "string" && digest.startsWith("NEXT_REDIRECT");
+}
+
+/**
+ * Runs an action body and converts expected failures into results. Redirects
+ * (unauthenticated users) propagate; unexpected errors are logged without
+ * leaking internals to the client.
+ */
+export async function runGameAction<T>(
+  body: () => Promise<T>,
+  fallback = "Something went wrong. Please try again.",
+): Promise<GameResult<T>> {
+  try {
+    return { ok: true, data: await body() };
+  } catch (error) {
+    if (error instanceof GameError)
+      return { ok: false, error: error.message, ...(error.issues ? { issues: error.issues } : {}) };
+    if (isRedirect(error)) throw error;
+    if (error instanceof ZodError)
+      return { ok: false, error: error.issues[0]?.message ?? "Check what you entered." };
+    console.error("[famora-play]", error);
+    return { ok: false, error: fallback };
+  }
+}

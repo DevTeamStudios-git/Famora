@@ -45,6 +45,18 @@ async function main() {
     ])
       if (!columns.rows.some((row) => row.column_name === name))
         throw new Error(`Calendar migration is missing ${name}`);
+    const quizIndexes = await database.query(
+      "SELECT indexname FROM pg_indexes WHERE schemaname=$1 AND tablename IN ('quiz_answers','quiz_participants','quiz_sessions')",
+      [schema],
+    );
+    for (const name of [
+      "quiz_answers_participantId_sessionQuestionId_key",
+      "quiz_participants_sessionId_memberId_key",
+      "quiz_participants_sessionId_gameName_key",
+      "quiz_sessions_code_key",
+    ])
+      if (!quizIndexes.rows.some((row) => row.indexname === name))
+        throw new Error(`Famora Play migration is missing ${name}`);
     console.log(
       `Replayed ${migrations.length} Prisma migrations successfully (${tables.rows[0].total} tables). All test DDL rolled back.`,
     );

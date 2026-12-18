@@ -1,0 +1,343 @@
+import "server-only";
+
+// Read side of Famora Play: quiz library, quiz details, history and live/
+// finished game views. All reads go through requireGameAccess and are scoped
+// to the caller's family. Drafts are visible only to their creator and to
+// games moderators; answer keys only to people allowed to edit the quiz.
+
+import { prisma } from "@/lib/prisma/client";
+import { hasPermission } from "@/lib/authorization/authorization";
+import {
+  BUILT_IN_CATEGORIES,
+  TERMINAL_STATES,
+  categoryLabel,
+  estimateQuizDurationSeconds,
+  type QuestionType,
+  type QuizStatus,
+} from "@/lib/games/constants";
+import { rankParticipants } from "@/lib/games/leaderboard";
+import type { ResultsView, SessionView } from "@/lib/games/projections";
+import { parseGameSettings } from "@/lib/games/settings";
+import {
+  GameError,
+  canModerateGames,
+  requireGameAccess,
+  runGameAction,
+  type GameAccess,
+  type GameResult,
+} from "@/server/games/access";
+import { loadAllQuestions, loadQuestion, loadSession } from "@/server/games/load";
+import { buildResultsView, buildSessionView, playerName, type Viewer } from "@/server/games/views";
+
+export type QuizCard = {
+  id: string;
+  title: string;
+  description: string | null;
+  category: string;
+  categoryLabel: string;
+  language: string;
+  accentColor: string | null;
+  coverImagePath: string | null;
+  status: QuizStatus;
+  creatorName: string;
+  isMine: boolean;
+  questionCount: number;
+  estimatedSeconds: number;
+  completedSessions: number;
+  lastPlayedAt: string | null;
+  updatedAt: string;
+  canEdit: boolean;
+  canDelete: boolean;
+  canHost: boolean;
+};
+
+export type QuizDetail = Omit<QuizCard, "completedSessions" | "lastPlayedAt"> & {
+  /** True when the caller may see correct answers (creator / moderator). */
+  includesAnswers: boolean;
+  questions: {
+    id: string;
+    type: QuestionType;
+    prompt: string;
+    explanation: string | null;
+    imagePath: string | null;
+    timeLimitSeconds: number;
+    points: number;
+    position: number;
+    options: { id: string; text: string; position: number; isCorrect?: boolean }[];
+  }[];
+};
+
+export function viewerFor(access: GameAccess): Viewer {
+  return {
+    memberId: access.memberId,
+    canModerate: canModerateGames(access),
+    canHost: hasPermission(access.membership, "games.host"),
+  };
+}
+
+/** Quizzes the caller may see: published ones plus their own drafts. */
+function visibleQuizWhere(access: GameAccess) {
+  return {
+    familyId: access.familyId,
+    deletedAt: null,
+    ...(canModerateGames(access)
+      ? {}
+      : { OR: [{ status: "PUBLISHED" as const }, { createdByMemberId: access.memberId }] }),
+  };
+}
+
+function canEditQuiz(access: GameAccess, createdByMemberId: string | null) {
+  return (
+    canModerateGames(access) ||
+    (createdByMemberId === access.memberId && hasPermission(access.membership, "games.create"))
+  );
+}
+
+export async function listQuizLibrary(
+  filter: { search?: string; category?: string } = {},
+): Promise<QuizCard[]> {
+  const access = await requireGameAccess("games.read");
+  const search = filter.search?.trim().slice(0, 100);
+  const quizzes = await prisma.quiz.findMany({
+    where: {
+      ...visibleQuizWhere(access),
+      ...(filter.category ? { category: filter.category } : {}),
+      ...(search
+        ? {
+            AND: [
+              {
+                OR: [
+                  { title: { contains: search, mode: "insensitive" as const } },
+                  { description: { contains: search, mode: "insensitive" as const } },
+                ],
+              },
+            ],
+          }
+        : {}),
+    },
+    orderBy: { updatedAt: "desc" },
+    take: 200,
+    include: {
+      createdBy: { select: { user: { select: { displayName: true } } } },
+      questions: { select: { timeLimitSeconds: true } },
+      sessions: {
+        where: { state: "COMPLETED" },
+        select: { completedAt: true },
+        orderBy: { completedAt: "desc" },
+      },
+    },
+  });
+  const canHost = hasPermission(access.membership, "games.host");
+  return quizzes.map((quiz) => ({
+    id: quiz.id,
+    title: quiz.title || "Untitled quiz",
+    description: quiz.description,
+    category: quiz.category,
+    categoryLabel: categoryLabel(quiz.category),
+    language: quiz.language,
+    accentColor: quiz.accentColor,
+    coverImagePath: quiz.coverImagePath,
+    status: quiz.status,
+    creatorName: quiz.createdBy?.user.displayName ?? "Former member",
+    isMine: quiz.createdByMemberId === access.memberId,
+    questionCount: quiz.questions.length,
+    estimatedSeconds: estimateQuizDurationSeconds(quiz.questions),
+    completedSessions: quiz.sessions.length,
+    lastPlayedAt: quiz.sessions[0]?.completedAt?.toISOString() ?? null,
+    updatedAt: quiz.updatedAt.toISOString(),
+    canEdit: canEditQuiz(access, quiz.createdByMemberId),
+    canDelete: canEditQuiz(access, quiz.createdByMemberId),
+    canHost: canHost && quiz.status === "PUBLISHED" && quiz.questions.length > 0,
+  }));
+}
+
+/**
+ * Quiz details. `mode: "edit"` requires edit rights and includes answers;
+ * `mode: "preview"` includes answers only for people who could edit anyway.
+ */
+export async function getQuiz(quizId: string, mode: "preview" | "edit" = "preview"): Promise<QuizDetail> {
+  const access = await requireGameAccess(mode === "edit" ? "games.create" : "games.read");
+  const quiz = await prisma.quiz.findFirst({
+    where: { id: quizId, ...visibleQuizWhere(access) },
+    include: {
+      createdBy: { select: { user: { select: { displayName: true } } } },
+      questions: {
+        orderBy: { position: "asc" },
+        include: { options: { orderBy: { position: "asc" } } },
+      },
+    },
+  });
+  if (!quiz) throw new GameError("This quiz could not be found.");
+  const canEdit = canEditQuiz(access, quiz.createdByMemberId);
+  if (mode === "edit" && !canEdit) throw new GameError("You can only edit your own quizzes.");
+  return {
+    id: quiz.id,
+    title: quiz.title,
+    description: quiz.description,
+    category: quiz.category,
+    categoryLabel: categoryLabel(quiz.category),
+    language: quiz.language,
+    accentColor: quiz.accentColor,
+    coverImagePath: quiz.coverImagePath,
+    status: quiz.status,
+    creatorName: quiz.createdBy?.user.displayName ?? "Former member",
+    isMine: quiz.createdByMemberId === access.memberId,
+    questionCount: quiz.questions.length,
+    estimatedSeconds: estimateQuizDurationSeconds(quiz.questions),
+    updatedAt: quiz.updatedAt.toISOString(),
+    canEdit,
+    canDelete: canEdit,
+    canHost:
+      hasPermission(access.membership, "games.host") &&
+      quiz.status === "PUBLISHED" &&
+      quiz.questions.length > 0,
+    includesAnswers: canEdit,
+    questions: quiz.questions.map((q) => ({
+      id: q.id,
+      type: q.type,
+      prompt: q.prompt,
+      explanation: canEdit ? q.explanation : null,
+      imagePath: q.imagePath,
+      timeLimitSeconds: q.timeLimitSeconds,
+      points: q.points,
+      position: q.position,
+      options: q.options.map((o) => ({
+        id: o.id,
+        text: o.text,
+        position: o.position,
+        ...(canEdit ? { isCorrect: o.isCorrect } : {}),
+      })),
+    })),
+  };
+}
+
+export async function listQuizCategories() {
+  const access = await requireGameAccess("games.read");
+  const custom = await prisma.quizCategory.findMany({
+    where: { familyId: access.familyId },
+    orderBy: { name: "asc" },
+    select: { id: true, name: true, createdByMemberId: true },
+  });
+  return {
+    builtIn: BUILT_IN_CATEGORIES.map((c) => ({ key: c.key, label: c.label })),
+    custom: custom.map((c) => ({
+      id: c.id,
+      name: c.name,
+      canDelete: canModerateGames(access) || c.createdByMemberId === access.memberId,
+    })),
+  };
+}
+
+export type RecentGame = {
+  sessionId: string;
+  quizTitle: string;
+  completedAt: string;
+  playerCount: number;
+  winnerNames: string[];
+  topScores: { name: string; score: number; rank: number }[];
+};
+
+/** Completed family games, newest first, for the dashboard and history. */
+export async function listRecentGames(limit = 10): Promise<RecentGame[]> {
+  const access = await requireGameAccess("games.read");
+  const sessions = await prisma.quizSession.findMany({
+    where: { familyId: access.familyId, state: "COMPLETED" },
+    orderBy: { completedAt: "desc" },
+    take: Math.min(Math.max(1, limit), 50),
+    select: {
+      id: true,
+      quizTitle: true,
+      completedAt: true,
+      settings: true,
+      participants: {
+        where: { OR: [{ status: { not: "LEFT" } }, { answeredCount: { gt: 0 } }] },
+        select: {
+          id: true,
+          displayNameSnapshot: true,
+          gameName: true,
+          score: true,
+          correctCount: true,
+          totalResponseMs: true,
+        },
+      },
+    },
+  });
+  return sessions.map((session) => {
+    const settings = parseGameSettings(session.settings);
+    const ranked = rankParticipants(
+      session.participants.map((p) => ({ ...p, name: playerName(p, settings) })),
+    );
+    return {
+      sessionId: session.id,
+      quizTitle: session.quizTitle,
+      completedAt: (session.completedAt ?? new Date(0)).toISOString(),
+      playerCount: ranked.length,
+      winnerNames: ranked.filter((r) => r.rank === 1).map((r) => r.name),
+      topScores: ranked.slice(0, 5).map((r) => ({ name: r.name, score: r.score, rank: r.rank })),
+    };
+  });
+}
+
+export type ActiveGame = {
+  sessionId: string;
+  quizTitle: string;
+  code: string;
+  state: string;
+  role: "HOST" | "PARTICIPANT";
+};
+
+/** Unfinished games the caller hosts or plays in (for "Continue playing"). */
+export async function listMyActiveGames(): Promise<ActiveGame[]> {
+  const access = await requireGameAccess("games.read");
+  const sessions = await prisma.quizSession.findMany({
+    where: {
+      familyId: access.familyId,
+      state: { notIn: [...TERMINAL_STATES] },
+      OR: [
+        { hostMemberId: access.memberId },
+        { participants: { some: { memberId: access.memberId, status: { not: "LEFT" } } } },
+      ],
+    },
+    orderBy: { createdAt: "desc" },
+    take: 10,
+    select: { id: true, quizTitle: true, code: true, state: true, hostMemberId: true },
+  });
+  return sessions.map((s) => ({
+    sessionId: s.id,
+    quizTitle: s.quizTitle,
+    code: s.code,
+    state: s.state,
+    role: s.hostMemberId === access.memberId ? "HOST" : "PARTICIPANT",
+  }));
+}
+
+/** Read-only view of a live game for the caller's role (no reconciliation). */
+export async function getSessionView(sessionId: string): Promise<GameResult<SessionView>> {
+  return runGameAction(async () => {
+    const access = await requireGameAccess("games.play");
+    const session = await loadSession(prisma, access.familyId, sessionId);
+    if (!session) throw new GameError("This game could not be found.");
+    const question = await loadQuestion(prisma, sessionId, session.currentIndex);
+    const view = buildSessionView(session, question, viewerFor(access), new Date());
+    if (!view) throw new GameError("Join this game with its code first.");
+    return view;
+  });
+}
+
+/** Final results of a finished game; any family member with games.read. */
+export async function getResults(sessionId: string): Promise<GameResult<ResultsView>> {
+  return runGameAction(async () => {
+    const access = await requireGameAccess("games.read");
+    const session = await loadSession(prisma, access.familyId, sessionId);
+    if (!session) throw new GameError("This game could not be found.");
+    if (session.state !== "COMPLETED" && session.state !== "CANCELLED")
+      throw new GameError("This game is still in progress.");
+    const questions = await loadAllQuestions(prisma, sessionId);
+    return buildResultsView(
+      session as typeof session & { state: "COMPLETED" | "CANCELLED" },
+      questions,
+      viewerFor(access),
+      new Date(),
+    );
+  });
+}

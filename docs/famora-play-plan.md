@@ -1,0 +1,141 @@
+# Famora Play: implementation plan
+
+Source spec: `Famora - Quizora.md` (sections 1–23), plus the host-settings mockups
+and the "Re-roll names" addition. Names, domains and people in the mockups are
+placeholders. Use real Famora members, avatars and the deployment origin.
+
+The work is split into **8 prompts**. Each prompt ends with a green
+`pnpm lint && pnpm typecheck && pnpm test` and leaves the app working. Start each
+prompt with: *"Continue Famora Play: Prompt N from docs/famora-play-plan.md"*.
+
+---
+
+## Audit findings (repo state on 2026-12-18)
+
+| Area | What exists | Consequence for Famora Play |
+|---|---|---|
+| Permissions | `src/lib/authorization/permissions.ts`: `PERMISSIONS`, `PERMISSION_GROUPS`, role default arrays, merged with `FamilyGrant` | Add `games.*` keys + a "Games" group, then add them to the member and co-chief arrays. Chief and Hidden Admin get them automatically. |
+| Feature flags | `FEATURE_KEYS` in `src/lib/realtime/registry.ts`; Admin toggles in `components/core/admin-page.tsx` + `server/actions/admin.ts`; seeded in `prisma/seed.ts` | Add `GAMES: "games"`; seed the row; check that the admin toggle picks it up from `FEATURE_KEYS_LIST`. |
+| Notifications / activity | `NOTIFICATION_TYPES`, `NOTIFICATION_CATEGORIES`, `ACTIVITY_TYPES`, `server/notifications.ts` | Add 3 notification types (new "Games" category) and 3 activity types. |
+| Realtime | `channels.ts` naming; private broadcast authorized by RLS on `realtime.messages` (`0007`); DB-trigger "change" broadcasts on `family:{id}:activity` (`20261215120000`) | Add `quiz:{sessionId}` channel. Use the same pattern: a trigger calls `realtime.send` with a **payload-free** event; clients re-fetch a safe projection. |
+| Migrations | DDL in `prisma/migrations/*/migration.sql` (verifier rejects `public.`-qualified DDL); RLS/grants/realtime policies in `supabase/migrations/*.sql` | One Prisma migration for tables, one Supabase migration for RLS + grants + realtime policies + triggers. |
+| Mobile API | `src/app/api/mobile/[...path]/route.ts`: GET resources + POST `action` switch calling the web server actions | Add a `games` resource family that calls the same server functions. |
+| Native app | `mobile/src/Famora.tsx` hand-rolled stack router (`route.name` switch, `BackHandler`), `client.tsx`, `resources.tsx`, `ui.tsx`, `icons.tsx` | New `mobile/src/games/*` screens + routes, same as `agenda.tsx`/`chat.tsx`. |
+| UI kit | `src/components/ui/*` (Radix: dialog, sheet, alert-dialog, tabs, dropdown…); **no switch/radio/select wrappers yet** but `@radix-ui/react-switch` / `react-select` are installed; `@dnd-kit/sortable` installed | Add `switch`, `radio-group`, `select` primitives. Use dnd-kit for question reordering. |
+| Tests | Vitest unit + `vitest.integration.config.ts` (live Supabase), Playwright `e2e-auth/` with 2 disposable accounts, `mobile/__tests__`, `scripts/native-e2e.mts` | Each layer gets game tests in the existing suites. |
+| Polls | `Poll/PollOption/PollVote` | Leave untouched. |
+| **Working tree** | Uncommitted renames/deletions under `supabase/migrations/` and other modified files on `codex/famora-material-native` | **Commit or settle these before Prompt 1**, so new migration timestamps sort after them and nothing collides. |
+
+---
+
+## Key design decisions (apply in every prompt)
+
+1. **State machine:** `LOBBY → QUESTION_ACTIVE → ANSWER_REVEAL → LEADERBOARD → QUESTION_ACTIVE … → COMPLETED`; `CANCELLED` is reachable from any non-terminal state. When the leaderboard frequency setting skips the leaderboard, `ANSWER_REVEAL` goes straight to `QUESTION_ACTIVE` or `COMPLETED`. All transitions live in one pure `transition(session, event, now)` function. The database write is a conditional update `WHERE id = ? AND state = ? AND "stateVersion" = ?`, which makes transitions atomic and idempotent. `stateVersion` increments on every change.
+2. **No workers:** `syncSession(sessionId)` is idempotent. If `QUESTION_ACTIVE` and `now > questionEndsAt + 1s grace`, it performs the deadline transition. Any authorized client may call it: it only does deadline-driven work, never host-only work. Clients call it when their local countdown reaches 0 and when they reconnect or resume.
+3. **Server-authoritative time:** `questionStartedAt` and `questionEndsAt` are set by Postgres `now()`. Clients receive `serverNow` with every state and derive their countdown from the offset. An answer is late if `now() > questionEndsAt + grace`.
+4. **Scoring:** points are computed when the answer is submitted (stored on `QuizAnswer`, inside a transaction). They are **added to participant totals only when the question is revealed**, so scores cannot leak early. Streaks are also applied at reveal, where unanswered counts as a broken streak. Formula: `base + round(base * speedWeight * remaining/limit)`, capped at `2 × base`, plus an optional capped streak bonus. Modes: Standard / Classic / Relaxed / Custom.
+5. **Answer-key protection:** `QuizSessionQuestionOption.isCorrect` only ever leaves the server through a host or participant projection, and only once the question is in `ANSWER_REVEAL` or later. Participants never receive future questions. Realtime payloads carry `{ event, stateVersion }` only.
+6. **Join codes:** 6 characters from `23456789ABCDEFGHJKMNPQRSTUVWXYZ` (no 0/O/1/I/L), generated with Web Crypto `getRandomValues` (rejection sampling). Globally unique and never reused (31^6 ≈ 887M codes; a plain unique index, so no partial index drifts from Prisma). The code is looked up **within the caller's family only**, so a code from another family returns the same "not found" as a code that does not exist. Join attempts are rate-limited per member.
+7. **Identity:** the participant is always the authenticated `FamilyMember`. `displayNameSnapshot`/avatar come from `toPublicMember` (Hidden Admin is shown as Member). Randomized names: `gameName` is drawn from a curated adjective + noun list, unique per session (`@@unique([sessionId, gameName])`), plus an original SVG avatar token. **Re-roll** is host-only and allowed only in `LOBBY`; names lock on `GAME_STARTED`. The mapping from real member to game name is visible only to the host and moderators. Other participants see only game names.
+8. **Settings:** `QuizSession.settings` is JSON validated by a versioned Zod schema (`gameSettingsSchema`). Each key has a lock class:
+   - `LOBBY_ONLY` (names mode, language, timer mode/default, scoring, shuffle, min/max players, reconnect): editable only in `LOBBY`.
+   - `BETWEEN_QUESTIONS` (leaderboard frequency, reveal mode, explanations, auto-advance, pause): editable outside `QUESTION_ACTIVE`, effective from the next question.
+   - `ANYTIME` (sound, transition/countdown sounds, animations, display mode): editable at any time.
+
+   The server rejects any edit that breaks its lock class. Shuffling happens once, when the game starts, and is frozen into `QuizSessionQuestion.order` / option `order`. Original question and option IDs are kept as `sourceQuestionId`/`sourceOptionId`.
+9. **Language:** `Quiz.language` is the content language and the session setting defaults to it. Quiz content is never translated. UI text follows each user's own Famora locale preference, if one exists.
+10. **Snapshots:** starting a session copies the quiz into `QuizSessionQuestion` + `QuizSessionQuestionOption`. Editing or deleting the quiz later never changes a session. "Play again" creates a new session.
+11. **Host recovery:** host `lastSeenAt` is updated by sync calls. A member with `games.moderate` can take over a session or cancel it. If the host has been idle for 3 minutes or more, participants with `games.host` see "Take over hosting". This is an audited transition.
+
+### Data model (snake_case tables, camelCase columns)
+
+`Quiz` (quizzes) · `QuizCategory` (quiz_categories: family-custom categories plus built-in keys) · `QuizQuestion` · `QuizQuestionOption` · `QuizSession` (`code`, `state`, `stateVersion`, `currentIndex`, `questionStartedAt`, `questionEndsAt`, `phaseEndsAt`, `hostMemberId`, `hostLastSeenAt`, `settings` JSON, `startedAt`, `completedAt`) · `QuizSessionQuestion` (frozen snapshot, `order`, `sourceQuestionId`) · `QuizSessionQuestionOption` · `QuizParticipant` (`@@unique([sessionId, memberId])`, `gameName`, `avatarToken`, `score`, `correctCount`, `streak`, `maxStreak`, `totalResponseMs`, `status` ACTIVE/DISCONNECTED/LEFT, `lastSeenAt`, `previousRank`) · `QuizAnswer` (`@@unique([participantId, sessionQuestionId])`, `submittedAt` = db time, `responseMs`, `isCorrect`, `points`) · `QuizAnswerSelection` (answer ↔ session option, for multiple-select). Enums: `QuizStatus`, `QuizQuestionType` (SINGLE_CHOICE, TRUE_FALSE, MULTIPLE_SELECT; can be extended), `QuizSessionState`, `QuizParticipantStatus`.
+
+---
+
+## Prompt 1: Database, security foundation and domain core  ✅ done 2026-12-18
+
+> Delivered: `prisma/migrations/20261218120000_famora_play`, `supabase/migrations/20261218120100_famora_play_rls.sql`, `src/lib/games/*` (constants, random, codes, settings, scoring, leaderboard, names, snapshot, state-machine, projections), `src/lib/validation/games.ts`, registry/permission/channel/seed updates, 9 test files (61 tests). Realtime is published explicitly by the server through `private.famora_quiz_notify(sessionId, event, stateVersion)` inside the same transaction as each state change, not by table triggers. Both migrations were applied to the Supabase project on 2026-12-18 (Prisma via `migrate deploy`; RLS via the Supabase migration history as `famora_play_rls`).
+
+**Goal:** everything below the UI that can be built and tested without screens.
+
+- Prisma models and enums above, plus relations on `Family`/`FamilyMember`. Migration `prisma/migrations/<ts>_famora_play/migration.sql`.
+- Supabase migration `<ts>_famora_play_rls.sql`: enable RLS on all new tables; deny direct client writes. SELECT policies are limited to safe tables only (or none, if everything goes through server queries, matching the existing pattern), with explicit grants. Add `realtime.messages` SELECT policy for topic `^quiz:<uuid>$` (caller is an ACTIVE member of the session's family **and** is the host or a registered participant). No client INSERT policy, because only the server broadcasts. Add a trigger on `quiz_sessions` / `quiz_participants` / `quiz_answers` that sends `{event, stateVersion}` to `quiz:{id}`. Answer inserts send only `ANSWER_RECEIVED` with a count. Add a family `activity` broadcast for `quizzes` so the library refreshes.
+- `permissions.ts`: `games.read/create/play/host/moderate` with a "Games" group. Members get read/create/play/host. Co-chiefs also get moderate. Seed `0002`-style permission rows in the migration.
+- `registry.ts`: `GAMES` feature key; `GAME_SESSION_INVITATION`, `GAME_SESSION_STARTED`, `GAME_RESULTS_READY` in a "Games" category. `channels.ts`: `quizSession(id)`; `QUIZ_EVENTS`; activity types `QUIZ_CREATED`, `GAME_SESSION_STARTED`, `GAME_COMPLETED`. Seed the feature row in `prisma/seed.ts`.
+- `src/lib/games/` (pure, framework-free so the server and the tests can share it): `codes.ts`, `state-machine.ts`, `scoring.ts`, `leaderboard.ts` (ranking + ties: points → correct → lower total ms; dense ranks; position change), `settings.ts` (Zod schema, defaults, lock classes, `diffLockedKeys`), `names.ts` (curated list, unique draw, re-roll), `shuffle.ts` (seeded Fisher–Yates), `projection-types.ts`.
+- `src/lib/validation/games.ts`: quiz + question + option schemas. Rules: 2–6 options; single choice and true/false need exactly one correct answer; multiple select needs at least one; timer 5–120 s; points 0–2000; publishing requires a title and at least one valid question.
+- **Tests:** unit tests for everything listed in spec §20 "Unit tests" except the database-level duplicate checks. Run `pnpm db:validate`, `pnpm db:generate`, `pnpm db:verify-migrations`.
+
+**Done when:** migrations replay cleanly, all pure modules have tests, and the feature flag appears in the Admin Panel tool toggles (no page yet).
+
+## Prompt 2: Server layer (quizzes + live engine)  ✅ done 2026-12-18
+
+> Delivered: `src/server/games/{access,db,load,views}.ts`, `src/server/queries/games.ts`, `src/server/actions/{games,game-session}.ts`, `ALL_ANSWERED` state-machine event (auto reveal once every connected player answered), `notifyFamily` `type` option, "games" notification preference. Tests: `src/server/games/views.test.ts`, `src/server/actions/{games,game-session}.test.ts` (44 tests), `src/integration/games.integration.test.ts` (live: full game, cross-family isolation on code + realtime, server timer, history, replay). Decisions: the quiz is frozen into the session at **START** (so lobby shuffle/timer changes apply); joins/settings/answers lock the session row; heartbeat writes are throttled to 15 s and "disconnected" is derived from `lastSeenAt` (45 s) rather than written. Page entry points for Prompt 3/4: `listQuizLibrary`, `getQuiz`, `listQuizCategories`, `listRecentGames`, `listMyActiveGames`, `getSessionView`, `getResults`; actions `saveQuiz`, `setQuizPublished`, `duplicateQuiz`, `deleteQuiz`, `create/deleteQuizCategory`, `createGameSession`, `joinGameSession`, `leaveGameSession`, `syncGameSession`, `updateGameSettings`, `rerollGameNamesAction`, `hostGameAction`, `takeOverGameHost`, `submitGameAnswer`.
+
+- `src/server/games/access.ts`: `requireGameAccess(permission)`, built on `requireAccess`. Checks active membership, the `games` feature flag and the permission, all in one place.
+- `src/server/queries/games.ts`: library (with creator public projection, question count, estimated duration, last played, completed sessions), quiz detail (authors and editors get the answer key; read-only previews do not), recent games, results/history, and three **session projections**: `hostView`, `participantView`, `resultsView`. Each one strips what its role must not see.
+- `src/server/actions/games.ts`: quiz create/update (full upsert of questions/options in one transaction)/publish/unpublish/duplicate/delete (owner or `games.moderate`), categories CRUD.
+- `src/server/actions/game-session.ts`: `createSession`, `joinSession(code)`, `leaveSession`, `heartbeat/syncSession`, `updateSettings`, `rerollNames`, `startGame` (enforces min players, freezes snapshot + shuffle + names), `revealAnswer`, `showLeaderboard`, `nextQuestion`, `pause/resume`, `endGame`, `cancelSession`, `takeOverHost`, `submitAnswer`. Each action uses Zod, authorization, family scope, the conditional state update, and returns the caller's fresh projection.
+- Notifications: invitation when a session opens (opt-in through the existing preferences), started, results ready. Never one per answer. Activity events, plus audit entries for moderator actions.
+- **Tests:** unit tests with mocked Prisma (pattern from `workspace.test.ts`). Security tests for cross-family codes, non-host controls, a non-participant submitting, late answers, duplicate answers (unique violation mapped to a friendly error), a forged score/points field being ignored, answer-key absence before reveal, feature disabled, and Hidden Admin projection. Add `src/integration/games.integration.test.ts` against live Supabase: create → join ×2 → realtime events received only by participants → answer → reveal → leaderboard → complete → history.
+
+**Done when:** a full game can be driven from tests, and the security matrix passes.
+
+## Prompt 3: Web: dashboard, library and quiz builder
+
+- Navigation: "Playroom" entry (`Gamepad2` icon, `featureKey: "games"`) in `navigation.ts` (sidebar and mobile nav / Tools), a home dashboard shortcut, and a Tools page card.
+- Play theme: scoped CSS variables under `.famora-play` (coral, teal, amber, blue, each with a dark variant) layered on the existing tokens, so the global theme is not changed. Original SVG pieces: header illustration, card covers per category, and the avatar token set (abstract animal badges, no emoji).
+- New UI primitives: `switch`, `radio-group`, `select`.
+- Routes: `/games` (welcome hero "Make it a game night.", 4 quick-action cards, continue playing / recent games, library preview, categories), `/games/library` (search, category chips, filters), `/games/[quizId]` (details + read-only preview), `/games/create`, `/games/[quizId]/edit`.
+- Builder (`components/games/editor/*`): 3-pane desktop layout (navigator with dnd-kit reorder / editor + live preview / settings pane) that stacks vertically on mobile. Add, duplicate and delete questions; type switch; option rows with correct toggles; timer presets + custom; points; image (Supabase Storage, existing upload validation); explanation; participant-preview toggle; draft autosave; publish with an inline validation list. Unsaved-changes guard.
+- Quiz card actions: preview, edit, duplicate, host, delete (confirm dialog), all permission-aware.
+- **Tests:** component tests for the builder validation display. Visual check at desktop, tablet and phone widths in the preview browser.
+
+## Prompt 4: Web: live game (join, lobby, settings, host, player, results)
+
+- `useGameSession(sessionId, role)` hook: initial server projection, private `quiz:{id}` subscription, re-fetch on event (debounced, ignoring stale `stateVersion`), resync on reconnect, visibility change and countdown end. Server-offset countdown. Reduced-motion aware.
+- `/games/join` (`GameCodeInput`: 6 segmented boxes, paste support, auto-uppercase, invalid-character filter) → "You're in!" waiting room.
+- `/games/host/[sessionId]`: lobby with the large code, copy-link action, QR code (adds the small `qrcode` dependency, rendered as an SVG), live participant list with connection dots, and a header info strip with quiz language, timer and players (`n / max`). Includes the **Settings panel** (dialog on desktop, full-screen sheet on mobile) with sections Player Identity (Randomized / Family names + **Re-roll names**), Language, Gameplay, Scoring (Custom reveals base/speed/streak inputs), Participation, Presentation. Save, Reset to defaults and Cancel, an unsaved-changes prompt, and locked fields with an explanation. Start (disabled below the minimum player count) and Close session (confirm). Gameplay screen: presentation and fullscreen mode, question and image, ring timer, "x of y answered", answer tiles (letter + colour, not colour alone), controls (reveal / leaderboard / next / pause / end with a confirm). Reveal: correct answer, explanation, distribution, response summary. Live leaderboard with rank-change arrows and correct/streak columns.
+- `/games/play/[sessionId]`: phone-first. Large answer cards (multi-select shows a "Select all that apply" badge + a Submit button), locked "Answer submitted" state, reveal card (your answer, correct?, points, total), leaderboard position, reconnect banner.
+- `/games/results/[sessionId]`: winner spotlight (original treatment: avatar ring + ribbon, no podium), full rankings, personal recap (score, rank, correct/incorrect, accuracy, average response time, best streak), host actions (Play again → new session, Detailed results per question, Library, Close).
+- Settings defaults per family (default timer, scoring mode, allow multi-select, sound, animations, display mode) as a section in `/settings`, reusing `preferences.ts`. Sounds are short original WebAudio tones, off when the setting or reduced motion says so.
+
+## Prompt 5: Web E2E, responsiveness and polish
+
+- `e2e-auth/games.spec.ts` with two authenticated contexts: the full 13-step scenario from spec §20, plus settings (randomized names + re-roll, lock after start), late-answer rejection, reload during a question (reconnect), cross-tab host takeover, and the feature disabled through the admin toggle.
+- Update `responsive.spec.ts` for the game routes. Accessibility pass (focus order, `aria-live` for timer/results, high-contrast and large-text preferences). Run an unslop/design review pass on all game screens. Fix regressions in the existing suites.
+- Run `pnpm build` and the full `test:e2e:auth`.
+
+## Prompt 6: Mobile bearer API and client model
+
+- `route.ts`: `GET games/{library|quiz/:id|recent|session/:id|results/:id}`, `POST action` cases `game-*` (create/update/publish/duplicate/delete quiz, create/join/sync/settings/reroll/start/reveal/leaderboard/next/pause/end/cancel/takeover/submit). Each case calls the same server functions as the web app, with no logic in the route.
+- `mobile/src/types.ts` / `model.ts`: game types, code validation, countdown-offset helper, question validation mirror (UX only; the server stays authoritative). `client.tsx`: game calls + private realtime subscription with the authenticated Supabase client (AppState foreground triggers a resync).
+- Extend `e2e-auth/mobile-api.spec.ts` with a bearer-API game flow. Add `mobile/__tests__/games-model.test.ts`.
+
+## Prompt 7: Native Android screens
+
+- `mobile/src/games/`: `GamesHome` (hero, quick actions, library, recent), `QuizEditor` (vertical builder with move up/down + long-press drag), `JoinGame` (code boxes, numeric/alpha keyboard), `Lobby` (host: code, share sheet, participants, settings sheet with re-roll; player: waiting state), `HostLive`, `PlayerQuestion` (large touch targets, haptics, locked state), `Reveal`, `Leaderboard`, `Results`.
+- Register the routes in `Famora.tsx`. Android back navigation: from a live game, back asks before leaving; host back never ends the game. Safe-area handling, loading and error states, background/foreground resync, and a visible reconnect state.
+- Add entries to the Home shortcuts and the tools list in `resources.tsx`, gated by the `games` feature and permissions.
+
+## Prompt 8: Android verification, docs and final sweep
+
+- Native unit and component tests. Extend `scripts/native-e2e.mts` with a game played between the bearer API and a web account. `pnpm test:android`, `pnpm android:apk`, plus a device or emulator smoke test of the full game.
+- Full matrix: `pnpm lint`, `typecheck`, `test`, `test:integration`, `db:validate`, `db:verify-migrations`, `build`, `test:e2e:auth`.
+- Update `docs/feature-status.md`, `docs/architecture.md` (games module, realtime topic, lock classes) and README. Write the final summary required by spec §22: what was implemented, files, migrations, permissions/flags, test results, limitations.
+
+---
+
+## Naming (decided 2026-12-18)
+
+- Navigation entry, page titles and breadcrumbs: **Playroom**.
+- Product wordmark shown inside Playroom (hero, lobby, host screen, results, Android screens): **Quizora**, drawn as an original SVG/CSS wordmark (no copied logo art).
+- "Famora Play" stays the internal/engineering name (docs, code module `games`, feature key `games`).
+
+## Deviations from the mockups (intentional)
+
+- **Join code:** the spec requires 6 alphanumeric characters (`7KQ9MP`), not the 6-digit `827 461` in two of the mockups.
+- **Avatars:** the cartoon animal portraits become original flat SVG badges (no emoji, no third-party art). Real member avatars are used when randomized names are off.
+- **"Join at …":** shows the real deployment origin (`/games/join?code=…`), never `app.quizora.com`.
+- **Leaderboard and winner styling** stay original: no podium, and answer symbols are letters (A–F) rather than shape icons.

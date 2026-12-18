@@ -6,7 +6,10 @@ export async function notifyFamily(
     familyId: string;
     actorUserId: string;
     memberIds?: string[];
+    /** Preference category the recipient can turn off (e.g. "tasks"). */
     category: string;
+    /** Notification type from NOTIFICATION_TYPES; defaults to the category. */
+    type?: string;
     title: string;
     body?: string;
     link: string;
@@ -35,7 +38,7 @@ export async function notifyFamily(
       data: {
         familyId: input.familyId,
         userId: member.userId,
-        type: input.category,
+        type: input.type ?? input.category,
         title: input.title,
         body: input.body,
         link: input.link,

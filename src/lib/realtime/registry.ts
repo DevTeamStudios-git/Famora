@@ -14,6 +14,7 @@ export const FEATURE_KEYS = {
   RECIPES: "recipes",
   MEMORIES: "memories",
   ANNOUNCEMENTS: "announcements",
+  GAMES: "games",
 } as const;
 
 export type FeatureKey = (typeof FEATURE_KEYS)[keyof typeof FEATURE_KEYS];
@@ -37,6 +38,9 @@ export const NOTIFICATION_TYPES = {
   NOTEBOOK_ACTIVITY: "NOTEBOOK_ACTIVITY",
   BIRTHDAY_REMINDER: "BIRTHDAY_REMINDER",
   SECURITY_ALERT: "SECURITY_ALERT",
+  GAME_SESSION_INVITATION: "GAME_SESSION_INVITATION",
+  GAME_SESSION_STARTED: "GAME_SESSION_STARTED",
+  GAME_RESULTS_READY: "GAME_RESULTS_READY",
 } as const;
 
 export type NotificationType =
@@ -57,5 +61,10 @@ export const NOTIFICATION_CATEGORIES: Record<string, string[]> = {
     "ANNOUNCEMENT_PUBLISHED",
     "FILE_UPLOADED",
     "NOTEBOOK_ACTIVITY",
+  ],
+  Games: [
+    "GAME_SESSION_INVITATION",
+    "GAME_SESSION_STARTED",
+    "GAME_RESULTS_READY",
   ],
 };

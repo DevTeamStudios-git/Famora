@@ -47,6 +47,7 @@ const FEATURE_KEYS = [
   "announcements",
   "tools",
   "agenda",
+  "games",
 ] as const;
 
 async function main() {

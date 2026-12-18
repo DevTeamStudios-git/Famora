@@ -11,6 +11,8 @@ export const REALTIME_CHANNELS = {
   familyActivity: (familyId: string) => `family:${familyId}:activity`,
   notifications: (userId: string) => `user:${userId}:notifications`,
   admin: (familyId: string) => `admin:${familyId}`,
+  /** Private live-game topic; authorized by quiz_session_broadcast_receive. */
+  quizSession: (sessionId: string) => `quiz:${sessionId}`,
 } as const;
 
 export const REALTIME_POSTGRES_TABLES = {
@@ -34,6 +36,9 @@ export const ACTIVITY_TYPES = {
   POLL_CREATED: "POLL_CREATED",
   MEMBER_JOINED: "MEMBER_JOINED",
   TASK_COMPLETED: "TASK_COMPLETED",
+  QUIZ_CREATED: "QUIZ_CREATED",
+  GAME_SESSION_STARTED: "GAME_SESSION_STARTED",
+  GAME_COMPLETED: "GAME_COMPLETED",
 } as const;
 
 export type ActivityType = (typeof ACTIVITY_TYPES)[keyof typeof ACTIVITY_TYPES];
@@ -45,3 +50,30 @@ export type TypingPayload = {
   displayName: string;
   isTyping: boolean;
 };
+/**
+ * Live-game notifications on `quiz:{sessionId}`. Payloads carry only
+ * `{ event, stateVersion }` — never answers, scores or identities. Clients
+ * re-fetch their role-specific projection from the server.
+ */
+export const QUIZ_EVENTS = {
+  PARTICIPANT_JOINED: "PARTICIPANT_JOINED",
+  PARTICIPANT_LEFT: "PARTICIPANT_LEFT",
+  PARTICIPANT_RECONNECTED: "PARTICIPANT_RECONNECTED",
+  SETTINGS_UPDATED: "SETTINGS_UPDATED",
+  NAMES_REROLLED: "NAMES_REROLLED",
+  GAME_STARTED: "GAME_STARTED",
+  QUESTION_STARTED: "QUESTION_STARTED",
+  ANSWER_RECEIVED: "ANSWER_RECEIVED",
+  QUESTION_REVEALED: "QUESTION_REVEALED",
+  LEADERBOARD_UPDATED: "LEADERBOARD_UPDATED",
+  QUESTION_ADVANCED: "QUESTION_ADVANCED",
+  GAME_PAUSED: "GAME_PAUSED",
+  GAME_RESUMED: "GAME_RESUMED",
+  HOST_CHANGED: "HOST_CHANGED",
+  GAME_COMPLETED: "GAME_COMPLETED",
+  GAME_CANCELLED: "GAME_CANCELLED",
+} as const;
+
+export type QuizEvent = (typeof QUIZ_EVENTS)[keyof typeof QUIZ_EVENTS];
+
+export type QuizEventPayload = { event: QuizEvent; stateVersion: number };

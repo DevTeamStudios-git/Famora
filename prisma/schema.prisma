@@ -323,6 +323,9 @@ model Family {
   memories        Memory[]
   notifications   Notification[]
   chatUploadStaging ChatUploadStaging[]
+  quizCategories    QuizCategory[]
+  quizzes           Quiz[]
+  quizSessions      QuizSession[]
 
   @@map("families")
 }
@@ -403,6 +406,10 @@ model FamilyMember {
   calendarEventParticipations CalendarEventParticipant[]
   calendarEventReminders  CalendarEventReminder[]
   calendarEventAttachments CalendarEventAttachment[]
+  quizCategoriesCreated   QuizCategory[]          @relation("QuizCategoryCreator")
+  quizzesCreated          Quiz[]                  @relation("QuizCreator")
+  quizSessionsHosted      QuizSession[]           @relation("QuizSessionHost")
+  quizParticipations      QuizParticipant[]       @relation("QuizParticipantMember")
 
   @@unique([familyId, userId])
   @@index([userId])
@@ -1434,4 +1441,272 @@ model ActivityEvent {
 
   @@index([familyId, createdAt])
   @@map("activity_events")
+}
+
+// ---------------------------------------------------------------------------
+// Famora Play (Quizora) — family quizzes and live games
+// ---------------------------------------------------------------------------
+// Quizzes are editable family content. A live game (QuizSession) freezes a
+// snapshot of the quiz into QuizSessionQuestion/QuizSessionQuestionOption so
+// later edits never change an active game or historical results. Every
+// gameplay mutation goes through authenticated server actions; clients have
+// no direct table access (see supabase/migrations/*_famora_play_rls.sql).
+
+enum QuizStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+
+  @@map("quiz_status")
+}
+
+enum QuizQuestionType {
+  SINGLE_CHOICE
+  TRUE_FALSE
+  MULTIPLE_SELECT
+
+  @@map("quiz_question_type")
+}
+
+enum QuizSessionState {
+  LOBBY
+  QUESTION_ACTIVE
+  ANSWER_REVEAL
+  LEADERBOARD
+  COMPLETED
+  CANCELLED
+
+  @@map("quiz_session_state")
+}
+
+enum QuizParticipantStatus {
+  ACTIVE
+  DISCONNECTED
+  LEFT
+
+  @@map("quiz_participant_status")
+}
+
+// Family-defined categories (built-in categories are keys in src/lib/games).
+model QuizCategory {
+  id                String   @id @default(uuid()) @db.Uuid
+  familyId          String   @db.Uuid
+  name              String   @db.VarChar(40)
+  createdByMemberId String?  @db.Uuid
+  createdAt         DateTime @default(now()) @db.Timestamptz(6)
+
+  family    Family        @relation(fields: [familyId], references: [id], onDelete: Cascade)
+  createdBy FamilyMember? @relation("QuizCategoryCreator", fields: [createdByMemberId], references: [id], onDelete: SetNull)
+
+  @@unique([familyId, name])
+  @@map("quiz_categories")
+}
+
+model Quiz {
+  id                String     @id @default(uuid()) @db.Uuid
+  familyId          String     @db.Uuid
+  createdByMemberId String?    @db.Uuid
+  title             String     @db.VarChar(120)
+  description       String?    @db.VarChar(600)
+  category          String     @default("GENERAL_KNOWLEDGE") @db.VarChar(40)
+  language          String     @default("en") @db.VarChar(8)
+  coverImagePath    String?
+  accentColor       String?    @db.VarChar(16)
+  status            QuizStatus @default(DRAFT)
+  publishedAt       DateTime?  @db.Timestamptz(6)
+  deletedAt         DateTime?  @db.Timestamptz(6)
+  createdAt         DateTime   @default(now()) @db.Timestamptz(6)
+  updatedAt         DateTime   @updatedAt @default(now()) @db.Timestamptz(6)
+
+  family    Family         @relation(fields: [familyId], references: [id], onDelete: Cascade)
+  createdBy FamilyMember?  @relation("QuizCreator", fields: [createdByMemberId], references: [id], onDelete: SetNull)
+  questions QuizQuestion[]
+  sessions  QuizSession[]
+
+  @@index([familyId, status, updatedAt])
+  @@index([createdByMemberId])
+  @@map("quizzes")
+}
+
+model QuizQuestion {
+  id               String           @id @default(uuid()) @db.Uuid
+  quizId           String           @db.Uuid
+  type             QuizQuestionType @default(SINGLE_CHOICE)
+  prompt           String           @db.VarChar(500)
+  explanation      String?          @db.VarChar(1000)
+  imagePath        String?
+  timeLimitSeconds Int              @default(20)
+  points           Int              @default(1000)
+  position         Int
+  createdAt        DateTime         @default(now()) @db.Timestamptz(6)
+  updatedAt        DateTime         @updatedAt @default(now()) @db.Timestamptz(6)
+
+  quiz    Quiz                 @relation(fields: [quizId], references: [id], onDelete: Cascade)
+  options QuizQuestionOption[]
+
+  @@index([quizId, position])
+  @@map("quiz_questions")
+}
+
+model QuizQuestionOption {
+  id         String  @id @default(uuid()) @db.Uuid
+  questionId String  @db.Uuid
+  text       String  @db.VarChar(200)
+  isCorrect  Boolean @default(false)
+  position   Int
+
+  question QuizQuestion @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+  @@index([questionId, position])
+  @@map("quiz_question_options")
+}
+
+model QuizSession {
+  id                String           @id @default(uuid()) @db.Uuid
+  familyId          String           @db.Uuid
+  quizId            String?          @db.Uuid
+  hostMemberId      String?          @db.Uuid
+  // Six-character joining code. Globally unique and never reused; looked up
+  // within the caller's family only. It is an identifier, not a credential.
+  code              String           @unique @db.VarChar(6)
+  quizTitle         String           @db.VarChar(120)
+  state             QuizSessionState @default(LOBBY)
+  // Incremented on every state change; used for optimistic concurrency and
+  // to let clients ignore stale realtime notifications.
+  stateVersion      Int              @default(0)
+  currentIndex      Int              @default(-1)
+  questionCount     Int              @default(0)
+  // Versioned, Zod-validated game settings (src/lib/games/settings.ts).
+  settings          Json
+  questionStartedAt DateTime?        @db.Timestamptz(6)
+  questionEndsAt    DateTime?        @db.Timestamptz(6)
+  phaseEndsAt       DateTime?        @db.Timestamptz(6)
+  pausedAt          DateTime?        @db.Timestamptz(6)
+  hostLastSeenAt    DateTime         @default(now()) @db.Timestamptz(6)
+  startedAt         DateTime?        @db.Timestamptz(6)
+  completedAt       DateTime?        @db.Timestamptz(6)
+  cancelledAt       DateTime?        @db.Timestamptz(6)
+  createdAt         DateTime         @default(now()) @db.Timestamptz(6)
+  updatedAt         DateTime         @updatedAt @default(now()) @db.Timestamptz(6)
+
+  family       Family                @relation(fields: [familyId], references: [id], onDelete: Cascade)
+  quiz         Quiz?                 @relation(fields: [quizId], references: [id], onDelete: SetNull)
+  host         FamilyMember?         @relation("QuizSessionHost", fields: [hostMemberId], references: [id], onDelete: SetNull)
+  questions    QuizSessionQuestion[]
+  participants QuizParticipant[]
+  answers      QuizAnswer[]
+
+  @@index([familyId, state])
+  @@index([familyId, completedAt])
+  @@index([quizId])
+  @@map("quiz_sessions")
+}
+
+// Frozen per-session question snapshot (randomized order is baked in).
+model QuizSessionQuestion {
+  id               String           @id @default(uuid()) @db.Uuid
+  sessionId        String           @db.Uuid
+  sourceQuestionId String?          @db.Uuid
+  position         Int
+  type             QuizQuestionType
+  prompt           String           @db.VarChar(500)
+  explanation      String?          @db.VarChar(1000)
+  imagePath        String?
+  timeLimitSeconds Int
+  points           Int
+  startedAt        DateTime?        @db.Timestamptz(6)
+  endsAt           DateTime?        @db.Timestamptz(6)
+  revealedAt       DateTime?        @db.Timestamptz(6)
+
+  session QuizSession                 @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  options QuizSessionQuestionOption[]
+  answers QuizAnswer[]
+
+  @@unique([sessionId, position])
+  @@map("quiz_session_questions")
+}
+
+model QuizSessionQuestionOption {
+  id                String  @id @default(uuid()) @db.Uuid
+  sessionQuestionId String  @db.Uuid
+  sourceOptionId    String? @db.Uuid
+  text              String  @db.VarChar(200)
+  isCorrect         Boolean
+  position          Int
+
+  sessionQuestion QuizSessionQuestion   @relation(fields: [sessionQuestionId], references: [id], onDelete: Cascade)
+  selections      QuizAnswerSelection[]
+
+  @@index([sessionQuestionId, position])
+  @@map("quiz_session_question_options")
+}
+
+model QuizParticipant {
+  id                  String                @id @default(uuid()) @db.Uuid
+  sessionId           String                @db.Uuid
+  memberId            String                @db.Uuid
+  // Public-projection snapshot (never the internal role).
+  displayNameSnapshot String                @db.VarChar(120)
+  avatarPathSnapshot  String?
+  // Randomized game identity; null when family display names are used.
+  gameName            String?               @db.VarChar(40)
+  avatarToken         String                @db.VarChar(32)
+  score               Int                   @default(0)
+  correctCount        Int                   @default(0)
+  incorrectCount      Int                   @default(0)
+  answeredCount       Int                   @default(0)
+  streak              Int                   @default(0)
+  maxStreak           Int                   @default(0)
+  totalResponseMs     Int                   @default(0)
+  rank                Int?
+  previousRank        Int?
+  status              QuizParticipantStatus @default(ACTIVE)
+  joinedAt            DateTime              @default(now()) @db.Timestamptz(6)
+  lastSeenAt          DateTime              @default(now()) @db.Timestamptz(6)
+  leftAt              DateTime?             @db.Timestamptz(6)
+
+  session QuizSession  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  member  FamilyMember @relation("QuizParticipantMember", fields: [memberId], references: [id], onDelete: Cascade)
+  answers QuizAnswer[]
+
+  @@unique([sessionId, memberId])
+  @@unique([sessionId, gameName])
+  @@index([memberId])
+  @@map("quiz_participants")
+}
+
+model QuizAnswer {
+  id                String   @id @default(uuid()) @db.Uuid
+  sessionId         String   @db.Uuid
+  participantId     String   @db.Uuid
+  sessionQuestionId String   @db.Uuid
+  // Server (database) time; never supplied by a client.
+  submittedAt       DateTime @default(now()) @db.Timestamptz(6)
+  responseMs        Int
+  isCorrect         Boolean
+  points            Int
+  // Set when the answer's points were applied to participant totals (reveal).
+  scoredAt          DateTime? @db.Timestamptz(6)
+
+  session         QuizSession           @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  participant     QuizParticipant       @relation(fields: [participantId], references: [id], onDelete: Cascade)
+  sessionQuestion QuizSessionQuestion   @relation(fields: [sessionQuestionId], references: [id], onDelete: Cascade)
+  selections      QuizAnswerSelection[]
+
+  @@unique([participantId, sessionQuestionId])
+  @@index([sessionQuestionId])
+  @@index([sessionId])
+  @@map("quiz_answers")
+}
+
+model QuizAnswerSelection {
+  answerId String @db.Uuid
+  optionId String @db.Uuid
+
+  answer QuizAnswer                @relation(fields: [answerId], references: [id], onDelete: Cascade)
+  option QuizSessionQuestionOption @relation(fields: [optionId], references: [id], onDelete: Cascade)
+
+  @@id([answerId, optionId])
+  @@index([optionId])
+  @@map("quiz_answer_selections")
 }

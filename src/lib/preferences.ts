@@ -42,12 +42,12 @@ export const preferenceSections: Record<
   },
   notifications: {
     title: "Notifications",
-    fields: ["tasks", "announcements", "dms"].map((name) => ({
+    fields: ["tasks", "announcements", "dms", "games"].map((name) => ({
       name,
       label: `Notify me about ${name}`,
       type: "checkbox",
     })),
-    defaults: { tasks: true, announcements: true, dms: true },
+    defaults: { tasks: true, announcements: true, dms: true, games: true },
   },
   agenda: {
     title: "Agenda & Calendar",

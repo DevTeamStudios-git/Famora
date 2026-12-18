@@ -1,0 +1,104 @@
+import "server-only";
+
+// Loaders that turn database rows into the plain shapes the pure view
+// builders (views.ts) expect. Every query is scoped by family.
+
+import type { Tx } from "@/server/games/db";
+import type { LoadedQuestion, LoadedSession } from "@/server/games/views";
+
+type Db = Pick<Tx, "quizSession" | "quizSessionQuestion">;
+
+const participantSelect = {
+  id: true,
+  memberId: true,
+  displayNameSnapshot: true,
+  avatarPathSnapshot: true,
+  gameName: true,
+  avatarToken: true,
+  score: true,
+  correctCount: true,
+  incorrectCount: true,
+  answeredCount: true,
+  streak: true,
+  maxStreak: true,
+  totalResponseMs: true,
+  rank: true,
+  previousRank: true,
+  status: true,
+  lastSeenAt: true,
+} as const;
+
+const questionInclude = {
+  options: {
+    orderBy: { position: "asc" },
+    select: { id: true, text: true, isCorrect: true, position: true },
+  },
+  answers: {
+    select: {
+      participantId: true,
+      isCorrect: true,
+      points: true,
+      responseMs: true,
+      selections: { select: { optionId: true } },
+    },
+  },
+} as const;
+
+export async function loadSession(
+  db: Db,
+  familyId: string,
+  sessionId: string,
+): Promise<LoadedSession | null> {
+  const row = await db.quizSession.findFirst({
+    where: { id: sessionId, familyId },
+    include: {
+      host: { select: { user: { select: { displayName: true } } } },
+      participants: { orderBy: { joinedAt: "asc" }, select: participantSelect },
+    },
+  });
+  if (!row) return null;
+  const { host, ...session } = row;
+  return { ...session, hostName: host?.user.displayName ?? "Host" };
+}
+
+export async function loadQuestion(
+  db: Db,
+  sessionId: string,
+  position: number,
+): Promise<LoadedQuestion | null> {
+  if (position < 0) return null;
+  return db.quizSessionQuestion.findUnique({
+    where: { sessionId_position: { sessionId, position } },
+    select: {
+      id: true,
+      position: true,
+      type: true,
+      prompt: true,
+      explanation: true,
+      imagePath: true,
+      timeLimitSeconds: true,
+      points: true,
+      revealedAt: true,
+      ...questionInclude,
+    },
+  });
+}
+
+export async function loadAllQuestions(db: Db, sessionId: string): Promise<LoadedQuestion[]> {
+  return db.quizSessionQuestion.findMany({
+    where: { sessionId },
+    orderBy: { position: "asc" },
+    select: {
+      id: true,
+      position: true,
+      type: true,
+      prompt: true,
+      explanation: true,
+      imagePath: true,
+      timeLimitSeconds: true,
+      points: true,
+      revealedAt: true,
+      ...questionInclude,
+    },
+  });
+}
