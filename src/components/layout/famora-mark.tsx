@@ -1,20 +1,16 @@
 import { cn } from "@/lib/utils";
 
-/**
- * Flat Famora mark: an ink "F" set on a small index card with a single
- * page-tab notch. No gradient, glow or shadow.
- */
+/** The Famora logo: the "F" leaf with the family inside, on its dark tile. */
 export function FamoraMark({ className }: { className?: string }) {
   return (
-    <span
+    // eslint-disable-next-line @next/next/no-img-element -- tiny static logo
+    <img
+      src="/famora-logo.png"
+      alt=""
       aria-hidden
-      className={cn(
-        "relative flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary text-[15px] font-semibold text-primary-foreground",
-        className,
-      )}
-    >
-      F
-      <span className="absolute -right-px top-1.5 h-2.5 w-[3px] rounded-l-sm bg-background" />
-    </span>
+      width={32}
+      height={32}
+      className={cn("size-8 shrink-0 select-none", className)}
+    />
   );
 }

@@ -900,41 +900,13 @@ export function IconButton({
     </Pressable>
   );
 }
-/** Flat Famora mark: ink "F" on a small index card with one page-tab notch. */
+/** The Famora logo: the "F" leaf with the family inside, on its dark tile. */
 export function FamoraMark({ size = 32 }: { size?: number }) {
-  const c = usePalette();
   return (
-    <View
-      style={{
-        width: size,
-        height: size,
-        borderRadius: size * 0.25,
-        backgroundColor: c.primary,
-        alignItems: 'center',
-        justifyContent: 'center',
-      }}
-    >
-      <Text
-        style={{
-          color: c.onPrimary,
-          fontSize: size * 0.48,
-          fontWeight: '600',
-        }}
-      >
-        F
-      </Text>
-      <View
-        style={{
-          position: 'absolute',
-          right: 0,
-          top: size * 0.18,
-          width: Math.max(2, size * 0.09),
-          height: size * 0.3,
-          borderTopLeftRadius: 2,
-          borderBottomLeftRadius: 2,
-          backgroundColor: c.background,
-        }}
-      />
-    </View>
+    <Image
+      source={require('./assets/famora-logo.png')}
+      style={{ width: size, height: size }}
+      accessibilityIgnoresInvertColors
+    />
   );
 }
