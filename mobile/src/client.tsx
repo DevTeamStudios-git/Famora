@@ -12,7 +12,13 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { secureStorage, createPKCE } from './native';
 import { API_BASE_URL } from './generated/config';
 import { serverAddress } from './model';
-import type { AppSession } from './types';
+import type {
+  AppSession,
+  GameRealtimeSignal,
+  GameQuiz,
+  GameSessionView,
+  GameResults,
+} from './types';
 
 import { getLocale, setLocale, t } from './i18n';
 type Client = {
@@ -26,6 +32,28 @@ type Client = {
   logout: () => Promise<void>;
   refreshSession: () => Promise<void>;
   supabase: SupabaseClient | null;
+  /** Runs a game action (game-quiz-*, game-session-*); resolves with its data. */
+  gameAction: <T>(
+    action: string,
+    id?: string,
+    data?: Record<string, unknown>,
+  ) => Promise<T>;
+  /**
+   * Listens for a game's payload-light signals on its private channel, and
+   * fires an APP_FOREGROUND signal when the app comes back, so the screen
+   * re-reads its session. Returns the unsubscribe function.
+   */
+  subscribeGameSession: (
+    sessionId: string,
+    onSignal: (signal: GameRealtimeSignal) => void,
+  ) => () => void;
+  games: {
+    library: () => Promise<{ items: GameQuiz[] }>;
+    quiz: (quizId: string) => Promise<GameQuiz & { questions: unknown[] }>;
+    recent: () => Promise<{ items: unknown[]; active: unknown[] }>;
+    session: (sessionId: string) => Promise<GameSessionView>;
+    results: (sessionId: string) => Promise<GameResults>;
+  };
 };
 const ClientContext = createContext<Client | null>(null);
 class ApiError extends Error {
@@ -73,6 +101,7 @@ export function ClientProvider({ children }: { children: React.ReactNode }) {
   const authSubscription = useRef<(() => void) | null>(null);
   const userIdRef = useRef<string | null>(null);
   const handledCodes = useRef(new Set<string>());
+  const gameResyncs = useRef(new Set<() => void>());
   const pendingURL = useRef<string | null>(null);
   const authConfig = useRef<{
     supabaseUrl: string;
@@ -117,7 +146,9 @@ export function ClientProvider({ children }: { children: React.ReactNode }) {
       } catch (problem) {
         if (problem instanceof Error && problem.name === 'AbortError')
           throw new Error(
-            t('The server took too long to respond. Your previous data is still available. Pull down to retry.'),
+            t(
+              'The server took too long to respond. Your previous data is still available. Pull down to retry.',
+            ),
           );
         throw problem;
       } finally {
@@ -179,14 +210,18 @@ export function ClientProvider({ children }: { children: React.ReactNode }) {
         );
         if (!response.ok)
           throw new Error(
-            t('This server does not have the Famora mobile API. Deploy the latest Famora version, then retry.'),
+            t(
+              'This server does not have the Famora mobile API. Deploy the latest Famora version, then retry.',
+            ),
           );
         const config = (await response.json()) as {
           supabaseUrl: string;
           supabaseKey: string;
         };
         if (!config.supabaseUrl?.startsWith('https://') || !config.supabaseKey)
-          throw new Error(t('The server is missing its sign-in configuration.'));
+          throw new Error(
+            t('The server is missing its sign-in configuration.'),
+          );
         config.supabaseUrl = serverAddress(config.supabaseUrl);
         authSubscription.current?.();
         clientRef.current?.auth.stopAutoRefresh();
@@ -254,6 +289,7 @@ export function ClientProvider({ children }: { children: React.ReactNode }) {
       if (state === 'active') {
         clientRef.current?.auth.startAutoRefresh();
         void refreshSession();
+        gameResyncs.current.forEach(resync => resync());
       } else clientRef.current?.auth.stopAutoRefresh();
     });
     const process = async (url: string) => {
@@ -352,6 +388,59 @@ export function ClientProvider({ children }: { children: React.ReactNode }) {
       )}`,
     );
   };
+  const gameAction = useCallback(
+    <T,>(action: string, id?: string, data?: Record<string, unknown>) =>
+      api<T>('action', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action, id, data }),
+      }),
+    [api],
+  );
+  const subscribeGameSession = useCallback(
+    (sessionId: string, onSignal: (signal: GameRealtimeSignal) => void) => {
+      const auth = clientRef.current;
+      if (!auth) return () => {};
+      let disposed = false;
+      const topic = `quiz:${sessionId}`;
+      const channel = auth.channel(topic, { config: { private: true } });
+      const resync = () =>
+        onSignal({ event: 'APP_FOREGROUND', stateVersion: -1 });
+      gameResyncs.current.add(resync);
+      channel.on('broadcast', { event: '*' }, ({ payload }) => {
+        if (
+          !disposed &&
+          payload &&
+          typeof payload.event === 'string' &&
+          typeof payload.stateVersion === 'number'
+        )
+          onSignal(payload as GameRealtimeSignal);
+      });
+      void auth.auth.getSession().then(({ data }) => {
+        if (disposed) return;
+        if (data.session) void auth.realtime.setAuth(data.session.access_token);
+        channel.subscribe();
+      });
+      return () => {
+        disposed = true;
+        gameResyncs.current.delete(resync);
+        void auth.removeChannel(channel);
+      };
+    },
+    [],
+  );
+  const games = {
+    library: () => api<{ items: GameQuiz[] }>('games/library'),
+    quiz: (quizId: string) =>
+      api<GameQuiz & { questions: unknown[] }>(
+        `games/quiz/${encodeURIComponent(quizId)}`,
+      ),
+    recent: () => api<{ items: unknown[]; active: unknown[] }>('games/recent'),
+    session: (sessionId: string) =>
+      api<GameSessionView>(`games/session/${encodeURIComponent(sessionId)}`),
+    results: (sessionId: string) =>
+      api<GameResults>(`games/results/${encodeURIComponent(sessionId)}`),
+  };
   const logout = async () => {
     await clientRef.current?.auth.signOut();
     setSession(null);
@@ -380,6 +469,9 @@ export function ClientProvider({ children }: { children: React.ReactNode }) {
         logout,
         refreshSession,
         supabase,
+        gameAction,
+        subscribeGameSession,
+        games,
       }}
     >
       {children}

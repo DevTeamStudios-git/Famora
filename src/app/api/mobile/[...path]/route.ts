@@ -81,6 +81,31 @@ import {
   listFamilyEventCategories,
   listFamilyMembersForAgenda,
 } from "@/server/queries/agenda";
+import {
+  listQuizLibrary,
+  getQuiz,
+  listRecentGames,
+  listMyActiveGames,
+  getResults,
+} from "@/server/queries/games";
+import {
+  saveQuiz,
+  setQuizPublished,
+  duplicateQuiz,
+  deleteQuiz,
+} from "@/server/actions/games";
+import {
+  createGameSession,
+  joinGameSession,
+  syncGameSession,
+  updateGameSettings,
+  rerollGameNamesAction,
+  hostGameAction,
+  takeOverGameHost,
+  submitGameAnswer,
+  leaveGameSession,
+} from "@/server/actions/game-session";
+import { GameError, type GameResult } from "@/server/games/access";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -217,6 +242,22 @@ async function handle(request: NextRequest, context: Context) {
             ),
             features,
           });
+        }
+        if (resource === "games") {
+          const target = path[1];
+          if (target === "library") return json({ items: await listQuizLibrary() });
+          if (target === "quiz" && path[2]) return json(await getQuiz(path[2], "preview"));
+          if (target === "recent") return json({ items: await listRecentGames(), active: await listMyActiveGames() });
+          if (target === "session" && path[2]) {
+            const result = await syncGameSession({ sessionId: path[2] });
+            if (!result.ok) return json({ error: result.error }, 400);
+            return json(result.data);
+          }
+          if (target === "results" && path[2]) {
+            const result = await getResults(path[2]);
+            if (!result.ok) return json({ error: result.error }, 400);
+            return json(result.data);
+          }
         }
         if (resource === "workspace")
           return json({
@@ -413,6 +454,77 @@ async function handle(request: NextRequest, context: Context) {
           const target = input.id ?? "";
           let result: unknown;
           switch (action) {
+            case "game-quiz-create":
+              result = await saveQuiz(null, data, "save");
+              break;
+            case "game-quiz-update":
+              result = await saveQuiz(target, data, "save");
+              break;
+            case "game-quiz-publish":
+              result = await setQuizPublished(target, data.published === true);
+              break;
+            case "game-quiz-duplicate":
+              result = await duplicateQuiz(target);
+              break;
+            case "game-quiz-delete":
+              result = await deleteQuiz(target);
+              break;
+            case "game-session-create":
+              result = await createGameSession(data);
+              break;
+            case "game-session-join":
+              result = await joinGameSession(data);
+              break;
+            case "game-session-sync":
+              result = await syncGameSession({ sessionId: target || data.sessionId });
+              break;
+            case "game-session-settings":
+              result = await updateGameSettings({
+                sessionId: target || data.sessionId,
+                settings: data.settings,
+              });
+              break;
+            case "game-session-reroll":
+              result = await rerollGameNamesAction({ sessionId: target || data.sessionId });
+              break;
+            case "game-session-start":
+            case "game-session-reveal":
+            case "game-session-next":
+            case "game-session-pause":
+            case "game-session-end":
+            case "game-session-cancel":
+              result = await hostGameAction({
+                sessionId: target || data.sessionId,
+                action: ({
+                  "game-session-start": "START",
+                  "game-session-reveal": "REVEAL",
+                  "game-session-next": "NEXT",
+                  "game-session-pause": "PAUSE",
+                  "game-session-end": "END",
+                  "game-session-cancel": "CANCEL",
+                } as Record<string, "START" | "REVEAL" | "NEXT" | "PAUSE" | "END" | "CANCEL">)[action],
+                ...(typeof data.expectedVersion === "number" ? { expectedVersion: data.expectedVersion } : {}),
+              });
+              break;
+            case "game-session-leaderboard":
+              result = await syncGameSession({ sessionId: target || data.sessionId });
+              break;
+            case "game-session-resume":
+              result = await hostGameAction({ sessionId: target || data.sessionId, action: "RESUME" });
+              break;
+            case "game-session-takeover":
+              result = await takeOverGameHost({ sessionId: target || data.sessionId });
+              break;
+            case "game-session-submit":
+              result = await submitGameAnswer({
+                sessionId: target || data.sessionId,
+                sessionQuestionId: data.sessionQuestionId,
+                optionIds: data.optionIds,
+              });
+              break;
+            case "game-session-leave":
+              result = await leaveGameSession({ sessionId: target || data.sessionId });
+              break;
             case "vote":
               result = await voteInPoll(target, value);
               break;
@@ -475,6 +587,14 @@ async function handle(request: NextRequest, context: Context) {
             default:
               return json({ error: t("Unknown action.") }, 400);
           }
+          // Game actions return { ok, data } or { ok: false, error, issues }:
+          // answer with the data, or an error status the app can show.
+          if (action.startsWith("game-") && result && typeof result === "object" && "ok" in result) {
+            const game = result as GameResult<unknown>;
+            return game.ok
+              ? json(game.data ?? { success: true })
+              : json({ error: game.error, issues: game.issues }, 400);
+          }
           return json(result ?? { success: true });
         }
       }
@@ -484,6 +604,9 @@ async function handle(request: NextRequest, context: Context) {
         return json({ error: t("Choose a file smaller than 4 MB.") }, 413);
       if (error instanceof SyntaxError)
         return json({ error: t("Invalid JSON request.") }, 400);
+      // Quiz and game errors carry a message meant for the player.
+      if (error instanceof GameError)
+        return json({ error: error.message, issues: error.issues }, 400);
       if (error instanceof z.ZodError)
         return json(
           { error: t(error.issues[0]?.message ?? "Invalid request.") },

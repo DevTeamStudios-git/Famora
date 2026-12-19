@@ -199,4 +199,143 @@ test.describe.serial("native bearer API", () => {
       });
     }
   });
+
+  test("plays a Quizora game through the bearer API: host on one account, player on another", async ({
+    request,
+  }) => {
+    const { session, memberSession } = await fixture();
+    const host = session.access_token,
+      player = memberSession.access_token;
+    const action = (token: string, name: string, id?: string, data?: object) =>
+      request.post("/api/mobile/action", {
+        headers: headersFor(token),
+        data: { action: name, id, data },
+      });
+    const title = `Mobile Quizora ${randomUUID()}`;
+    const create = await action(host, "game-quiz-create", undefined, {
+      title,
+      description: "Created through the native bearer API",
+      category: "GENERAL",
+      language: "en",
+      questions: [
+        {
+          type: "SINGLE_CHOICE",
+          prompt: "Which planet is closest to the Sun?",
+          explanation: "Mercury is the closest planet.",
+          timeLimitSeconds: 30,
+          points: 1000,
+          options: [
+            { text: "Mercury", isCorrect: true },
+            { text: "Venus", isCorrect: false },
+          ],
+        },
+      ],
+    });
+    expect(create.status(), await create.text()).toBe(200);
+    const quizId = (await create.json()).id as string;
+
+    try {
+      expect(
+        (
+          await action(host, "game-quiz-publish", quizId, { published: true })
+        ).status(),
+      ).toBe(200);
+      const library = await body(request, "games/library", host);
+      expect(
+        library.items.some((item: { id: string }) => item.id === quizId),
+      ).toBe(true);
+      const detail = await body(request, `games/quiz/${quizId}`, host);
+      expect(detail.title).toBe(title);
+      expect(detail.questions).toHaveLength(1);
+
+      // A quiz that does not exist is a clear 400, not a server error.
+      const missing = await request.get(
+        `/api/mobile/games/quiz/${randomUUID()}`,
+        {
+          headers: headersFor(host),
+        },
+      );
+      expect(missing.status()).toBe(400);
+      expect((await missing.json()).error).toMatch(/could not be found/);
+
+      const created = await action(host, "game-session-create", undefined, {
+        quizId,
+      });
+      expect(created.status(), await created.text()).toBe(200);
+      // Creating answers with the id and join code; the view comes from a read.
+      const { sessionId, code: joinCode } = await created.json();
+      expect(joinCode).toMatch(/^[2-9A-HJKMNP-Z]{6}$/);
+      const lobby = await body(request, `games/session/${sessionId}`, host);
+      expect(lobby.state).toBe("LOBBY");
+      expect(lobby.role).toBe("HOST");
+      expect(lobby.code).toBe(joinCode);
+
+      try {
+        // The player joins with the code, written loosely as people type it.
+        const code = `${lobby.code.slice(0, 3).toLowerCase()}-${lobby.code.slice(3)}`;
+        const joined = await action(player, "game-session-join", undefined, {
+          code,
+        });
+        expect(joined.status(), await joined.text()).toBe(200);
+        expect((await joined.json()).sessionId).toBe(sessionId);
+
+        // Only the host controls the game: the server says so with a 400.
+        const refused = await action(player, "game-session-start", sessionId);
+        expect(refused.status()).toBe(400);
+        expect((await refused.json()).error).toMatch(/host/i);
+
+        const started = await action(host, "game-session-start", sessionId, {
+          expectedVersion: lobby.stateVersion,
+        });
+        expect(started.status(), await started.text()).toBe(200);
+        expect((await started.json()).state).toBe("QUESTION_ACTIVE");
+
+        const view = await body(request, `games/session/${sessionId}`, player);
+        expect(view.role).toBe("PARTICIPANT");
+        expect(view.timing.serverNow).toBeTruthy();
+        expect(view.question.prompt).toBe(
+          "Which planet is closest to the Sun?",
+        );
+        // Participants never see which answer is right before the reveal.
+        expect(JSON.stringify(view.question)).not.toContain("isCorrect");
+        const mercury = view.question.options.find(
+          (option: { text: string }) => option.text === "Mercury",
+        );
+        const answered = await action(
+          player,
+          "game-session-submit",
+          sessionId,
+          {
+            sessionQuestionId: view.question.sessionQuestionId,
+            optionIds: [mercury.id],
+          },
+        );
+        expect(answered.status(), await answered.text()).toBe(200);
+
+        // Everyone has answered, so the server reveals on its own.
+        await expect
+          .poll(
+            async () =>
+              (await body(request, `games/session/${sessionId}`, host)).state,
+          )
+          .toBe("ANSWER_REVEAL");
+        const ended = await action(host, "game-session-end", sessionId);
+        expect(ended.status(), await ended.text()).toBe(200);
+
+        const results = await body(
+          request,
+          `games/results/${sessionId}`,
+          player,
+        );
+        expect(results.state).toBe("COMPLETED");
+        expect(results.me.stats.correct).toBe(1);
+        expect(results.me.score).toBeGreaterThan(0);
+      } finally {
+        // No-op once the game has ended; cleans up if a step above failed.
+        await action(host, "game-session-cancel", sessionId);
+      }
+    } finally {
+      await action(host, "game-quiz-delete", quizId);
+    }
+  });
 });

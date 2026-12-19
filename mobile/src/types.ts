@@ -149,3 +149,85 @@ export type Notification = {
   createdAt: string;
   readAt?: string;
 };
+
+export type GameQuestionType =
+  | 'SINGLE_CHOICE'
+  | 'TRUE_FALSE'
+  | 'MULTIPLE_SELECT';
+export type GameOption = {
+  id: string;
+  text: string;
+  position: number;
+  isCorrect?: boolean;
+};
+export type GameQuestion = {
+  id: string;
+  type: GameQuestionType;
+  prompt: string;
+  explanation?: string | null;
+  imagePath?: string | null;
+  timeLimitSeconds: number;
+  points: number;
+  position: number;
+  options: GameOption[];
+};
+export type GameQuiz = {
+  id: string;
+  title: string;
+  description: string | null;
+  category: string;
+  categoryLabel: string;
+  language: string;
+  status: 'DRAFT' | 'PUBLISHED' | 'ARCHIVED';
+  questionCount: number;
+  estimatedSeconds: number;
+  updatedAt: string;
+  canEdit: boolean;
+  canDelete: boolean;
+  canHost: boolean;
+  canPreview: boolean;
+};
+export type GameLibrary = { items: GameQuiz[] };
+export type GameSettings = {
+  nameMode: 'RANDOM' | 'FAMILY';
+  language: string;
+  timerSeconds: number;
+  timerMode: 'PER_QUESTION' | 'GLOBAL';
+  scoringMode: 'STANDARD' | 'CLASSIC' | 'RELAXED' | 'CUSTOM';
+  shuffleQuestions: boolean;
+  shuffleAnswers: boolean;
+  revealMode: 'AUTO' | 'MANUAL';
+  showExplanations: boolean;
+  leaderboardFrequency: 'EVERY' | 'EVERY_TWO' | 'END';
+  minPlayers: number;
+  maxPlayers: number;
+  allowReconnect: boolean;
+  autoAdvance: boolean;
+  autoAdvanceSeconds: number;
+  allowPause: boolean;
+  sound: boolean;
+  transitionSounds: boolean;
+  countdownSound: boolean;
+  animations: boolean;
+  displayMode: 'STANDARD' | 'PRESENTATION';
+  [key: string]: unknown;
+};
+export type GameSessionView = {
+  sessionId: string;
+  state: string;
+  stateVersion: number;
+  code: string;
+  settings: GameSettings;
+  timing: {
+    serverNow: string;
+    questionEndsAt: string | null;
+    phaseEndsAt: string | null;
+  };
+  [key: string]: unknown;
+};
+export type GameResults = {
+  sessionId: string;
+  state: string;
+  [key: string]: unknown;
+};
+export type GameRealtimeSignal = { event: string; stateVersion: number };
