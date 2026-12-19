@@ -2,8 +2,9 @@ import "server-only";
 
 // Read side of Famora Play: quiz library, quiz details, history and live/
 // finished game views. All reads go through requireGameAccess and are scoped
-// to the caller's family. Drafts are visible only to their creator and to
-// games moderators; answer keys only to people allowed to edit the quiz.
+// to the caller's family. What each person sees of a quiz follows its owner's
+// sharing rules (src/lib/games/quiz-permissions.ts): the library lists quizzes
+// they may VIEW, questions need PREVIEW, and answer keys need EDIT.
 
 import { prisma } from "@/lib/prisma/client";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
@@ -29,6 +30,7 @@ import {
 } from "@/server/games/access";
 import { loadAllQuestions, loadQuestion, loadSession } from "@/server/games/load";
 import { buildResultsView, buildSessionView, playerName, type Viewer } from "@/server/games/views";
+import { loadQuizRules, quizAbilities, quizViewer, subjectOf } from "@/server/games/quiz-access";
 
 export type QuizCard = {
   id: string;
@@ -50,6 +52,10 @@ export type QuizCard = {
   canEdit: boolean;
   canDelete: boolean;
   canHost: boolean;
+  canPreview: boolean;
+  canDuplicate: boolean;
+  /** May change the sharing rules (owner, MANAGE share, or moderator). */
+  canManage: boolean;
 };
 
 export type QuizDetail = Omit<QuizCard, "completedSessions" | "lastPlayedAt"> & {
@@ -76,22 +82,28 @@ export function viewerFor(access: GameAccess): Viewer {
   };
 }
 
-/** Quizzes the caller may see: published ones plus their own drafts. */
-function visibleQuizWhere(access: GameAccess) {
-  return {
-    familyId: access.familyId,
-    deletedAt: null,
-    ...(canModerateGames(access)
-      ? {}
-      : { OR: [{ status: "PUBLISHED" as const }, { createdByMemberId: access.memberId }] }),
-  };
+/** Candidate quizzes; each is then filtered by its sharing rules. */
+function familyQuizWhere(access: GameAccess) {
+  return { familyId: access.familyId, deletedAt: null };
 }
 
-function canEditQuiz(access: GameAccess, createdByMemberId: string | null) {
-  return (
-    canModerateGames(access) ||
-    (createdByMemberId === access.memberId && hasPermission(access.membership, "games.create"))
-  );
+/** UI flags from the sharing rules. Deleting is owner or moderator only. */
+function quizFlags(
+  access: GameAccess,
+  quiz: { createdByMemberId: string | null; status: QuizStatus },
+  abilities: ReturnType<typeof quizAbilities>,
+  questionCount: number,
+) {
+  return {
+    canEdit: abilities.EDIT,
+    canDelete:
+      hasPermission(access.membership, "games.create") &&
+      (quiz.createdByMemberId === access.memberId || canModerateGames(access)),
+    canHost: abilities.HOST && questionCount > 0,
+    canPreview: abilities.PREVIEW,
+    canDuplicate: abilities.DUPLICATE,
+    canManage: abilities.MANAGE,
+  };
 }
 
 export async function listQuizLibrary(
@@ -101,7 +113,7 @@ export async function listQuizLibrary(
   const search = filter.search?.trim().slice(0, 100);
   const quizzes = await prisma.quiz.findMany({
     where: {
-      ...visibleQuizWhere(access),
+      ...familyQuizWhere(access),
       ...(filter.category ? { category: filter.category } : {}),
       ...(search
         ? {
@@ -128,8 +140,12 @@ export async function listQuizLibrary(
       },
     },
   });
-  const canHost = hasPermission(access.membership, "games.host");
-  return quizzes.map((quiz) => ({
+  const rules = await loadQuizRules(quizzes.map((q) => q.id));
+  const viewer = quizViewer(access);
+  return quizzes.flatMap((quiz) => {
+    const abilities = quizAbilities(viewer, subjectOf(quiz, rules.get(quiz.id)!));
+    if (!abilities.VIEW) return [];
+    return [{
     id: quiz.id,
     title: quiz.title || "Untitled quiz",
     description: quiz.description,
@@ -146,10 +162,9 @@ export async function listQuizLibrary(
     completedSessions: quiz.sessions.length,
     lastPlayedAt: quiz.sessions[0]?.completedAt?.toISOString() ?? null,
     updatedAt: quiz.updatedAt.toISOString(),
-    canEdit: canEditQuiz(access, quiz.createdByMemberId),
-    canDelete: canEditQuiz(access, quiz.createdByMemberId),
-    canHost: canHost && quiz.status === "PUBLISHED" && quiz.questions.length > 0,
-  }));
+    ...quizFlags(access, quiz, abilities, quiz.questions.length),
+  }];
+  });
 }
 
 /**
@@ -159,7 +174,7 @@ export async function listQuizLibrary(
 export async function getQuiz(quizId: string, mode: "preview" | "edit" = "preview"): Promise<QuizDetail> {
   const access = await requireGameAccess(mode === "edit" ? "games.create" : "games.read");
   const quiz = await prisma.quiz.findFirst({
-    where: { id: quizId, ...visibleQuizWhere(access) },
+    where: { id: quizId, ...familyQuizWhere(access) },
     include: {
       createdBy: { select: { user: { select: { displayName: true } } } },
       questions: {
@@ -169,8 +184,14 @@ export async function getQuiz(quizId: string, mode: "preview" | "edit" = "previe
     },
   });
   if (!quiz) throw new GameError("This quiz could not be found.");
-  const canEdit = canEditQuiz(access, quiz.createdByMemberId);
-  if (mode === "edit" && !canEdit) throw new GameError("You can only edit your own quizzes.");
+  const rules = (await loadQuizRules([quiz.id])).get(quiz.id)!;
+  const abilities = quizAbilities(quizViewer(access), subjectOf(quiz, rules));
+  if (!abilities.VIEW) throw new GameError("This quiz could not be found.");
+  const flags = quizFlags(access, quiz, abilities, quiz.questions.length);
+  const canEdit = flags.canEdit;
+  if (mode === "edit" && !canEdit) throw new GameError("You can't edit this quiz.");
+  // Without PREVIEW the page shows the quiz card only, not its questions.
+  const shownQuestions = abilities.PREVIEW ? quiz.questions : [];
   return {
     id: quiz.id,
     title: quiz.title,
@@ -186,14 +207,9 @@ export async function getQuiz(quizId: string, mode: "preview" | "edit" = "previe
     questionCount: quiz.questions.length,
     estimatedSeconds: estimateQuizDurationSeconds(quiz.questions),
     updatedAt: quiz.updatedAt.toISOString(),
-    canEdit,
-    canDelete: canEdit,
-    canHost:
-      hasPermission(access.membership, "games.host") &&
-      quiz.status === "PUBLISHED" &&
-      quiz.questions.length > 0,
+    ...flags,
     includesAnswers: canEdit,
-    questions: quiz.questions.map((q) => ({
+    questions: shownQuestions.map((q) => ({
       id: q.id,
       type: q.type,
       prompt: q.prompt,

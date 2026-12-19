@@ -46,7 +46,7 @@ import { SettingsPanel } from "@/components/games/live/settings-panel";
 import { playCue, unlockAudio } from "@/components/games/live/sounds";
 import { useQuestionImage } from "@/components/games/live/question-image";
 import { useCountdown, useGameSession } from "@/components/games/live/use-game-session";
-import { AnswerTile, Leaderboard, PlayerAvatar, PlayerChip, RingTimer, StagePanel } from "@/components/games/live/ui";
+import { AnswerTile, Leaderboard, LiveAnnouncer, PlayerAvatar, PlayerChip, RingTimer, StagePanel, stageAnnouncement } from "@/components/games/live/ui";
 
 type HostAction = "START" | "REVEAL" | "NEXT" | "PAUSE" | "RESUME" | "END" | "CANCEL";
 
@@ -77,6 +77,7 @@ export function HostScreen({ initial, origin }: { initial: HostView; origin: str
 
   return (
     <div className={cn("mx-auto flex w-full flex-1 flex-col gap-5", presentation ? "max-w-[1500px]" : "max-w-6xl")}>
+      <LiveAnnouncer message={stageAnnouncement(view)} />
       {connection === "reconnecting" ? <ReconnectBanner /> : null}
       {!view.isHost ? <ModeratorBanner view={view} onTakeOver={accept} /> : null}
 

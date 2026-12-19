@@ -30,7 +30,14 @@ export function QuizCard({ quiz, imageUrl }: { quiz: QuizCardData; imageUrl?: st
               </Link>
             </h3>
           </div>
-          <QuizMenu quizId={quiz.id} title={quiz.title} canEdit={quiz.canEdit} canDelete={quiz.canDelete} />
+          <QuizMenu
+            quizId={quiz.id}
+            title={quiz.title}
+            canEdit={quiz.canEdit}
+            canDelete={quiz.canDelete}
+            canDuplicate={quiz.canDuplicate}
+            canManage={quiz.canManage}
+          />
         </div>
         {quiz.description ? (
           <p className="line-clamp-2 text-[13px] text-muted-foreground">{quiz.description}</p>

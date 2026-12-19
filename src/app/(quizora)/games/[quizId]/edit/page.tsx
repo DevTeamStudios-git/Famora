@@ -30,6 +30,7 @@ export default async function EditQuizPage({ params }: { params: Promise<{ quizI
       initial={loaded.editor}
       initialStatus={loaded.quiz.status === "PUBLISHED" ? "PUBLISHED" : "DRAFT"}
       categories={categories}
+      canManage={loaded.quiz.canManage}
     />
   );
 }

@@ -272,18 +272,18 @@ test.describe.serial("authenticated family workflows", () => {
     page,
   }) => {
     await page.goto("/dms");
+    await page.getByRole("button", { name: "New message" }).click();
+    const picker = page.getByRole("dialog", { name: "New message" });
+    await picker.getByRole("checkbox", { name: /Test Member/ }).click();
+    await picker.getByRole("button", { name: "Start chat" }).click();
     await page
-      .getByLabel("Family member")
-      .selectOption({ label: "Test Member" });
-    await page.getByRole("button", { name: "Start conversation" }).click();
-    await page
-      .getByRole("textbox", { name: "Message", exact: true })
+      .getByRole("textbox", { name: "Write a message…" })
       .fill("E2E private hello");
     await page
       .getByRole("button", { name: "Send message", exact: true })
       .click();
     await expect(
-      page.getByRole("article").filter({ hasText: "E2E private hello" }),
+      page.getByRole("main").getByText("E2E private hello", { exact: true }),
     ).toBeVisible();
     await page.goto("/settings/profile");
     await page.getByLabel("Display name").fill("Test Chief Updated");

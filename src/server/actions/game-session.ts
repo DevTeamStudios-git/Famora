@@ -23,6 +23,7 @@ import {
   QUIZ_LANGUAGE_CODES,
 } from "@/lib/games/constants";
 import { hostDefaultsPatch } from "@/lib/games/host-defaults";
+import { assertQuizCan } from "@/server/games/quiz-access";
 import { rankParticipants } from "@/lib/games/leaderboard";
 import { drawAvatarToken, drawGameName, rerollGameNames } from "@/lib/games/names";
 import type { SessionView } from "@/lib/games/projections";
@@ -334,9 +335,18 @@ export async function createGameSession(
     const input = createSessionSchema.parse(rawInput);
     const quiz = await prisma.quiz.findFirst({
       where: { id: input.quizId, familyId: access.familyId, deletedAt: null, status: "PUBLISHED" },
-      select: { id: true, title: true, language: true, _count: { select: { questions: true } } },
+      select: {
+        id: true,
+        title: true,
+        language: true,
+        status: true,
+        createdByMemberId: true,
+        _count: { select: { questions: true } },
+      },
     });
     if (!quiz) throw new GameError("Choose a published quiz to host.");
+    // The quiz owner decides who may host it.
+    await assertQuizCan(prisma, access, quiz, "HOST");
     if (quiz._count.questions === 0) throw new GameError("This quiz has no questions.");
 
     const language = (QUIZ_LANGUAGE_CODES as readonly string[]).includes(quiz.language)

@@ -410,6 +410,7 @@ model FamilyMember {
   quizzesCreated          Quiz[]                  @relation("QuizCreator")
   quizSessionsHosted      QuizSession[]           @relation("QuizSessionHost")
   quizParticipations      QuizParticipant[]       @relation("QuizParticipantMember")
+  quizSharesGranted       QuizShareMember[]       @relation("QuizShareGrantee")
 
   @@unique([familyId, userId])
   @@index([userId])
@@ -1522,10 +1523,60 @@ model Quiz {
   createdBy FamilyMember?  @relation("QuizCreator", fields: [createdByMemberId], references: [id], onDelete: SetNull)
   questions QuizQuestion[]
   sessions  QuizSession[]
+  shares    QuizShare[]
 
   @@index([familyId, status, updatedAt])
   @@index([createdByMemberId])
   @@map("quizzes")
+}
+
+/// What other family members may do with a quiz. The creator is the owner;
+/// a missing row means the default for that action (see src/lib/games/quiz-permissions.ts).
+enum QuizShareAction {
+  VIEW
+  PREVIEW
+  HOST
+  DUPLICATE
+  EDIT
+  MANAGE
+
+  @@map("quiz_share_action")
+}
+
+enum QuizShareScope {
+  EVERYONE
+  OWNER
+  CUSTOM
+
+  @@map("quiz_share_scope")
+}
+
+model QuizShare {
+  id        String          @id @default(uuid()) @db.Uuid
+  quizId    String          @db.Uuid
+  action    QuizShareAction
+  scope     QuizShareScope
+  updatedAt DateTime        @updatedAt @default(now()) @db.Timestamptz(6)
+
+  quiz    Quiz              @relation(fields: [quizId], references: [id], onDelete: Cascade)
+  members QuizShareMember[]
+
+  @@unique([quizId, action])
+  @@map("quiz_shares")
+}
+
+/// Members picked for a CUSTOM rule.
+model QuizShareMember {
+  id       String @id @default(uuid()) @db.Uuid
+  shareId  String @db.Uuid
+  memberId String @db.Uuid
+
+  share  QuizShare    @relation(fields: [shareId], references: [id], onDelete: Cascade)
+  member FamilyMember @relation("QuizShareGrantee", fields: [memberId], references: [id], onDelete: Cascade)
+
+  @@unique([shareId, memberId])
+  @@index([memberId])
+  @@map("quiz_share_members")
 }
 
 model QuizQuestion {

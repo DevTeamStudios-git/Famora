@@ -25,7 +25,7 @@ export default async function QuizoraLayout({ children }: { children: React.Reac
   });
 
   return (
-    <div className="famora-play flex min-h-dvh flex-col bg-background [--topbar-height:56px]">
+    <div className="famora-play quizora-workspace flex min-h-dvh flex-col bg-background [--topbar-height:56px]">
       <PreferencesEffects
         theme={settings?.theme ?? "system"}
         density={settings?.density ?? "comfortable"}

@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
-import { Copy, Eye, MoreHorizontal, Pencil, Play, Trash2 } from "lucide-react";
+import { Copy, Eye, MoreHorizontal, Pencil, Play, Share2, Trash2 } from "lucide-react";
 
 import { Button, type ButtonProps } from "@/components/ui/button";
 import {
@@ -25,6 +25,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { deleteQuiz, duplicateQuiz } from "@/server/actions/games";
+import { QuizSharingDialog } from "@/components/games/quiz-sharing";
 import { createGameSession } from "@/server/actions/game-session";
 
 /**
@@ -76,13 +77,25 @@ type QuizMenuProps = {
   title: string;
   canEdit: boolean;
   canDelete: boolean;
+  canDuplicate?: boolean;
+  /** Owner (or someone with Manage) may change sharing. */
+  canManage?: boolean;
   /** Where to go after deleting (e.g. back to the library from the details page). */
   afterDeleteHref?: string;
 };
 
-export function QuizMenu({ quizId, title, canEdit, canDelete, afterDeleteHref }: QuizMenuProps) {
+export function QuizMenu({
+  quizId,
+  title,
+  canEdit,
+  canDelete,
+  canDuplicate = true,
+  canManage = false,
+  afterDeleteHref,
+}: QuizMenuProps) {
   const router = useRouter();
   const [confirming, setConfirming] = useState(false);
+  const [sharing, setSharing] = useState(false);
   const [pending, start] = useTransition();
 
   const duplicate = () => {
@@ -130,9 +143,16 @@ export function QuizMenu({ quizId, title, canEdit, canDelete, afterDeleteHref }:
               </Link>
             </DropdownMenuItem>
           ) : null}
-          <DropdownMenuItem onSelect={duplicate}>
-            <Copy aria-hidden /> Duplicate
-          </DropdownMenuItem>
+          {canDuplicate ? (
+            <DropdownMenuItem onSelect={duplicate}>
+              <Copy aria-hidden /> Duplicate
+            </DropdownMenuItem>
+          ) : null}
+          {canManage ? (
+            <DropdownMenuItem onSelect={() => setSharing(true)}>
+              <Share2 aria-hidden /> Sharing &amp; permissions
+            </DropdownMenuItem>
+          ) : null}
           {canDelete ? (
             <>
               <DropdownMenuSeparator />
@@ -146,6 +166,9 @@ export function QuizMenu({ quizId, title, canEdit, canDelete, afterDeleteHref }:
           ) : null}
         </DropdownMenuContent>
       </DropdownMenu>
+      {sharing ? (
+        <QuizSharingDialog quizId={quizId} title={title} open onOpenChange={setSharing} />
+      ) : null}
       <AlertDialog open={confirming} onOpenChange={setConfirming}>
         <AlertDialogContent>
           <AlertDialogHeader>

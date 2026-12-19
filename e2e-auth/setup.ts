@@ -92,44 +92,54 @@ export default async function setup() {
         ),
       );
     }
-    const cookieJar = new Map<
-      string,
-      {
-        name: string;
-        value: string;
-        domain: string;
-        path: string;
-        httpOnly: boolean;
-        secure: boolean;
-        sameSite: "Lax";
-        expires: number;
-      }
-    >();
-    const client = createServerClient(url, anon, {
-      cookies: {
-        getAll: () => [...cookieJar.values()],
-        setAll: (cookies) => {
-          for (const cookie of cookies)
-            cookieJar.set(cookie.name, {
-              name: cookie.name,
-              value: cookie.value,
-              domain: "localhost",
-              path: "/",
-              httpOnly: false,
-              secure: false,
-              sameSite: "Lax",
-              expires: -1,
-            });
+    // Browser sessions for both people: the Chief (default storageState) and
+    // the Member (used where a test needs two people, e.g. live games).
+    async function browserState(
+      sessionTokens: { access_token: string; refresh_token: string },
+      file: string,
+    ) {
+      const cookieJar = new Map<
+        string,
+        {
+          name: string;
+          value: string;
+          domain: string;
+          path: string;
+          httpOnly: boolean;
+          secure: boolean;
+          sameSite: "Lax";
+          expires: number;
+        }
+      >();
+      const client = createServerClient(url, anon, {
+        cookies: {
+          getAll: () => [...cookieJar.values()],
+          setAll: (cookies) => {
+            for (const cookie of cookies)
+              cookieJar.set(cookie.name, {
+                name: cookie.name,
+                value: cookie.value,
+                domain: "localhost",
+                path: "/",
+                httpOnly: false,
+                secure: false,
+                sameSite: "Lax",
+                expires: -1,
+              });
+          },
         },
-      },
-    });
-    const session = await client.auth.setSession(primarySession);
-    if (session.error)
-      throw new Error("Could not prepare the test browser session.");
-    await writeFile(
-      "e2e/.auth/state.json",
-      JSON.stringify({ cookies: [...cookieJar.values()], origins: [] }),
-    );
+      });
+      const session = await client.auth.setSession(sessionTokens);
+      if (session.error)
+        throw new Error("Could not prepare the test browser session.");
+      await writeFile(
+        file,
+        JSON.stringify({ cookies: [...cookieJar.values()], origins: [] }),
+      );
+    }
+    await browserState(primarySession, "e2e/.auth/state.json");
+    if (memberSession)
+      await browserState(memberSession, "e2e/.auth/member-state.json");
   } finally {
     await database.end();
   }

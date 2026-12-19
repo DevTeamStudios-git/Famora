@@ -1,8 +1,9 @@
 "use server";
 
 // Quiz library mutations: create/update (drafts and publishing), duplicate,
-// delete and custom categories. Quizzes are family content; only the creator
-// (with games.create) or a games moderator may change one.
+// delete, sharing and custom categories. The creator owns a quiz and decides
+// who else may edit, copy, host or manage it (src/lib/games/quiz-permissions.ts);
+// deleting stays with the owner and games moderators.
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
@@ -27,6 +28,13 @@ import {
   type GameResult,
 } from "@/server/games/access";
 import type { Tx } from "@/server/games/db";
+import { assertQuizCan, loadQuizRules } from "@/server/games/quiz-access";
+import {
+  QUIZ_ACTIONS,
+  QUIZ_SCOPES,
+  type QuizRules,
+} from "@/lib/games/quiz-permissions";
+import { visibleMemberFilter } from "@/lib/authorization/roles";
 
 const uuid = z.string().uuid();
 
@@ -51,8 +59,7 @@ async function editableQuiz(tx: Tx, access: GameAccess, quizId: string) {
     select: { id: true, createdByMemberId: true, status: true, publishedAt: true, title: true },
   });
   if (!quiz) throw new GameError("This quiz could not be found.");
-  if (quiz.createdByMemberId !== access.memberId && !canModerateGames(access))
-    throw new GameError("You can only change your own quizzes.");
+  await assertQuizCan(tx, access, quiz, "EDIT");
   return quiz;
 }
 
@@ -208,17 +215,11 @@ export async function duplicateQuiz(quizId: string): Promise<GameResult<{ id: st
     const access = await requireGameAccess("games.create");
     const id = uuid.parse(quizId);
     const source = await prisma.quiz.findFirst({
-      where: {
-        id,
-        familyId: access.familyId,
-        deletedAt: null,
-        ...(canModerateGames(access)
-          ? {}
-          : { OR: [{ status: "PUBLISHED" as const }, { createdByMemberId: access.memberId }] }),
-      },
+      where: { id, familyId: access.familyId, deletedAt: null },
       include: { questions: { orderBy: { position: "asc" }, include: { options: { orderBy: { position: "asc" } } } } },
     });
     if (!source) throw new GameError("This quiz could not be found.");
+    await assertQuizCan(prisma, access, source, "DUPLICATE");
     const copy = await prisma.$transaction(async (tx) => {
       const quiz = await tx.quiz.create({
         data: {
@@ -260,7 +261,14 @@ export async function deleteQuiz(quizId: string): Promise<GameResult<{ id: strin
     const access = await requireGameAccess("games.create");
     const id = uuid.parse(quizId);
     await prisma.$transaction(async (tx) => {
-      const quiz = await editableQuiz(tx, access, id);
+      const quiz = await tx.quiz.findFirst({
+        where: { id, familyId: access.familyId, deletedAt: null },
+        select: { id: true, createdByMemberId: true, title: true },
+      });
+      if (!quiz) throw new GameError("This quiz could not be found.");
+      // Deleting is never shared: owner, or a games moderator (audited below).
+      if (quiz.createdByMemberId !== access.memberId && !canModerateGames(access))
+        throw new GameError("Only the quiz owner can delete it.");
       await tx.quiz.update({ where: { id }, data: { deletedAt: new Date(), status: "ARCHIVED" } });
       if (quiz.createdByMemberId !== access.memberId)
         await tx.auditLog.create({
@@ -347,4 +355,106 @@ export async function uploadQuizImage(form: FormData): Promise<GameResult<{ path
     const signed = await storage.createSignedUrl(path, 60 * 60);
     return { path, url: signed.data?.signedUrl ?? "" };
   }, "The image could not be uploaded. Please try again.");
+}
+
+// --- Sharing ---------------------------------------------------------------
+
+export type QuizSharing = {
+  quizId: string;
+  ownerName: string;
+  rules: QuizRules;
+  members: { id: string; name: string; avatarUrl: string | null }[];
+};
+
+const ruleSchema = z.object({
+  scope: z.enum(QUIZ_SCOPES),
+  memberIds: z.array(uuid).max(100).default([]),
+});
+const sharingSchema = z.object({
+  VIEW: ruleSchema,
+  PREVIEW: ruleSchema,
+  HOST: ruleSchema,
+  DUPLICATE: ruleSchema,
+  EDIT: ruleSchema,
+  MANAGE: ruleSchema,
+});
+
+async function sharableQuiz(access: GameAccess, quizId: string) {
+  const id = uuid.parse(quizId);
+  const quiz = await prisma.quiz.findFirst({
+    where: { id, familyId: access.familyId, deletedAt: null },
+    select: {
+      id: true,
+      title: true,
+      status: true,
+      createdByMemberId: true,
+      createdBy: { select: { user: { select: { displayName: true } } } },
+    },
+  });
+  if (!quiz) throw new GameError("This quiz could not be found.");
+  return quiz;
+}
+
+/** Current rules plus the family members who can be picked for a custom rule. */
+export async function getQuizSharing(quizId: string): Promise<GameResult<QuizSharing>> {
+  return runGameAction(async () => {
+    const access = await requireGameAccess("games.create");
+    const quiz = await sharableQuiz(access, quizId);
+    const rules = await assertQuizCan(prisma, access, quiz, "MANAGE");
+    const members = await prisma.familyMember.findMany({
+      where: {
+        familyId: access.familyId,
+        status: "ACTIVE",
+        ...(quiz.createdByMemberId ? { id: { not: quiz.createdByMemberId } } : {}),
+        ...visibleMemberFilter(access.internalRole),
+      },
+      select: { id: true, user: { select: { displayName: true, avatarUrl: true } } },
+      orderBy: { user: { displayName: "asc" } },
+    });
+    return {
+      quizId: quiz.id,
+      ownerName: quiz.createdBy?.user.displayName ?? "Former member",
+      rules,
+      members: members.map((m) => ({ id: m.id, name: m.user.displayName, avatarUrl: m.user.avatarUrl })),
+    };
+  });
+}
+
+export async function saveQuizSharing(quizId: string, rawRules: unknown): Promise<GameResult<{ rules: QuizRules }>> {
+  return runGameAction(async () => {
+    const access = await requireGameAccess("games.create");
+    const quiz = await sharableQuiz(access, quizId);
+    const parsed: QuizRules = sharingSchema.parse(rawRules);
+    const allIds = [...new Set(QUIZ_ACTIONS.flatMap((a) => (parsed[a].scope === "CUSTOM" ? parsed[a].memberIds : [])))];
+    const valid = new Set(
+      (
+        await prisma.familyMember.findMany({
+          where: { id: { in: allIds }, familyId: access.familyId },
+          select: { id: true },
+        })
+      ).map((m) => m.id),
+    );
+    if (allIds.some((id) => !valid.has(id))) throw new GameError("Someone you picked isn't in the family.");
+    await prisma.$transaction(async (tx) => {
+      await assertQuizCan(tx, access, quiz, "MANAGE");
+      for (const action of QUIZ_ACTIONS) {
+        const rule = parsed[action];
+        const share = await tx.quizShare.upsert({
+          where: { quizId_action: { quizId: quiz.id, action } },
+          create: { quizId: quiz.id, action, scope: rule.scope },
+          update: { scope: rule.scope },
+          select: { id: true },
+        });
+        await tx.quizShareMember.deleteMany({ where: { shareId: share.id } });
+        if (rule.scope === "CUSTOM" && rule.memberIds.length)
+          await tx.quizShareMember.createMany({
+            data: [...new Set(rule.memberIds)].map((memberId) => ({ shareId: share.id, memberId })),
+            skipDuplicates: true,
+          });
+      }
+    });
+    revalidateGames(quiz.id);
+    const rules = (await loadQuizRules([quiz.id])).get(quiz.id)!;
+    return { rules };
+  }, "Couldn't save the sharing settings. Please try again.");
 }

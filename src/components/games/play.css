@@ -65,6 +65,13 @@ html.dark[data-high-contrast="true"] .famora-play {
   --play-green: #c6ecb4;
 }
 
+/* Larger text (Settings → Accessibility): game screens use fixed pixel
+   sizes for their stage typography, so scale the whole Quizora content
+   instead. zoom reflows the layout, so nothing overflows narrow screens. */
+html[data-larger-text="true"] .famora-play.quizora-workspace {
+  zoom: 1.125;
+}
+
 /* Per-quiz / per-answer accent selection: sets --pa (ink) and --pa-soft. */
 .famora-play [data-accent="coral"] { --pa: var(--play-coral); --pa-soft: var(--play-coral-soft); }
 .famora-play [data-accent="teal"] { --pa: var(--play-teal); --pa-soft: var(--play-teal-soft); }

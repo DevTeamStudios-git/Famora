@@ -309,3 +309,43 @@ export function StagePanel({ className, children }: { className?: string; childr
     </section>
   );
 }
+
+/**
+ * One persistent, visually hidden live region per game screen. Screens
+ * replace whole panels between stages, which screen readers don't announce;
+ * this region keeps existing and only its text changes.
+ */
+export function stageAnnouncement(view: {
+  state: string;
+  questionCount: number;
+  question: { index: number; prompt: string } | null;
+  timing: { pausedAt: string | null };
+}): string {
+  if (view.timing.pausedAt) return "The game is paused.";
+  switch (view.state) {
+    case "LOBBY":
+      return "Waiting room. The game hasn't started yet.";
+    case "QUESTION_ACTIVE":
+      return view.question
+        ? `Question ${view.question.index + 1} of ${view.questionCount}: ${view.question.prompt}`
+        : "";
+    case "ANSWER_REVEAL":
+      return "Answer revealed.";
+    case "LEADERBOARD":
+      return "Leaderboard.";
+    case "COMPLETED":
+      return "The game is over. Opening the results.";
+    case "CANCELLED":
+      return "The game was closed.";
+    default:
+      return "";
+  }
+}
+
+export function LiveAnnouncer({ message }: { message: string }) {
+  return (
+    <p className="sr-only" aria-live="polite" aria-atomic="true">
+      {message}
+    </p>
+  );
+}

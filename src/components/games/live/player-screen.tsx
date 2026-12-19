@@ -12,7 +12,7 @@ import { leaveGameSession, submitGameAnswer, takeOverGameHost } from "@/server/a
 import { useQuestionImage } from "@/components/games/live/question-image";
 import { playCue, unlockAudio } from "@/components/games/live/sounds";
 import { useCountdown, useGameSession } from "@/components/games/live/use-game-session";
-import { AnswerTile, Leaderboard, PlayerAvatar, PlayerChip, RingTimer, StagePanel } from "@/components/games/live/ui";
+import { AnswerTile, Leaderboard, LiveAnnouncer, PlayerAvatar, PlayerChip, RingTimer, StagePanel, stageAnnouncement } from "@/components/games/live/ui";
 
 export function PlayerScreen({ initial }: { initial: ParticipantView }) {
   const router = useRouter();
@@ -26,6 +26,7 @@ export function PlayerScreen({ initial }: { initial: ParticipantView }) {
 
   return (
     <div className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-4">
+      <LiveAnnouncer message={stageAnnouncement(view)} />
       {connection === "reconnecting" ? (
         <div role="status" className="flex items-center gap-2 rounded-2xl border border-[var(--play-amber)]/40 bg-[var(--play-amber-soft)] px-4 py-2.5 text-[13.5px]">
           <WifiOff className="size-4 text-[var(--play-amber)]" aria-hidden />

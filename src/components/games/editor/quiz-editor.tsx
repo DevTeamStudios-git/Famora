@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
-import { AlertTriangle, ArrowLeft, Eye, PencilLine, Rocket, Save } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Eye, PencilLine, Rocket, Save, Share2 } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -36,6 +36,7 @@ import { QuestionContent, QuestionSettings } from "@/components/games/editor/que
 import { QuizDetails } from "@/components/games/editor/quiz-details";
 import { QuestionPreview } from "@/components/games/question-preview";
 import { QuizoraMark } from "@/components/games/visuals";
+import { QuizSharingDialog } from "@/components/games/quiz-sharing";
 
 type Status = "DRAFT" | "PUBLISHED";
 type SaveState = { kind: "idle" | "saving" | "saved" | "error"; at?: Date; message?: string };
@@ -48,14 +49,18 @@ export function QuizEditor({
   initialStatus,
   categories,
   allowMultipleSelect = true,
+  canManage = true,
 }: {
   quizId: string | null;
   initial: EditorQuiz;
   initialStatus: Status;
   categories: { key: string; label: string }[];
   allowMultipleSelect?: boolean;
+  /** May open Sharing & permissions (the creator of a new quiz always can). */
+  canManage?: boolean;
 }) {
   const router = useRouter();
+  const [sharing, setSharing] = useState(false);
   const [quizId, setQuizId] = useState(initialId);
   const [status, setStatus] = useState<Status>(initialStatus);
   const [quiz, setQuiz] = useState<EditorQuiz>(initial);
@@ -195,6 +200,14 @@ export function QuizEditor({
         </div>
         <div className="flex items-center gap-2 max-sm:w-full max-sm:justify-end sm:gap-3">
           <Badge variant={status === "PUBLISHED" ? "success" : "warning"}>{status === "PUBLISHED" ? "Published" : "Draft"}</Badge>
+          {quizId && canManage ? (
+            <Button variant="ghost" size="sm" onClick={() => setSharing(true)} aria-label="Sharing and permissions">
+              <Share2 aria-hidden /> <span className="max-sm:sr-only">Share</span>
+            </Button>
+          ) : null}
+          {sharing && quizId ? (
+            <QuizSharingDialog quizId={quizId} title={quiz.meta.title || "Untitled quiz"} open onOpenChange={setSharing} />
+          ) : null}
           {status === "PUBLISHED" ? (
             <>
               <Button variant="ghost" size="sm" onClick={() => void persist("draft")} disabled={pending}>

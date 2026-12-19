@@ -59,6 +59,8 @@ export default async function QuizDetailsPage({ params }: { params: Promise<{ qu
                 title={quiz.title}
                 canEdit={quiz.canEdit}
                 canDelete={quiz.canDelete}
+                canDuplicate={quiz.canDuplicate}
+                canManage={quiz.canManage}
                 afterDeleteHref="/games/library"
               />
             </div>
@@ -82,7 +84,7 @@ export default async function QuizDetailsPage({ params }: { params: Promise<{ qu
               <div className="flex items-center gap-1.5">
                 <UserRound className="size-4" aria-hidden />
                 <dt className="sr-only">Created by</dt>
-                <dd>{quiz.isMine ? "Created by you" : `Created by ${quiz.creatorName}`}</dd>
+                <dd>{quiz.isMine ? "You own this quiz" : `Owned by ${quiz.creatorName}`}</dd>
               </div>
             </dl>
             <div className="mt-auto flex flex-wrap gap-2 pt-2">
@@ -99,7 +101,11 @@ export default async function QuizDetailsPage({ params }: { params: Promise<{ qu
               ) : null}
             </div>
             {quiz.status === "DRAFT" ? (
-              <p className="text-[13px] text-muted-foreground">Only you can see this draft. Publish it to host a game.</p>
+              <p className="text-[13px] text-muted-foreground">
+                {quiz.isMine
+                  ? "Drafts are visible only to you and anyone you let edit it. Publish it to host a game."
+                  : "This draft was shared with you for editing. Publish it to host a game."}
+              </p>
             ) : null}
           </div>
         </div>
@@ -111,7 +117,7 @@ export default async function QuizDetailsPage({ params }: { params: Promise<{ qu
             Questions
           </h2>
           <p className="text-[13px] text-muted-foreground">
-            {quiz.includesAnswers ? "Correct answers are marked — only you and moderators see them." : "Answers stay hidden until you play."}
+            {quiz.includesAnswers ? "Correct answers are marked. Only people who can edit this quiz see them." : "Answers stay hidden until you play."}
           </p>
         </div>
         {quiz.questions.length ? (
@@ -136,7 +142,9 @@ export default async function QuizDetailsPage({ params }: { params: Promise<{ qu
           </ol>
         ) : (
           <p className="rounded-2xl border border-dashed border-border px-5 py-8 text-center text-sm text-muted-foreground">
-            This quiz has no questions yet.
+            {quiz.canPreview
+              ? "This quiz has no questions yet."
+              : `${quiz.creatorName} keeps the questions private until you play.`}
           </p>
         )}
       </section>
