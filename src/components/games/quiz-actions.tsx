@@ -27,28 +27,43 @@ import {
 import { deleteQuiz, duplicateQuiz } from "@/server/actions/games";
 import { createGameSession } from "@/server/actions/game-session";
 
+/**
+ * Quizora workspaces (builder, host and player screens) open in their own tab.
+ * When the destination is only known after a server call, the tab is reserved
+ * during the click (so popup blockers allow it) and pointed at the URL later.
+ */
+export function reserveQuizoraTab(): { go: (url: string) => void; cancel: () => void } {
+  const tab = window.open("about:blank", "_blank");
+  if (tab) tab.opener = null;
+  return {
+    go: (url) => (tab && !tab.closed ? tab.location.assign(url) : window.location.assign(url)),
+    cancel: () => tab?.close(),
+  };
+}
+
 /** Creates a new live session for a published quiz and opens the host screen. */
 export function HostGameButton({
   quizId,
   children = "Host a game",
   ...props
 }: { quizId: string } & ButtonProps) {
-  const router = useRouter();
   const [pending, start] = useTransition();
   return (
     <Button
       {...props}
       loading={pending}
-      onClick={() =>
+      onClick={() => {
+        const tab = reserveQuizoraTab();
         start(async () => {
           const result = await createGameSession({ quizId });
           if (!result.ok) {
+            tab.cancel();
             toast.error(result.error);
             return;
           }
-          router.push(`/games/host/${result.data.sessionId}`);
-        })
-      }
+          tab.go(`/games/host/${result.data.sessionId}`);
+        });
+      }}
     >
       {pending ? null : <Play aria-hidden />}
       {children}
@@ -70,13 +85,19 @@ export function QuizMenu({ quizId, title, canEdit, canDelete, afterDeleteHref }:
   const [confirming, setConfirming] = useState(false);
   const [pending, start] = useTransition();
 
-  const duplicate = () =>
+  const duplicate = () => {
+    const tab = reserveQuizoraTab();
     start(async () => {
       const result = await duplicateQuiz(quizId);
-      if (!result.ok) return void toast.error(result.error);
+      if (!result.ok) {
+        tab.cancel();
+        return void toast.error(result.error);
+      }
       toast.success("Copied to your drafts.");
-      router.push(`/games/${result.data.id}/edit`);
+      router.refresh();
+      tab.go(`/games/${result.data.id}/edit`);
     });
+  };
 
   const remove = () =>
     start(async () => {
@@ -104,7 +125,7 @@ export function QuizMenu({ quizId, title, canEdit, canDelete, afterDeleteHref }:
           </DropdownMenuItem>
           {canEdit ? (
             <DropdownMenuItem asChild>
-              <Link href={`/games/${quizId}/edit`}>
+              <Link href={`/games/${quizId}/edit`} target="_blank" rel="noopener">
                 <Pencil aria-hidden /> Edit
               </Link>
             </DropdownMenuItem>

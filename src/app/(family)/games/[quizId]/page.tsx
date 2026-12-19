@@ -90,6 +90,8 @@ export default async function QuizDetailsPage({ params }: { params: Promise<{ qu
               {quiz.canEdit ? (
                 <Link
                   href={`/games/${quiz.id}/edit`}
+                  target="_blank"
+                  rel="noopener"
                   className="inline-flex h-9 items-center gap-2 rounded-md border border-input bg-card px-3.5 text-sm font-medium hover:bg-muted"
                 >
                   <Pencil className="size-4" aria-hidden /> Edit quiz

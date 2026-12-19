@@ -15,6 +15,7 @@ const settingsSections = [
   { href: "/settings/personal-notebook", label: "Personal Notebook" },
   { href: "/settings/family-notebook", label: "Family Notebook" },
   { href: "/settings/files", label: "Files & Uploads" },
+  { href: "/settings/playroom", label: "Playroom" },
   { href: "/settings/accessibility", label: "Accessibility" },
   { href: "/settings/language", label: "Language & Region" },
   { href: "/settings/family-preferences", label: "Family Preferences" },

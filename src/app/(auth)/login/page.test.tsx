@@ -47,3 +47,23 @@ it("keeps network failures retryable without redirecting to setup", async () => 
   await userEvent.click(button);
   expect(mocks.oauth).toHaveBeenCalledTimes(2);
 });
+
+it("returns to the requested page after sign-in, but only on this site", async () => {
+  window.history.replaceState(null, "", "/login?next=%2Fgames%2Fjoin%3Fcode%3DMQ39SX");
+  render(<LoginPage />);
+  await userEvent.click(screen.getByRole("button", { name: "Continue with Google" }));
+  expect(mocks.oauth).toHaveBeenLastCalledWith({
+    provider: "google",
+    options: {
+      redirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent("/games/join?code=MQ39SX")}`,
+    },
+  });
+
+  window.history.replaceState(null, "", "/login?next=%2F%2Fevil.example");
+  await userEvent.click(screen.getByRole("button", { name: "Continue with Google" }));
+  expect(mocks.oauth).toHaveBeenLastCalledWith({
+    provider: "google",
+    options: { redirectTo: `${window.location.origin}/auth/callback` },
+  });
+  window.history.replaceState(null, "", "/");
+});

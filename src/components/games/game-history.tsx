@@ -72,6 +72,8 @@ export function ActiveGamesList({ games }: { games: ActiveGame[] }) {
         <li key={game.sessionId}>
           <Link
             href={game.role === "HOST" ? `/games/host/${game.sessionId}` : `/games/play/${game.sessionId}`}
+            target="_blank"
+            rel="noopener"
             className="flex items-center gap-3 rounded-2xl border border-border bg-card p-4 transition-colors hover:border-[var(--play-teal)]"
           >
             <span className="flex size-10 items-center justify-center rounded-xl bg-[var(--play-teal-soft)] text-[var(--play-teal)]">

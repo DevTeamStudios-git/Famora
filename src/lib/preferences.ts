@@ -88,6 +88,29 @@ export const preferenceSections: Record<
     ],
     defaults: { sort: "updated" },
   },
+  playroom: {
+    title: "Playroom",
+    fields: [
+      { name: "nameMode", label: "Player names in new games", options: ["Family names", "Randomized"] },
+      {
+        name: "timer",
+        label: "Default timer",
+        options: ["Each question's own", "10 seconds", "15 seconds", "20 seconds", "30 seconds", "45 seconds", "60 seconds"],
+      },
+      { name: "scoring", label: "Scoring", options: ["Standard", "Classic", "Relaxed"] },
+      { name: "displayMode", label: "Host screen", options: ["Standard", "Presentation"] },
+      { name: "sound", label: "Sound effects", type: "checkbox" },
+      { name: "animations", label: "Animations", type: "checkbox" },
+    ],
+    defaults: {
+      nameMode: "Family names",
+      timer: "Each question's own",
+      scoring: "Standard",
+      displayMode: "Standard",
+      sound: true,
+      animations: true,
+    },
+  },
   "family-preferences": {
     title: "Family Preferences",
     fields: [

@@ -52,6 +52,9 @@ export async function proxy(request: NextRequest) {
   if (!user && !isPublicRoute && !isAuthRoute) {
     const url = request.nextUrl.clone();
     url.pathname = "/login";
+    // Come back to the requested page (e.g. a game join link) after sign-in.
+    url.search = "";
+    if (pathname !== "/") url.searchParams.set("next", pathname + request.nextUrl.search);
     return NextResponse.redirect(url);
   }
 

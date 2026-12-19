@@ -43,11 +43,11 @@ export default async function PlayroomPage() {
   }, {});
 
   const quickActions = [
-    canCreate && { href: "/games/create", title: "Create quiz", body: "Write questions about anything, or anyone.", icon: PenLine, accent: "coral" },
-    canPlay && { href: "/games/join", title: "Join with code", body: "Enter the six characters on the host's screen.", icon: KeyRound, accent: "teal" },
+    canCreate && { href: "/games/create", newTab: true, title: "Create quiz", body: "Write questions about anything, or anyone.", icon: PenLine, accent: "coral" },
+    canPlay && { href: "/games/join", newTab: true, title: "Join with code", body: "Enter the six characters on the host's screen.", icon: KeyRound, accent: "teal" },
     canHost && { href: "/games/library?ready=1", title: "Host a game", body: "Pick a published quiz and open a waiting room.", icon: Presentation, accent: "amber" },
     { href: "/games/library", title: "Browse family quizzes", body: `${library.length} quiz${library.length === 1 ? "" : "zes"} in your library.`, icon: BookOpenCheck, accent: "blue" },
-  ].filter(Boolean) as { href: string; title: string; body: string; icon: typeof PenLine; accent: string }[];
+  ].filter(Boolean) as { href: string; newTab?: boolean; title: string; body: string; icon: typeof PenLine; accent: string }[];
 
   return (
     <div className="space-y-10">
@@ -64,7 +64,7 @@ export default async function PlayroomPage() {
             </p>
             <div className="flex flex-wrap gap-2 pt-1">
               {canCreate ? (
-                <Link href="/games/create" className="inline-flex h-10 items-center gap-2 rounded-lg bg-[var(--play-coral)] px-4 text-sm font-medium text-white hover:brightness-110 dark:text-[#141c29]">
+                <Link href="/games/create" target="_blank" rel="noopener" className="inline-flex h-10 items-center gap-2 rounded-lg bg-[var(--play-coral)] px-4 text-sm font-medium text-white hover:brightness-110 dark:text-[#141c29]">
                   <PenLine className="size-4" aria-hidden /> Create a quiz
                 </Link>
               ) : null}
@@ -74,7 +74,7 @@ export default async function PlayroomPage() {
                 </Link>
               ) : null}
               {canPlay ? (
-                <Link href="/games/join" className="inline-flex h-10 items-center gap-2 rounded-lg bg-white/10 px-4 text-sm font-medium hover:bg-white/15">
+                <Link href="/games/join" target="_blank" rel="noopener" className="inline-flex h-10 items-center gap-2 rounded-lg bg-white/10 px-4 text-sm font-medium hover:bg-white/15">
                   <KeyRound className="size-4" aria-hidden /> Join a game
                 </Link>
               ) : null}
@@ -91,6 +91,7 @@ export default async function PlayroomPage() {
             <li key={action.href}>
               <Link
                 href={action.href}
+                {...(action.newTab ? { target: "_blank", rel: "noopener" } : {})}
                 data-accent={action.accent}
                 className="group flex h-full flex-col gap-3 rounded-2xl border border-border bg-card p-4 transition-colors hover:border-[var(--pa)]"
               >
@@ -140,7 +141,7 @@ export default async function PlayroomPage() {
               Start with something only your family would know — whose turn it was to walk the dog, or where you went camping last summer.
             </p>
             {canCreate ? (
-              <Link href="/games/create" className="inline-flex h-9 items-center rounded-md bg-primary px-3.5 text-sm font-medium text-primary-foreground hover:bg-primary/90">
+              <Link href="/games/create" target="_blank" rel="noopener" className="inline-flex h-9 items-center rounded-md bg-primary px-3.5 text-sm font-medium text-primary-foreground hover:bg-primary/90">
                 Create the first quiz
               </Link>
             ) : null}

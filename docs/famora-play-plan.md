@@ -103,6 +103,26 @@ prompt with: *"Continue Famora Play: Prompt N from docs/famora-play-plan.md"*.
 - `/games/results/[sessionId]`: winner spotlight (original treatment: avatar ring + ribbon, no podium), full rankings, personal recap (score, rank, correct/incorrect, accuracy, average response time, best streak), host actions (Play again → new session, Detailed results per question, Library, Close).
 - Settings defaults per family (default timer, scoring mode, allow multi-select, sound, animations, display mode) as a section in `/settings`, reusing `preferences.ts`. Sounds are short original WebAudio tones, off when the setting or reduced motion says so.
 
+> ✅ Prompt 4 done 2026-12-18.
+>
+> **Full-screen Quizora workspace.** A new route group, `src/app/(quizora)/games/{layout.tsx,create,[quizId]/edit,join,host/[sessionId],play/[sessionId],results/[sessionId]}`, keeps the same URLs but has no family sidebar, only a slim `StageBar` with Close. Create, Edit, Duplicate, Host, Join and the active-game links open it in a **new tab**. Plain links use `target="_blank"`. Async actions open the tab synchronously with `reserveQuizoraTab()`, so pop-up blockers allow it. `play.css` moved to `src/components/games/`.
+>
+> **Live game code** lives in `src/components/games/live/{use-game-session,ui,sounds,join-form,join-qr,settings-panel,question-image,host-screen,player-screen,results-screen}`.
+>
+> **Server additions:**
+> - `signCurrentQuestionImage`: signs the current question's image only, for paths in the family's folder only, valid for 30 min.
+> - Host defaults from **Settings → Playroom**: a `playroom` section in `preferences.ts`, mapped by `src/lib/games/host-defaults.ts` and applied in `createGameSession` before the per-game settings.
+>
+> **Sign-in return path.** Sign-in now returns to the page that was requested. The proxy sends `/login?next=…`, and the login page passes `next` on to the OAuth callback, for same-site paths only. A shared join link now survives sign-in.
+>
+> **Decisions:**
+> - "Allow multi-select" stays a per-question setting, because the builder owns it, so it is not a family default.
+> - A game where nobody scores shows "Game over" with no winner.
+>
+> **Testing.** Browser-tested in Edge as the host: create → host → settings → start → auto-reveal → leaderboard → final standings → results, plus join errors and Playroom settings. The test player was added to the database because the second account's sign-in needs a passkey PIN. The player's own screen (`/games/play`) was not tested in a browser.
+>
+> **New tests:** `src/components/games/live/join-form.test.tsx` (3), `src/lib/games/host-defaults.test.ts` (3), and a login return-path test.
+
 ## Prompt 5: Web E2E, responsiveness and polish
 
 - `e2e-auth/games.spec.ts` with two authenticated contexts: the full 13-step scenario from spec §20, plus settings (randomized names + re-roll, lock after start), late-answer rejection, reload during a question (reconnect), cross-tab host takeover, and the feature disabled through the admin toggle.

@@ -13,6 +13,7 @@
 import { revalidatePath } from "next/cache";
 
 import { prisma } from "@/lib/prisma/client";
+import { getSupabaseServerClient } from "@/lib/supabase/server";
 import { hasPermission } from "@/lib/authorization/authorization";
 import { generateJoinCode } from "@/lib/games/codes";
 import {
@@ -21,6 +22,7 @@ import {
   HOST_IDLE_TAKEOVER_MS,
   QUIZ_LANGUAGE_CODES,
 } from "@/lib/games/constants";
+import { hostDefaultsPatch } from "@/lib/games/host-defaults";
 import { rankParticipants } from "@/lib/games/leaderboard";
 import { drawAvatarToken, drawGameName, rerollGameNames } from "@/lib/games/names";
 import type { SessionView } from "@/lib/games/projections";
@@ -340,7 +342,18 @@ export async function createGameSession(
     const language = (QUIZ_LANGUAGE_CODES as readonly string[]).includes(quiz.language)
       ? (quiz.language as GameSettings["language"])
       : DEFAULT_GAME_SETTINGS.language;
-    const settings = applySettingsPatch({ ...DEFAULT_GAME_SETTINGS, language }, input.settings ?? {}, "LOBBY");
+    // The host's own Playroom preferences (Settings → Playroom) come first,
+    // then anything chosen for this particular game.
+    const prefs = await prisma.userSettings.findUnique({
+      where: { userId: access.user.id },
+      select: { appearanceJson: true },
+    });
+    const saved = prefs?.appearanceJson as Record<string, unknown> | null | undefined;
+    const settings = applySettingsPatch(
+      { ...DEFAULT_GAME_SETTINGS, language },
+      { ...hostDefaultsPatch(saved?.playroom), ...(input.settings ?? {}) },
+      "LOBBY",
+    );
     if (!settings.ok) throw new GameError(settings.error);
 
     let created: { id: string; code: string } | null = null;
@@ -658,6 +671,30 @@ export async function takeOverGameHost(rawInput: unknown): Promise<GameResult<Se
       return currentView(tx, access, sessionId, now);
     });
   }, "Couldn't take over hosting.");
+}
+
+/**
+ * Short-lived signed URL for the image of the question that is live right
+ * now. Only the current question's image is signed (never a future one), only
+ * for the host, a registered player or a moderator, and only inside the
+ * family's storage folder.
+ */
+export async function signCurrentQuestionImage(rawInput: unknown): Promise<GameResult<{ url: string | null }>> {
+  return runGameAction(async () => {
+    const access = await requireGameAccess("games.play");
+    const { sessionId } = sessionIdSchema.parse(rawInput);
+    const session = await loadSession(prisma, access.familyId, sessionId);
+    if (!session) throw new GameError(NOT_FOUND);
+    const allowed =
+      session.hostMemberId === access.memberId || !!myParticipant(session, access) || canModerateGames(access);
+    if (!allowed) throw new GameError("Join this game with its code first.");
+    if (session.state === "LOBBY" || isTerminal(session.state)) return { url: null };
+    const question = await loadQuestion(prisma, sessionId, session.currentIndex);
+    const path = question?.imagePath;
+    if (!path || !path.startsWith(`${access.familyId}/quizzes/`)) return { url: null };
+    const { data } = await (await getSupabaseServerClient()).storage.from("families").createSignedUrl(path, 60 * 30);
+    return { url: data?.signedUrl ?? null };
+  });
 }
 
 // ---------------------------------------------------------------------------

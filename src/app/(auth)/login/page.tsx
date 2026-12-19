@@ -27,7 +27,10 @@ export default function LoginPage() {
       // PKCE cookies belong to the browser's current origin. Server-only env
       // overrides are unavailable here, and build-time localhost values must
       // never send a hosted sign-in back to the user's computer.
-      const redirectTo = `${window.location.origin}/auth/callback`;
+      // A same-site path to return to after sign-in (validated again by the callback).
+      const next = new URLSearchParams(window.location.search).get("next");
+      const safeNext = next && next.startsWith("/") && !next.startsWith("//") && !next.includes("\\") ? next : null;
+      const redirectTo = `${window.location.origin}/auth/callback${safeNext ? `?next=${encodeURIComponent(safeNext)}` : ""}`;
       const { error: oauthError } = await supabase.auth.signInWithOAuth({
         provider: "google",
         options: { redirectTo },

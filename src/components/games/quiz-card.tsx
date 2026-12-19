@@ -74,6 +74,8 @@ export function QuizCard({ quiz, imageUrl }: { quiz: QuizCardData; imageUrl?: st
           ) : quiz.canEdit ? (
             <Link
               href={`/games/${quiz.id}/edit`}
+              target="_blank"
+              rel="noopener"
               className="inline-flex h-8 flex-1 items-center justify-center rounded-md border border-input bg-card px-3 text-[13px] font-medium hover:bg-muted"
             >
               Continue editing
