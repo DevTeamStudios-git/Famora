@@ -38,6 +38,10 @@ type ChatRoomProps = {
   shareTyping?: boolean;
   familyId: string;
   conversationId: string;
+  /** "dm" for direct and group conversations (own realtime topic, explicit send target). */
+  kind?: "family" | "dm";
+  /** Overrides the room's outer size classes (e.g. inside the DM split view). */
+  className?: string;
   viewer: { memberId: string; displayName: string };
   initialMessages: ChatMessage[];
   permissions: {
@@ -57,6 +61,8 @@ export function ChatRoom({
   shareTyping = true,
   familyId,
   conversationId,
+  kind = "family",
+  className,
   viewer,
   initialMessages,
   permissions,
@@ -243,7 +249,11 @@ export function ChatRoom({
     try {
       const supabase = getSupabaseBrowserClient();
       channel = supabase
-        .channel(REALTIME_CHANNELS.familyChat(familyId), {
+        .channel(
+          kind === "dm"
+            ? REALTIME_CHANNELS.dm(conversationId)
+            : REALTIME_CHANNELS.familyChat(familyId),
+          {
           config: { private: true },
         })
         .on(
@@ -326,7 +336,7 @@ export function ChatRoom({
       if (channel) void getSupabaseBrowserClient().removeChannel(channel);
       channelRef.current = null;
     };
-  }, [familyId, conversationId, viewer.memberId]);
+  }, [familyId, conversationId, kind, viewer.memberId]);
 
   React.useEffect(() => {
     if (isNearBottomRef.current) {
@@ -343,6 +353,7 @@ export function ChatRoom({
   async function handleSend(payload: ComposerSendPayload) {
     const result = await finalizeChatMessage({
       body: payload.body,
+      conversationId: kind === "dm" ? conversationId : null,
       replyToId: replyingTo?.id ?? null,
       attachments: payload.attachments,
       voice: payload.voice,
@@ -418,7 +429,13 @@ export function ChatRoom({
           : null;
 
   return (
-    <div className="flex h-[calc(100dvh-var(--topbar-height)-9rem)] min-h-[420px] flex-col overflow-hidden rounded-2xl border border-border bg-card max-sm:h-[calc(100dvh-var(--topbar-height)-11rem)]">
+    <div
+      className={cn(
+        "flex flex-col overflow-hidden rounded-2xl border border-border bg-card",
+        className ??
+          "h-[calc(100dvh-var(--topbar-height)-9rem)] min-h-[420px] max-sm:h-[calc(100dvh-var(--topbar-height)-11rem)]",
+      )}
+    >
       {!connected ? (
         <div className="flex items-center gap-2 border-b border-border bg-muted px-3 py-1.5 text-xs text-muted-foreground">
           <WifiOff className="h-3.5 w-3.5" aria-hidden />
@@ -522,7 +539,12 @@ export function ChatRoom({
       <MessageComposer
         enterToSend={enterToSend}
         disabled={!permissions.canSend}
-        disabledReason="You don't have permission to send messages in Family Chat."
+        placeholder={kind === "dm" ? "Write a message…" : undefined}
+        disabledReason={
+          kind === "dm"
+            ? "You can't send messages in this conversation."
+            : "You don't have permission to send messages in Family Chat."
+        }
         replyingTo={replyingTo}
         onCancelReply={() => setReplyingTo(null)}
         onSend={handleSend}

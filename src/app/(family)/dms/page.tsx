@@ -1,12 +1,18 @@
-import Link from "next/link";
+import type { Metadata } from "next";
+import { MessagesSquare } from "lucide-react";
 import { visibleMemberFilter } from "@/lib/authorization/roles";
 import { requireAccess } from "@/server/workspace-access";
 import { prisma } from "@/lib/prisma/client";
-import { ActionForm } from "@/components/core/action-form";
-import { startDirectMessage, sendDirectMessage } from "@/server/actions/dms";
-import { Textarea } from "@/components/ui/textarea";
-import { Refresh } from "@/components/core/refresh";
+import { PageHeader } from "@/components/core/page-header";
+import { EmptyState } from "@/components/core/empty-state";
+import { ChatRoom } from "@/components/chat/chat-room";
+import { DmConversationList, DmHeader, NewConversationButton } from "@/components/dms/dm-panels";
+import { conversationAccess } from "@/server/conversation-access";
+import { getMemberProfile, listFamilyMessages } from "@/server/queries/chat";
 import { preferencesForUser } from "@/server/queries/preferences";
+import { cn } from "@/lib/utils";
+
+export const metadata: Metadata = { title: "DMs" };
 
 export default async function Page({
   searchParams,
@@ -16,7 +22,8 @@ export default async function Page({
   const access = await requireAccess("dms.read", "dms");
   const { conversation: selected } = await searchParams;
   const preferences = await preferencesForUser(access.user.id);
-  const [conversations, members] = await Promise.all([
+
+  const [rows, members] = await Promise.all([
     prisma.conversation.findMany({
       where: {
         familyId: access.familyId,
@@ -25,12 +32,20 @@ export default async function Page({
       },
       select: {
         id: true,
+        title: true,
+        updatedAt: true,
         members: {
           select: {
             memberId: true,
             lastReadAt: true,
-            member: { select: { user: { select: { displayName: true } } } },
+            member: { select: { user: { select: { displayName: true, avatarUrl: true } } } },
           },
+        },
+        messages: {
+          where: { deletedAt: null },
+          orderBy: { createdAt: "desc" },
+          take: 1,
+          select: { body: true, type: true, createdAt: true, senderMemberId: true },
         },
       },
       orderBy: { updatedAt: "desc" },
@@ -42,136 +57,104 @@ export default async function Page({
         id: { not: access.memberId },
         ...visibleMemberFilter(access.internalRole),
       },
-      select: { id: true, user: { select: { displayName: true } } },
+      select: { id: true, user: { select: { displayName: true, avatarUrl: true } } },
+      orderBy: { user: { displayName: "asc" } },
     }),
   ]);
-  const active =
-    conversations.find((c) => c.id === selected) ??
-    (selected ? null : conversations[0]);
-  const messages = active
-    ? await prisma.message.findMany({
-        where: { conversationId: active.id, deletedAt: null },
-        select: {
-          id: true,
-          body: true,
-          createdAt: true,
-          senderMemberId: true,
-          sender: { select: { user: { select: { displayName: true } } } },
-        },
-        orderBy: { createdAt: "desc" },
-        take: 100,
-      })
-    : [];
+
+  const conversations = rows.map((c) => {
+    const others = c.members.filter((m) => m.memberId !== access.memberId);
+    const mine = c.members.find((m) => m.memberId === access.memberId);
+    const last = c.messages[0];
+    return {
+      id: c.id,
+      isGroup: c.title !== null,
+      name: c.title ?? (others.map((m) => m.member.user.displayName).join(", ") || "Just you"),
+      avatars: others.slice(0, 3).map((m) => ({
+        name: m.member.user.displayName,
+        avatarUrl: m.member.user.avatarUrl,
+      })),
+      memberIds: others.map((m) => m.memberId),
+      participantNames: others.map((m) => m.member.user.displayName),
+      preview: last
+        ? `${last.senderMemberId === access.memberId ? "You: " : ""}${
+            last.body || (last.type === "VOICE" ? "Voice message" : "Attachment")
+          }`
+        : "No messages yet",
+      lastAt: (last?.createdAt ?? c.updatedAt).toISOString(),
+      unread: Boolean(
+        last &&
+          last.senderMemberId !== access.memberId &&
+          (!mine?.lastReadAt || mine.lastReadAt < last.createdAt),
+      ),
+    };
+  });
+
+  const active = conversations.find((c) => c.id === selected) ?? (selected ? null : conversations[0] ?? null);
+  const room = active ? await conversationAccess(active.id) : null;
+  const [messages, viewer] = room
+    ? await Promise.all([listFamilyMessages(room.conversation.id, access.memberId), getMemberProfile(access.memberId)])
+    : [[], null];
+
   if (
-    active &&
+    room &&
     preferences.privacy?.readReceipts !== false &&
     access.internalRole !== "HIDDEN_ADMIN"
-  )
+  ) {
     await prisma.conversationMember.updateMany({
-      where: { conversationId: active.id, memberId: access.memberId },
+      where: { conversationId: room.conversation.id, memberId: access.memberId },
       data: { lastReadAt: new Date() },
     });
+    if (active) active.unread = false;
+  }
+
+  // Phones show one pane: the room once a conversation was picked, else the list.
+  const roomOnPhone = Boolean(selected && active);
+  const people = members.map((m) => ({ id: m.id, name: m.user.displayName, avatarUrl: m.user.avatarUrl }));
+  const canStart = room?.rights.send ?? true;
+
   return (
-    <div className="space-y-5">
-      <Refresh />
-      <h1 className="text-[26px] font-medium leading-tight">Direct Messages</h1>
-      <div className="grid gap-6 md:grid-cols-[240px_1fr]">
-        <aside className="space-y-5">
-          <ActionForm action={startDirectMessage} submit="Start conversation">
-            <label htmlFor="dm-member" className="text-sm">
-              Family member
-            </label>
-            <select
-              name="memberId"
-              id="dm-member"
-              className="h-9 w-full rounded-md border bg-background px-3 text-sm"
-              required
-            >
-              <option value="">Choose a member</option>
-              {members.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.user.displayName}
-                </option>
-              ))}
-            </select>
-          </ActionForm>
-          <nav aria-label="Conversations" className="space-y-2">
-            {conversations.map((c) => (
-              <Link
-                key={c.id}
-                href={`/dms?conversation=${c.id}`}
-                className={`block rounded-lg border bg-card p-3 text-sm ${active?.id === c.id ? "bg-accent" : ""}`}
-              >
-                {c.members
-                  .filter((m) => m.memberId !== access.memberId)
-                  .map((m) => m.member.user.displayName)
-                  .join(", ")}
-              </Link>
-            ))}
-          </nav>
+    <div className="flex h-full flex-col gap-4">
+      <PageHeader
+        title="Direct Messages"
+        description="Private conversations with one person or a small group."
+        actions={canStart ? <NewConversationButton people={people} /> : undefined}
+      />
+      <div className="grid min-h-0 flex-1 gap-4 md:grid-cols-[300px_minmax(0,1fr)]">
+        <aside className={cn("min-h-0", roomOnPhone && "max-md:hidden")} aria-label="Conversations">
+          <DmConversationList conversations={conversations} activeId={active?.id ?? null} />
         </aside>
-        <section className="space-y-4">
-          {active ? (
+        <section className={cn("flex min-h-0 flex-col gap-3", !roomOnPhone && "max-md:hidden")}>
+          {active && room ? (
             <>
-              <h2 className="font-semibold">
-                {active.members
-                  .filter((m) => m.memberId !== access.memberId)
-                  .map((m) => m.member.user.displayName)
-                  .join(", ")}
-              </h2>
-              <div className="max-h-[55vh] space-y-3 overflow-y-auto rounded-xl border bg-card p-4">
-                {messages.length === 0 && (
-                  <p className="text-sm text-muted-foreground">
-                    Send the first message.
-                  </p>
-                )}
-                {messages.reverse().map((m) => (
-                  <article
-                    key={m.id}
-                    className={`rounded-lg p-3 ${m.senderMemberId === access.memberId ? "ml-8 bg-accent" : "mr-8 bg-muted"}`}
-                  >
-                    <p className="text-xs text-muted-foreground">
-                      {m.sender?.user.displayName ?? "Family member"} ·{" "}
-                      {m.createdAt.toLocaleString()}
-                    </p>
-                    <p className="mt-1 whitespace-pre-wrap break-words text-sm">
-                      {m.body}
-                    </p>
-                    {m.senderMemberId === access.memberId &&
-                      active.members.some(
-                        (member) =>
-                          member.memberId !== access.memberId &&
-                          member.lastReadAt &&
-                          member.lastReadAt >= m.createdAt,
-                      ) && (
-                        <p className="mt-1 text-xs text-muted-foreground">
-                          Read
-                        </p>
-                      )}
-                  </article>
-                ))}
-              </div>
-              <ActionForm
-                key={active.id}
-                action={sendDirectMessage.bind(null, active.id)}
-                submit="Send message"
-              >
-                <label htmlFor="dm-body" className="sr-only">
-                  Message
-                </label>
-                <Textarea
-                  id="dm-body"
-                  name="body"
-                  required
-                  maxLength={10000}
-                  placeholder="Write a private message…"
-                />
-              </ActionForm>
+              <DmHeader conversation={active} people={people} />
+              <ChatRoom
+                key={room.conversation.id}
+                kind="dm"
+                className="h-[calc(100dvh-var(--topbar-height)-14rem)] min-h-[380px]"
+                enterToSend={preferences.chat?.enterToSend !== false}
+                shareTyping={preferences.privacy?.showPresence !== false}
+                familyId={access.familyId}
+                conversationId={room.conversation.id}
+                viewer={{ memberId: access.memberId, displayName: viewer?.displayName ?? "You" }}
+                initialMessages={messages}
+                permissions={{
+                  canSend: room.rights.send,
+                  canEditOwn: room.rights.editOwn,
+                  canReact: room.rights.react,
+                  canDeleteAny: room.rights.deleteAny,
+                  canPin: room.rights.pin,
+                }}
+              />
             </>
           ) : (
-            <p className="text-muted-foreground">
-              Choose a conversation or start a new one.
-            </p>
+            <div className="flex flex-1 items-center justify-center rounded-2xl border border-dashed border-border">
+              <EmptyState
+                icon={MessagesSquare}
+                title={selected && conversations.length ? "Conversation not found" : "No conversations yet"}
+                description="Start a private conversation with one family member, or a group with several."
+              />
+            </div>
           )}
         </section>
       </div>

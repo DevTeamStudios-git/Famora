@@ -15,7 +15,6 @@
 
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma/client";
-import { hasPermission } from "@/lib/authorization/authorization";
 import {
   getFamilyMessage,
   listFamilyMessages,
@@ -23,35 +22,25 @@ import {
   type ChatMessage,
 } from "@/server/queries/chat";
 import { z } from "zod";
-import { requireAccess } from "@/server/workspace-access";
+import {
+  conversationAccess,
+  conversationPath,
+  messageAccess,
+} from "@/server/conversation-access";
+
+// These actions serve Family Chat and DM/group conversations alike; every
+// call resolves the message's conversation and the caller's rights in it.
 
 type ActionResult<T = void> =
   { ok: true; data: T } | { ok: false; error: string };
-
-async function requireAuthorized() {
-  const access = await requireAccess("chat.read", "chat");
-  const settings = await prisma.familySettings.findUnique({
-    where: { familyId: access.familyId },
-  });
-  if (settings?.chatEnabled === false)
-    throw new Error("Family chat is disabled.");
-  return access;
-}
-
-async function allowedMessage(familyId: string, id: string) {
-  return prisma.message.findFirst({
-    where: { id, conversation: { familyId, type: "FAMILY_CHAT" } },
-    select: { id: true },
-  });
-}
 
 export async function editFamilyMessage(
   messageId: string,
   body: string,
 ): Promise<ActionResult> {
-  const access = await requireAuthorized();
-  if (!(await allowedMessage(access.familyId, messageId)))
-    return { ok: false, error: "Message not found." };
+  const resolved = await messageAccess(messageId);
+  if (!resolved) return { ok: false, error: "Message not found." };
+  const { access, rights, conversation } = resolved;
   const parsed = z.string().trim().min(1).max(10_000).safeParse(body);
   if (!parsed.success) {
     return { ok: false, error: "Message can't be empty." };
@@ -66,7 +55,7 @@ export async function editFamilyMessage(
   }
 
   const isOwn = message.senderMemberId === access.memberId;
-  if (!isOwn || !hasPermission(access.membership, "chat.edit_own")) {
+  if (!isOwn || !rights.editOwn) {
     return { ok: false, error: "You can only edit your own messages." };
   }
 
@@ -84,16 +73,16 @@ export async function editFamilyMessage(
     }),
   ]);
 
-  revalidatePath("/chat");
+  revalidatePath(conversationPath(conversation.type));
   return { ok: true, data: undefined };
 }
 
 export async function deleteFamilyMessage(
   messageId: string,
 ): Promise<ActionResult> {
-  const access = await requireAuthorized();
-  if (!(await allowedMessage(access.familyId, messageId)))
-    return { ok: false, error: "Message not found." };
+  const resolved = await messageAccess(messageId);
+  if (!resolved) return { ok: false, error: "Message not found." };
+  const { access, rights, conversation } = resolved;
 
   const message = await prisma.message.findUnique({
     where: { id: messageId },
@@ -104,10 +93,7 @@ export async function deleteFamilyMessage(
   }
 
   const isOwn = message.senderMemberId === access.memberId;
-  const canDeleteAny = hasPermission(
-    access.membership,
-    "chat.delete_any_message",
-  );
+  const canDeleteAny = rights.deleteAny;
   if (!isOwn && !canDeleteAny) {
     return {
       ok: false,
@@ -139,7 +125,7 @@ export async function deleteFamilyMessage(
     });
   }
 
-  revalidatePath("/chat");
+  revalidatePath(conversationPath(conversation.type));
   return { ok: true, data: undefined };
 }
 
@@ -147,15 +133,10 @@ export async function toggleMessageReaction(
   messageId: string,
   emoji: string,
 ): Promise<ActionResult> {
-  const access = await requireAuthorized();
-  if (!(await allowedMessage(access.familyId, messageId)))
-    return { ok: false, error: "Message not found." };
-  const settings = await prisma.familySettings.findUnique({
-    where: { familyId: access.familyId },
-  });
-  if (settings?.reactionsEnabled === false)
-    return { ok: false, error: "Reactions are disabled." };
-  if (!hasPermission(access.membership, "chat.react")) {
+  const resolved = await messageAccess(messageId);
+  if (!resolved) return { ok: false, error: "Message not found." };
+  const { access, rights, conversation } = resolved;
+  if (!rights.react) {
     return { ok: false, error: "Reactions are disabled for you." };
   }
   const cleanEmoji = emoji.trim().slice(0, 8);
@@ -180,17 +161,17 @@ export async function toggleMessageReaction(
     });
   }
 
-  revalidatePath("/chat");
+  revalidatePath(conversationPath(conversation.type));
   return { ok: true, data: undefined };
 }
 
 export async function togglePinMessage(
   messageId: string,
 ): Promise<ActionResult> {
-  const access = await requireAuthorized();
-  if (!(await allowedMessage(access.familyId, messageId)))
-    return { ok: false, error: "Message not found." };
-  if (!hasPermission(access.membership, "chat.pin_any_message")) {
+  const resolved = await messageAccess(messageId);
+  if (!resolved) return { ok: false, error: "Message not found." };
+  const { access, rights, conversation } = resolved;
+  if (!rights.pin) {
     return { ok: false, error: "You don't have permission to pin messages." };
   }
 
@@ -207,7 +188,7 @@ export async function togglePinMessage(
     });
   }
 
-  revalidatePath("/chat");
+  revalidatePath(conversationPath(conversation.type));
   return { ok: true, data: undefined };
 }
 
@@ -215,8 +196,9 @@ export async function togglePinMessage(
 export async function fetchFamilyMessage(
   messageId: string,
 ): Promise<ChatMessage | null> {
-  const access = await requireAuthorized();
-  return getFamilyMessage(messageId, access.memberId);
+  const resolved = await messageAccess(messageId);
+  if (!resolved) return null;
+  return getFamilyMessage(messageId, resolved.access.memberId);
 }
 
 /**
@@ -228,7 +210,6 @@ export async function fetchMessageBySideEffect(
   kind: "reaction" | "pin",
   id: string,
 ): Promise<ChatMessage | null> {
-  const access = await requireAuthorized();
   const row =
     kind === "reaction"
       ? await prisma.messageReaction.findUnique({
@@ -240,7 +221,9 @@ export async function fetchMessageBySideEffect(
           select: { messageId: true },
         });
   if (!row) return null;
-  return getFamilyMessage(row.messageId, access.memberId);
+  const resolved = await messageAccess(row.messageId);
+  if (!resolved) return null;
+  return getFamilyMessage(row.messageId, resolved.access.memberId);
 }
 
 /**
@@ -250,18 +233,9 @@ export async function fetchMessageBySideEffect(
 export async function fetchRecentMessages(
   conversationId: string,
 ): Promise<ChatMessage[]> {
-  const access = await requireAuthorized();
-  const conversation = await prisma.conversation.findUnique({
-    where: { id: conversationId },
-    select: { familyId: true, type: true },
-  });
-  if (
-    !conversation ||
-    conversation.familyId !== access.familyId ||
-    conversation.type !== "FAMILY_CHAT"
-  ) {
-    return [];
-  }
+  const resolved = await conversationAccess(conversationId);
+  if (!resolved) return [];
+  const { access } = resolved;
   return listFamilyMessages(conversationId, access.memberId);
 }
 
@@ -273,27 +247,18 @@ export async function fetchRecentMessages(
 export async function fetchPinnedMessages(
   conversationId: string,
 ): Promise<ChatMessage[]> {
-  const access = await requireAuthorized();
-  const conversation = await prisma.conversation.findUnique({
-    where: { id: conversationId },
-    select: { familyId: true, type: true },
-  });
-  if (
-    !conversation ||
-    conversation.familyId !== access.familyId ||
-    conversation.type !== "FAMILY_CHAT"
-  ) {
-    return [];
-  }
+  const resolved = await conversationAccess(conversationId);
+  if (!resolved) return [];
+  const { access } = resolved;
   return listPinnedMessages(conversationId, access.memberId);
 }
 
 export async function toggleSaveMessage(
   messageId: string,
 ): Promise<ActionResult> {
-  const access = await requireAuthorized();
-  if (!(await allowedMessage(access.familyId, messageId)))
-    return { ok: false, error: "Message not found." };
+  const resolved = await messageAccess(messageId);
+  if (!resolved) return { ok: false, error: "Message not found." };
+  const { access } = resolved;
 
   const existing = await prisma.savedMessage.findUnique({
     where: {

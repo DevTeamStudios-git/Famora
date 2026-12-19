@@ -13,6 +13,8 @@
 
 import { z } from "zod";
 import { requireAccess } from "@/server/workspace-access";
+import { conversationAccess, conversationPath } from "@/server/conversation-access";
+import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma/client";
 import { hasPermission } from "@/lib/authorization/authorization";
 import {
@@ -55,6 +57,8 @@ const voiceItemSchema = z.object({
 const inputSchema = z
   .object({
     body: z.string().max(10_000).default(""),
+    // A DM or group conversation; omitted for Family Chat.
+    conversationId: z.string().uuid().optional().nullable(),
     replyToId: z.string().uuid().optional().nullable(),
     attachments: z
       .array(attachmentItemSchema)
@@ -72,13 +76,14 @@ const inputSchema = z
     message: "Voice messages can't be combined with other attachments.",
   });
 
+/** Anyone who may send in Family Chat or in DMs may stage uploads; finalize checks the conversation. */
 async function requireAuthorized() {
-  const access = await requireAccess("chat.send", "chat");
-  const settings = await prisma.familySettings.findUnique({
-    where: { familyId: access.familyId },
-  });
-  if (settings?.chatEnabled === false)
-    throw new Error("Family chat is disabled.");
+  const access = await requireAccess();
+  if (
+    !hasPermission(access.membership, "chat.send") &&
+    !hasPermission(access.membership, "dms.send")
+  )
+    throw new Error("You do not have permission to do this.");
   return access;
 }
 
@@ -95,10 +100,6 @@ export async function createUploadStaging(
   purpose: "ATTACHMENT" | "VOICE" = "ATTACHMENT",
 ): Promise<ActionResult<{ path: string }>> {
   const access = await requireAuthorized();
-  if (!hasPermission(access.membership, "chat.send")) {
-    return { ok: false, error: "You don't have permission to send messages." };
-  }
-
   const safeName =
     fileName.replace(/[^a-zA-Z0-9._-]/g, "_").slice(-180) || "file";
   const draftId = crypto.randomUUID();
@@ -236,9 +237,6 @@ export async function finalizeChatMessage(
   rawInput: unknown,
 ): Promise<ActionResult<ChatMessage>> {
   const access = await requireAuthorized();
-  if (!hasPermission(access.membership, "chat.send")) {
-    return { ok: false, error: "You don't have permission to send messages." };
-  }
 
   const parsed = inputSchema.safeParse(rawInput);
   if (!parsed.success) {
@@ -248,6 +246,15 @@ export async function finalizeChatMessage(
     };
   }
   const input = parsed.data;
+
+  // Which conversation, and may the caller send in it?
+  const conversationId =
+    input.conversationId ??
+    (await getOrCreateFamilyChatConversation(access.familyId, access.memberId));
+  const target = await conversationAccess(conversationId);
+  if (!target || !target.rights.send)
+    return { ok: false, error: "You can't send messages in this conversation." };
+  const isDirect = target.conversation.type === "DM";
 
   const settings = await prisma.familySettings.findUnique({
     where: { familyId: access.familyId },
@@ -322,11 +329,6 @@ export async function finalizeChatMessage(
     verifiedVoice = result;
   }
 
-  const conversationId = await getOrCreateFamilyChatConversation(
-    access.familyId,
-    access.memberId,
-  );
-
   let replyToId: string | null = null;
   if (input.replyToId) {
     const target = await prisma.message.findFirst({
@@ -397,9 +399,44 @@ export async function finalizeChatMessage(
         });
       }
 
+      if (isDirect) {
+        // Keep the conversation list ordered by latest activity and tell the
+        // other participants (respecting their DM notification setting).
+        await tx.conversation.update({
+          where: { id: conversationId },
+          data: { updatedAt: new Date() },
+        });
+        await tx.conversationMember.updateMany({
+          where: { conversationId, memberId: access.memberId },
+          data: { lastReadAt: new Date() },
+        });
+        const recipients = await tx.conversationMember.findMany({
+          where: { conversationId, memberId: { not: access.memberId }, muted: false },
+          select: { member: { select: { userId: true, status: true } } },
+        });
+        for (const { member } of recipients) {
+          if (member.status !== "ACTIVE") continue;
+          const pref = await tx.userNotificationPreference.findFirst({
+            where: { userId: member.userId, familyId: access.familyId, category: "dms", channel: "IN_APP" },
+            select: { enabled: true },
+          });
+          if (pref?.enabled === false) continue;
+          await tx.notification.create({
+            data: {
+              familyId: access.familyId,
+              userId: member.userId,
+              type: "NEW_DM",
+              title: "New direct message",
+              link: `/dms?conversation=${conversationId}`,
+            },
+          });
+        }
+      }
+
       return message;
     });
 
+    if (isDirect) revalidatePath(conversationPath("DM"));
     const fresh = await getFamilyMessage(created.id, access.memberId);
     return fresh
       ? { ok: true, data: fresh }

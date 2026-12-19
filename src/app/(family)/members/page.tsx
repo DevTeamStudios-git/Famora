@@ -1,11 +1,7 @@
 import { DISPLAY_ROLE_LABELS } from "@/lib/authorization/roles";
 import { listFamilyMembers } from "@/server/queries/members";
-import {
-  Avatar,
-  AvatarFallback,
-  AvatarImage,
-  initialsOf,
-} from "@/components/ui/avatar";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { initialsOf } from "@/lib/initials";
 export default async function Page() {
   const members = await listFamilyMembers();
   return (

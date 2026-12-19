@@ -39,6 +39,7 @@ export type ComposerSendPayload = {
 
 type MessageComposerProps = {
   enterToSend?: boolean;
+  placeholder?: string;
   disabled?: boolean;
   disabledReason?: string;
   replyingTo: ChatMessage | null;
@@ -95,6 +96,7 @@ function getSpeechRecognition(): SpeechRecognitionLike | null {
 
 export function MessageComposer({
   enterToSend = true,
+  placeholder = "Message the family…",
   disabled,
   disabledReason,
   replyingTo,
@@ -481,7 +483,7 @@ export function MessageComposer({
           onKeyDown={handleKeyDown}
           onPaste={handlePaste}
           onBlur={() => onTypingChange?.(false)}
-          placeholder="Message the family…"
+          placeholder={placeholder}
           disabled={disabled || sending || dictating}
           rows={1}
           className={cn(

@@ -125,6 +125,26 @@ prompt with: *"Continue Famora Play: Prompt N from docs/famora-play-plan.md"*.
 
 ## Prompt 5: Web E2E, responsiveness and polish
 
+**Quiz ownership and sharing permissions (added 2026-12-19, at the user's request; build this first).** The member who creates a quiz is always its **owner**. Ownership never moves on its own. The owner decides what other family members may do with that quiz:
+
+- **Per-quiz actions:**
+  - **View**: see it in the library and on its details page.
+  - **Preview**: play through it alone.
+  - **Host**: start live games with it.
+  - **Duplicate**: copy it into their own quizzes.
+  - **Edit**: change questions and settings.
+  - **Manage**: change these permissions. Delete stays owner-only.
+  - Each action implies the ones it needs: Edit implies View and Preview, and Host implies View.
+- **Audience per action:** **Everyone** in the family (default for View, Preview, Host, Duplicate), **Only me** (default for Edit), or **Custom**, a picked list of members.
+- **Data model:** a `QuizPermission` table (`quizId`, `action`, `scope` EVERYONE/OWNER/CUSTOM) plus `QuizPermissionMember` (`quizPermissionId`, `memberId`). Existing quizzes get the defaults in a migration. RLS mirrors the server checks.
+- **Enforcement:** one server helper, `quizCan(access, quiz, action)`, combines the member's role permission (`games.read/create/host/...`) with the quiz rule. The role permission is the ceiling: a quiz rule never grants more than the role allows. Moderators (`games.moderate`) and the Family Chief keep override access for safety, and every override is audited. It is used by the library, details page, builder, duplicate, preview, `createGameSession`, and the mobile API.
+- **UI:**
+  - A "Sharing & permissions" panel in the builder and on the details page, with one row per action, an Everyone / Only me / Custom selector, and a member picker for Custom. Only owners and people with Manage can open it.
+  - Quiz cards and the details page hide actions the viewer can't use, and show an "Owner" chip.
+- **Tests:** unit tests for `quizCan` (each scope, the role ceiling, moderator override, implied actions); action tests showing that hosting, editing and duplicating are rejected without the right permission; an E2E check in the two-account scenario below.
+
+**Then the rest of Prompt 5:**
+
 - `e2e-auth/games.spec.ts` with two authenticated contexts: the full 13-step scenario from spec §20, plus settings (randomized names + re-roll, lock after start), late-answer rejection, reload during a question (reconnect), cross-tab host takeover, and the feature disabled through the admin toggle.
 - Update `responsive.spec.ts` for the game routes. Accessibility pass (focus order, `aria-live` for timer/results, high-contrast and large-text preferences). Run an unslop/design review pass on all game screens. Fix regressions in the existing suites.
 - Run `pnpm build` and the full `test:e2e:auth`.

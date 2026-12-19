@@ -382,9 +382,15 @@ export async function getFamilyMessage(
   const row = await prisma.message.findFirst({
     where: {
       id: messageId,
+      // Family Chat: any active member of the family. DMs and groups: participants only.
       conversation: {
-        type: "FAMILY_CHAT",
-        family: { members: { some: { id: viewerMemberId, status: "ACTIVE" } } },
+        OR: [
+          {
+            type: "FAMILY_CHAT",
+            family: { members: { some: { id: viewerMemberId, status: "ACTIVE" } } },
+          },
+          { type: "DM", members: { some: { memberId: viewerMemberId } } },
+        ],
       },
     },
     include: buildInclude(viewerMemberId),

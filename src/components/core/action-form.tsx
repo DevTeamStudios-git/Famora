@@ -1,5 +1,6 @@
 "use client";
 import { useActionState, useEffect, useRef } from "react";
+import { unstable_rethrow } from "next/navigation";
 import { Button } from "@/components/ui/button";
 
 export type FormResult = { error?: string; success?: string };
@@ -25,7 +26,9 @@ export function ActionForm({
         const result = await action(data);
         if (result.success) onSuccess?.();
         return result;
-      } catch {
+      } catch (error) {
+        // redirect()/notFound() work by throwing; let Next handle those.
+        unstable_rethrow(error);
         return { error: "Could not save. Please try again." };
       }
     },
