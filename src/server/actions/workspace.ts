@@ -21,6 +21,7 @@ import {
 import { getSupabaseServerClient } from "@/lib/supabase/server";
 import type { FormResult } from "@/components/core/action-form";
 import { notifyFamily } from "@/server/notifications";
+import { getT } from "@/lib/i18n/server";
 
 const keySchema = z.enum([
   "tasks",
@@ -77,6 +78,7 @@ export async function saveWorkspaceItem(
       config.feature,
     );
     const { familyId, memberId } = access;
+    const t = await getT();
     const scope = { familyId, deletedAt: null, ...(id ? { id } : {}) };
     switch (kind) {
       case "tasks": {
@@ -149,7 +151,7 @@ export async function saveWorkspaceItem(
               actorUserId: access.user.id,
               memberIds: assigneeIds,
               category: "tasks",
-              title: "Task assigned to you",
+              title: t("Task assigned to you"),
               body: input.title,
               link: "/tasks",
             });

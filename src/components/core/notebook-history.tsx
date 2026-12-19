@@ -13,6 +13,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { ActionForm } from "@/components/core/action-form";
+import { useT } from "@/lib/i18n/client";
 export function NotebookHistory({
   pageId,
   personal,
@@ -22,6 +23,7 @@ export function NotebookHistory({
   personal: boolean;
   canEdit: boolean;
 }) {
+  const t = useT();
   const [open, setOpen] = useState(false);
   const [versions, setVersions] = useState<Awaited<
     ReturnType<typeof fetchNoteHistory>
@@ -40,23 +42,21 @@ export function NotebookHistory({
           try {
             setVersions(await fetchNoteHistory(pageId, personal));
           } catch {
-            setError("Could not load history.");
+            setError(t("Could not load history."));
           }
         }}
       >
-        History
-      </Button>
+        {t("History")}</Button>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="max-h-[90vh] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>Note history</DialogTitle>
+            <DialogTitle>{t("Note history")}</DialogTitle>
           </DialogHeader>
           {error && <p role="alert">{error}</p>}
-          {!error && versions === null && <p>Loading history…</p>}
+          {!error && versions === null && <p>{t("Loading history…")}</p>}
           {versions?.length === 0 && (
             <p className="text-sm text-muted-foreground">
-              No earlier versions yet. Edits are saved in the history.
-            </p>
+              {t("No earlier versions yet. Edits are saved in the history.")}</p>
           )}
           {versions?.map((version) => (
             <article
@@ -81,7 +81,7 @@ export function NotebookHistory({
                     }
                     return result;
                   }}
-                  submit="Restore this version"
+                  submit={t("Restore this version")}
                 />
               )}
             </article>

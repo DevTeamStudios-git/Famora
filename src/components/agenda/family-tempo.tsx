@@ -58,6 +58,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { useT } from "@/lib/i18n/client";
 
 type View = "day" | "week" | "month" | "agenda";
 const VIEWS: { id: View; label: string; icon: typeof CalendarDays }[] = [
@@ -109,6 +110,7 @@ export function FamilyTempo({
   members: AgendaMember[];
   permissions: { canCreate: boolean; canDeleteOwn: boolean; canDeleteAny: boolean };
 }) {
+  const t = useT();
   const [view, setView] = React.useState<View>("week");
   const [date, setDate] = React.useState(() => new Date());
   const [events, setEvents] = React.useState(initialEvents);
@@ -144,12 +146,12 @@ export function FamilyTempo({
         if (active) setEvents(rows);
       })
       .catch(() => {
-        if (active) toast.error("Could not load Family Tempo events.");
+        if (active) toast.error(t("Could not load Family Tempo events."));
       });
     return () => {
       active = false;
     };
-  }, [startISO, endISO, revision]);
+  }, [startISO, endISO, revision, t]);
   useFamilyChange(AGENDA_TABLES, load);
   React.useEffect(() => {
     const id = window.setInterval(() => setNow(new Date()), 60_000);
@@ -170,20 +172,20 @@ export function FamilyTempo({
         ? format(date, "MMMM yyyy")
         : view === "week"
           ? `${format(start, "MMM d")} – ${format(addDays(end, -1), "MMM d, yyyy")}`
-          : `Next 30 days from ${format(start, "MMM d")}`;
+          : t("Next 30 days from {date}", { date: format(start, "MMM d") });
 
   return (
     <section
-      aria-label="Family Tempo agenda"
+      aria-label={t("Family Tempo agenda")}
       className="tempo flex min-h-[640px] flex-1 overflow-hidden rounded-2xl border border-indigo-500/20 bg-[#0b0d1a] text-slate-100 shadow-[0_20px_60px_-30px_rgba(99,102,241,0.6)]"
     >
       {/* Sidebar */}
       <aside className="hidden w-60 shrink-0 flex-col gap-6 border-r border-white/5 bg-[#0e1124] p-4 md:flex">
         <div className="flex items-center gap-2">
-          <span className="grid size-8 place-items-center rounded-lg bg-indigo-500/90 text-sm font-semibold">T</span>
+          <span className="grid size-8 place-items-center rounded-lg bg-indigo-500/90 text-sm font-semibold">{t("T")}</span>
           <div className="min-w-0">
-            <p className="text-sm font-semibold leading-tight">Tempo</p>
-            <p className="truncate text-xs text-slate-400">{familyName} family</p>
+            <p className="text-sm font-semibold leading-tight">{t("Tempo")}</p>
+            <p className="truncate text-xs text-slate-400">{t("{name} family", { name: familyName })}</p>
           </div>
         </div>
         {permissions.canCreate && (
@@ -191,10 +193,9 @@ export function FamilyTempo({
             onClick={() => openDraft(nextHalfHour(view === "day" ? date : new Date()))}
             className="justify-start gap-2 rounded-xl bg-indigo-500 text-white hover:bg-indigo-400"
           >
-            <Plus className="size-4" /> New event
-          </Button>
+            <Plus className="size-4" /> {" "}{t("New event")}</Button>
         )}
-        <nav aria-label="Tempo views" className="space-y-1">
+        <nav aria-label={t("Tempo views")} className="space-y-1">
           {VIEWS.map(({ id, label, icon: Icon }) => (
             <button
               key={id}
@@ -208,14 +209,13 @@ export function FamilyTempo({
                 view === id ? "bg-indigo-500/15 text-indigo-200" : "text-slate-400 hover:bg-white/5 hover:text-slate-200",
               )}
             >
-              <Icon className="size-4" /> {label}
+              <Icon className="size-4" /> {t(label)}
             </button>
           ))}
         </nav>
         <div>
           <p className="mb-2 flex items-center gap-2 text-xs font-medium uppercase text-slate-500">
-            <Users className="size-3.5" /> Family
-          </p>
+            <Users className="size-3.5" /> {" "}{t("Family")}</p>
           <ul className="space-y-1">
             {members.map((m, i) => {
               const off = hiddenMembers.has(m.id);
@@ -241,7 +241,7 @@ export function FamilyTempo({
                       style={{ borderColor: PALETTE[i % PALETTE.length], background: off ? "transparent" : PALETTE[i % PALETTE.length] }}
                     />
                     <span className={cn("truncate", off && "text-slate-500 line-through")}>
-                      {m.id === memberId ? `${m.displayName} (you)` : m.displayName}
+                      {m.id === memberId ? t("{name} (you)", { name: m.displayName }) : m.displayName}
                     </span>
                   </label>
                 </li>
@@ -250,27 +250,25 @@ export function FamilyTempo({
           </ul>
         </div>
         <p className="mt-auto text-xs leading-relaxed text-slate-500">
-          Shared with every family member allowed to see the agenda. Changes appear live.
-        </p>
+          {t("Shared with every family member allowed to see the agenda. Changes appear live.")}</p>
       </aside>
 
       {/* Main */}
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="flex flex-wrap items-center gap-2 border-b border-white/5 px-4 py-3">
           <Button size="sm" variant="outline" className="border-white/10 bg-transparent text-slate-100 hover:bg-white/10" onClick={() => setDate(new Date())}>
-            Today
-          </Button>
-          <Button size="icon" variant="ghost" aria-label="Previous" className="text-slate-300 hover:bg-white/10" onClick={() => setDate((d) => step(view, d, -1))}>
+            {t("Today")}</Button>
+          <Button size="icon" variant="ghost" aria-label={t("Previous")} className="text-slate-300 hover:bg-white/10" onClick={() => setDate((d) => step(view, d, -1))}>
             <ChevronLeft className="size-4" />
           </Button>
-          <Button size="icon" variant="ghost" aria-label="Next" className="text-slate-300 hover:bg-white/10" onClick={() => setDate((d) => step(view, d, 1))}>
+          <Button size="icon" variant="ghost" aria-label={t("Next")} className="text-slate-300 hover:bg-white/10" onClick={() => setDate((d) => step(view, d, 1))}>
             <ChevronRight className="size-4" />
           </Button>
           <h2 className="mr-auto text-lg font-semibold tabular-nums">{title}</h2>
           <div className="flex gap-1 rounded-full bg-white/5 p-1 md:hidden">
             {VIEWS.map(({ id, label }) => (
               <button key={id} onClick={() => setView(id)} className={cn("rounded-full px-3 py-1 text-xs", view === id ? "bg-indigo-500 text-white" : "text-slate-400")}>
-                {label}
+                {t(label)}
               </button>
             ))}
           </div>
@@ -462,6 +460,7 @@ function MonthGrid({
   onSelect: (e: AgendaEvent) => void;
   onDay: (d: Date) => void;
 }) {
+  const t = useT();
   const days = Array.from({ length: 42 }, (_, i) => addDays(start, i)).filter(
     (d, i) => i < 35 || isSameMonth(d, date),
   );
@@ -484,7 +483,7 @@ function MonthGrid({
               </button>
             ))}
             {list.length > 3 && (
-              <button onClick={() => onDay(d)} className="px-1 text-[11px] text-indigo-300">+{list.length - 3} more</button>
+              <button onClick={() => onDay(d)} className="px-1 text-[11px] text-indigo-300">{t("+{count} more", { count: list.length - 3 })}</button>
             )}
           </div>
         );
@@ -506,6 +505,7 @@ function AgendaList({
   nameOf: (id: string) => string;
   onSelect: (e: AgendaEvent) => void;
 }) {
+  const t = useT();
   const days = Array.from({ length: 30 }, (_, i) => addDays(start, i))
     .map((d) => ({ d, list: entriesForDay(events, d) }))
     .filter(({ list }) => list.length);
@@ -514,8 +514,8 @@ function AgendaList({
       <div className="grid h-full place-items-center p-12 text-center text-slate-400">
         <div>
           <CalendarClock className="mx-auto mb-3 size-10 text-indigo-400/60" />
-          <p className="font-medium text-slate-200">A little breathing room.</p>
-          <p className="text-sm">Nothing on the family agenda for the next 30 days.</p>
+          <p className="font-medium text-slate-200">{t("A little breathing room.")}</p>
+          <p className="text-sm">{t("Nothing on the family agenda for the next 30 days.")}</p>
         </div>
       </div>
     );
@@ -524,7 +524,7 @@ function AgendaList({
       {days.map(({ d, list }) => (
         <li key={d.toISOString()}>
           <h3 className={cn("mb-2 text-sm font-semibold", isToday(d) ? "text-indigo-300" : "text-slate-300")}>
-            {isToday(d) ? "Today · " : ""}{format(d, "EEEE, MMMM d")}
+            {isToday(d) ? t("Today ·") : ""}{format(d, "EEEE, MMMM d")}
           </h3>
           <ul className="space-y-2">
             {list.map((e) => (
@@ -534,7 +534,7 @@ function AgendaList({
                   <span className="min-w-0 flex-1">
                     <span className="block truncate font-medium">{e.title}</span>
                     <span className="block text-xs text-slate-400">
-                      {e.allDay ? "All day" : `${format(new Date(e.startAt), "p")} – ${format(new Date(e.endAt), "p")}`} · {nameOf(e.createdByMemberId)}
+                      {e.allDay ? t("All day") : `${format(new Date(e.startAt), "p")} – ${format(new Date(e.endAt), "p")}`} · {nameOf(e.createdByMemberId)}
                     </span>
                     {e.location && (
                       <span className="mt-1 flex items-center gap-1 text-xs text-slate-400"><MapPin className="size-3" />{e.location}</span>
@@ -565,6 +565,7 @@ function EventDetails({
   onClose: () => void;
   onDeleted: () => void;
 }) {
+  const t = useT();
   const [busy, setBusy] = React.useState(false);
   return (
     <Dialog open={!!event} onOpenChange={(open) => !open && onClose()}>
@@ -578,16 +579,18 @@ function EventDetails({
               </DialogTitle>
               <DialogDescription>
                 {event.allDay
-                  ? `All day · ${format(new Date(event.startAt), "EEEE, MMMM d")}`
+                  ? t("All day · {date}", {
+                      date: format(new Date(event.startAt), "EEEE, MMMM d"),
+                    })
                   : `${format(new Date(event.startAt), "EEEE, MMMM d · p")} – ${format(new Date(event.endAt), "p")}`}
               </DialogDescription>
             </DialogHeader>
             <div className="space-y-2 text-sm">
-              <p className="text-muted-foreground">Added by {nameOf(event.createdByMemberId)}{event.visibility === "PRIVATE" ? " · Private" : ""}</p>
+              <p className="text-muted-foreground">{t("Added by {name}", { name: nameOf(event.createdByMemberId) })}{event.visibility === "PRIVATE" ? t("· Private") : ""}</p>
               {event.location && <p className="flex items-center gap-2"><MapPin className="size-4" />{event.location}</p>}
               {event.description && <p className="whitespace-pre-wrap">{event.description}</p>}
               {event.attendees.length > 0 && (
-                <p className="text-muted-foreground">With {event.attendees.map((a) => a.member.displayName).join(", ")}</p>
+                <p className="text-muted-foreground">{t("With {names}", { names: event.attendees.map((a) => a.member.displayName).join(", ") })}</p>
               )}
             </div>
             {canDelete && (
@@ -600,13 +603,12 @@ function EventDetails({
                     const result = await deleteAgendaEvent(event.id);
                     setBusy(false);
                     if (result.ok) {
-                      toast.success("Event deleted");
+                      toast.success(t("Event deleted"));
                       onDeleted();
-                    } else toast.error(result.error);
+                    } else toast.error(t(result.error));
                   }}
                 >
-                  <Trash2 className="mr-2 size-4" /> Delete
-                </Button>
+                  <Trash2 className="mr-2 size-4" /> {" "}{t("Delete")}</Button>
               </DialogFooter>
             )}
           </>
@@ -625,14 +627,15 @@ function CreateEvent({
   onClose: () => void;
   onCreated: () => void;
 }) {
+  const t = useT();
   const [error, setError] = React.useState("");
   const [busy, setBusy] = React.useState(false);
   return (
     <Dialog open={!!draft} onOpenChange={(open) => !open && onClose()}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>New family event</DialogTitle>
-          <DialogDescription>Everyone allowed on the family agenda will see it, unless you make it private.</DialogDescription>
+          <DialogTitle>{t("New family event")}</DialogTitle>
+          <DialogDescription>{t("Everyone allowed on the family agenda will see it, unless you make it private.")}</DialogDescription>
         </DialogHeader>
         {draft && (
           <form
@@ -649,7 +652,7 @@ function CreateEvent({
                 endAt = addDays(startOfDay(endAt), 1);
               }
               if (Number.isNaN(startAt.getTime()) || Number.isNaN(endAt.getTime()) || endAt <= startAt) {
-                setError("The end must be after the start.");
+                setError(t("The end must be after the start."));
                 return;
               }
               setBusy(true);
@@ -666,26 +669,26 @@ function CreateEvent({
               });
               setBusy(false);
               if (result.ok) {
-                toast.success("Event added to Family Tempo");
+                toast.success(t("Event added to Family Tempo"));
                 onCreated();
-              } else setError(result.error);
+              } else setError(t(result.error));
             }}
           >
-            <Input name="title" required maxLength={200} placeholder="What's happening?" aria-label="Title" autoFocus />
+            <Input name="title" required maxLength={200} placeholder={t("What's happening?")} aria-label={t("Title")} autoFocus />
             <div className="grid grid-cols-2 gap-2">
-              <label className="space-y-1 text-xs font-medium">Starts<Input name="start" type="datetime-local" required defaultValue={localInput(draft.start)} /></label>
-              <label className="space-y-1 text-xs font-medium">Ends<Input name="end" type="datetime-local" required defaultValue={localInput(draft.end)} /></label>
+              <label className="space-y-1 text-xs font-medium">{t("Starts")}<Input name="start" type="datetime-local" required defaultValue={localInput(draft.start)} /></label>
+              <label className="space-y-1 text-xs font-medium">{t("Ends")}<Input name="end" type="datetime-local" required defaultValue={localInput(draft.end)} /></label>
             </div>
-            <Input name="location" maxLength={500} placeholder="Location (optional)" aria-label="Location" />
-            <Textarea name="description" maxLength={5000} placeholder="Notes (optional)" aria-label="Notes" />
+            <Input name="location" maxLength={500} placeholder={t("Location (optional)")} aria-label={t("Location")} />
+            <Textarea name="description" maxLength={5000} placeholder={t("Notes (optional)")} aria-label={t("Notes")} />
             <div className="flex flex-wrap gap-4 text-sm">
-              <label className="flex items-center gap-2"><input type="checkbox" name="allDay" /> All day</label>
-              <label className="flex items-center gap-2"><input type="checkbox" name="private" /> Only me</label>
+              <label className="flex items-center gap-2"><input type="checkbox" name="allDay" /> {" "}{t("All day")}</label>
+              <label className="flex items-center gap-2"><input type="checkbox" name="private" /> {" "}{t("Only me")}</label>
             </div>
             {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
             <DialogFooter>
-              <Button type="button" variant="ghost" onClick={onClose}>Cancel</Button>
-              <Button type="submit" disabled={busy}>{busy ? "Saving…" : "Add event"}</Button>
+              <Button type="button" variant="ghost" onClick={onClose}>{t("Cancel")}</Button>
+              <Button type="submit" disabled={busy}>{busy ? t("Saving…") : t("Add event")}</Button>
             </DialogFooter>
           </form>
         )}

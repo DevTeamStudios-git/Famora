@@ -19,6 +19,8 @@ import {
 } from "@/lib/games/constants";
 import { isValidJoinCode, normalizeJoinCode } from "@/lib/games/codes";
 import { gameSettingsPatchSchema } from "@/lib/games/settings";
+import { interpolate } from "@/lib/i18n/translate";
+import type { Translator } from "@/lib/i18n/types";
 
 const uuid = z.string().uuid();
 const optionalText = (max: number) =>
@@ -58,10 +60,10 @@ export const quizQuestionDraftSchema = z.object({
   timeLimitSeconds: z
     .number()
     .int()
-    .min(MIN_TIME_LIMIT_SECONDS, `Time limits are at least ${MIN_TIME_LIMIT_SECONDS} seconds.`)
-    .max(MAX_TIME_LIMIT_SECONDS, `Time limits are at most ${MAX_TIME_LIMIT_SECONDS} seconds.`),
-  points: z.number().int().min(MIN_POINTS).max(MAX_POINTS, `Points are at most ${MAX_POINTS}.`),
-  options: z.array(quizOptionDraftSchema).max(MAX_OPTIONS, `At most ${MAX_OPTIONS} answers.`),
+    .min(MIN_TIME_LIMIT_SECONDS, "Time limits are at least 5 seconds.")
+    .max(MAX_TIME_LIMIT_SECONDS, "Time limits are at most 120 seconds."),
+  points: z.number().int().min(MIN_POINTS).max(MAX_POINTS, "Points are at most 2000."),
+  options: z.array(quizOptionDraftSchema).max(MAX_OPTIONS, "At most 6 answers."),
 });
 
 export const quizDraftSchema = z.object({
@@ -73,7 +75,7 @@ export const quizDraftSchema = z.object({
   accentColor: z.enum(ACCENT_COLORS).optional().nullable().transform((v) => v ?? null),
   questions: z
     .array(quizQuestionDraftSchema)
-    .max(MAX_QUESTIONS, `A quiz has at most ${MAX_QUESTIONS} questions.`),
+    .max(MAX_QUESTIONS, "A quiz has at most 100 questions."),
 });
 
 export type QuizOptionDraft = z.infer<typeof quizOptionDraftSchema>;
@@ -84,8 +86,21 @@ export type PublishIssue = {
   /** null for quiz-level issues. */
   questionIndex: number | null;
   field: "title" | "questions" | "prompt" | "options" | "correct";
+  /** English text, already interpolated (used by tests and server fallbacks). */
   message: string;
+  /** Translation template with `{placeholders}` for the current locale. */
+  messageKey?: string;
+  vars?: Record<string, string | number>;
 };
+
+export function translateIssue(issue: PublishIssue, t: Translator): string {
+  if (!issue.messageKey) return t(issue.message);
+  const label =
+    issue.questionIndex === null
+      ? t("This question")
+      : t("Question {number}", { number: issue.questionIndex + 1 });
+  return t(issue.messageKey, { ...issue.vars, label });
+}
 
 export function optionCountRange(type: QuestionType): { min: number; max: number } {
   return type === "TRUE_FALSE" ? { min: 2, max: 2 } : { min: MIN_OPTIONS, max: MAX_OPTIONS };
@@ -99,33 +114,43 @@ export function questionIssues(
 ): PublishIssue[] {
   const issues: PublishIssue[] = [];
   const label = questionIndex === null ? "This question" : `Question ${questionIndex + 1}`;
-  const add = (field: PublishIssue["field"], message: string) =>
-    issues.push({ questionIndex, field, message });
+  const add = (
+    field: PublishIssue["field"],
+    messageKey: string,
+    vars?: Record<string, string | number>,
+  ) =>
+    issues.push({
+      questionIndex,
+      field,
+      message: interpolate(messageKey, { label, ...vars }),
+      messageKey,
+      vars,
+    });
 
-  if (!question.prompt.trim()) add("prompt", `${label} needs question text.`);
+  if (!question.prompt.trim()) add("prompt", "{label} needs question text.");
   if (question.type === "MULTIPLE_SELECT" && options.allowMultipleSelect === false)
-    add("options", `${label}: multiple-select questions are turned off for your family.`);
+    add("options", "{label}: multiple-select questions are turned off for your family.");
 
   const { min, max } = optionCountRange(question.type);
   const count = question.options.length;
   if (question.type === "TRUE_FALSE" && count !== 2)
-    add("options", `${label} must have exactly two answers.`);
-  else if (count < min) add("options", `${label} needs at least ${min} answers.`);
-  else if (count > max) add("options", `${label} can have at most ${max} answers.`);
+    add("options", "{label} must have exactly two answers.");
+  else if (count < min) add("options", "{label} needs at least {min} answers.", { min });
+  else if (count > max) add("options", "{label} can have at most {max} answers.", { max });
 
   if (question.options.some((option) => !option.text.trim()))
-    add("options", `${label} has an empty answer.`);
+    add("options", "{label} has an empty answer.");
   const texts = question.options
     .map((option) => option.text.trim().toLowerCase())
     .filter(Boolean);
   if (new Set(texts).size !== texts.length)
-    add("options", `${label} has two identical answers.`);
+    add("options", "{label} has two identical answers.");
 
   const correct = question.options.filter((option) => option.isCorrect).length;
   if (question.type === "MULTIPLE_SELECT") {
-    if (correct < 1) add("correct", `${label} needs at least one correct answer.`);
+    if (correct < 1) add("correct", "{label} needs at least one correct answer.");
   } else if (correct !== 1) {
-    add("correct", `${label} needs exactly one correct answer.`);
+    add("correct", "{label} needs exactly one correct answer.");
   }
   return issues;
 }

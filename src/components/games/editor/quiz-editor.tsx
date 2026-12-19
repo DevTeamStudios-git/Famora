@@ -19,7 +19,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import type { QuestionType } from "@/lib/games/constants";
-import { publishIssues, type PublishIssue } from "@/lib/validation/games";
+import { publishIssues, translateIssue, type PublishIssue } from "@/lib/validation/games";
 import { cn } from "@/lib/utils";
 import { saveQuiz, type SaveQuizIntent } from "@/server/actions/games";
 import { Segmented } from "@/components/games/editor/fields";
@@ -37,6 +37,7 @@ import { QuizDetails } from "@/components/games/editor/quiz-details";
 import { QuestionPreview } from "@/components/games/question-preview";
 import { QuizoraMark } from "@/components/games/visuals";
 import { QuizSharingDialog } from "@/components/games/quiz-sharing";
+import { useT } from "@/lib/i18n/client";
 
 type Status = "DRAFT" | "PUBLISHED";
 type SaveState = { kind: "idle" | "saving" | "saved" | "error"; at?: Date; message?: string };
@@ -59,6 +60,7 @@ export function QuizEditor({
   /** May open Sharing & permissions (the creator of a new quiz always can). */
   canManage?: boolean;
 }) {
+  const t = useT();
   const router = useRouter();
   const [sharing, setSharing] = useState(false);
   const [quizId, setQuizId] = useState(initialId);
@@ -103,9 +105,10 @@ export function QuizEditor({
         start(async () => {
           const result = await saveQuiz(quizId, toDraft(quiz), intent);
           if (!result.ok) {
-            setSave({ kind: "error", message: result.error });
+            const message = t(result.error);
+            setSave({ kind: "error", message });
             if (!opts.quiet) {
-              toast.error(result.error);
+              toast.error(message);
               if (result.issues?.length) setShowIssues(true);
             }
             return resolve(false);
@@ -125,7 +128,7 @@ export function QuizEditor({
           resolve(true);
         });
       }),
-    [quiz, quizId, router],
+    [quiz, quizId, router, t],
   );
 
   // Autosave existing quizzes. A published quiz only autosaves while valid,
@@ -161,24 +164,31 @@ export function QuizEditor({
   const publish = async () => {
     if (issues.length) {
       setShowIssues(true);
-      toast.error(`Fix ${issues.length} issue${issues.length === 1 ? "" : "s"} before publishing.`);
+      toast.error(
+        t("Fix {count} issue(s) before publishing.", { count: issues.length }),
+      );
       return;
     }
-    if (await persist("publish")) toast.success("Published. Your family can play it now.");
+    if (await persist("publish")) toast.success(t("Published. Your family can play it now."));
   };
 
   const saveLabel =
     save.kind === "saving"
-      ? "Saving…"
+      ? t("Saving…")
       : dirty
         ? status === "PUBLISHED" && issues.length
-          ? "Unsaved — fix issues to keep it published"
-          : "Unsaved changes"
+          ? t("Unsaved — fix issues to keep it published")
+          : t("Unsaved changes")
         : save.kind === "saved"
-          ? `Saved ${save.at!.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`
+          ? t("Saved {time}", {
+              time: save.at!.toLocaleTimeString([], {
+                hour: "numeric",
+                minute: "2-digit",
+              }),
+            })
           : quizId
-            ? "All changes saved"
-            : "Not saved yet";
+            ? t("All changes saved")
+            : t("Not saved yet");
 
   return (
     <div className="space-y-4">
@@ -186,45 +196,41 @@ export function QuizEditor({
         <Button
           variant="ghost"
           size="iconSm"
-          aria-label="Back to the library"
+          aria-label={t("Back to the library")}
           onClick={() => (dirty ? setLeaving(true) : router.push(quizId ? `/games/${quizId}` : "/games"))}
         >
           <ArrowLeft aria-hidden />
         </Button>
         <QuizoraMark compact className="max-sm:hidden" />
         <div className="min-w-0 flex-1">
-          <p className="truncate text-[14.5px] font-semibold">{quiz.meta.title || "Untitled quiz"}</p>
+          <p className="truncate text-[14.5px] font-semibold">{quiz.meta.title || t("Untitled quiz")}</p>
           <p className="truncate text-[12px] text-muted-foreground" aria-live="polite">
             {saveLabel}
           </p>
         </div>
         <div className="flex items-center gap-2 max-sm:w-full max-sm:justify-end sm:gap-3">
-          <Badge variant={status === "PUBLISHED" ? "success" : "warning"}>{status === "PUBLISHED" ? "Published" : "Draft"}</Badge>
+          <Badge variant={status === "PUBLISHED" ? "success" : "warning"}>{status === "PUBLISHED" ? t("Published") : t("Draft")}</Badge>
           {quizId && canManage ? (
-            <Button variant="ghost" size="sm" onClick={() => setSharing(true)} aria-label="Sharing and permissions">
-              <Share2 aria-hidden /> <span className="max-sm:sr-only">Share</span>
+            <Button variant="ghost" size="sm" onClick={() => setSharing(true)} aria-label={t("Sharing and permissions")}>
+              <Share2 aria-hidden /> <span className="max-sm:sr-only">{t("Share")}</span>
             </Button>
           ) : null}
           {sharing && quizId ? (
-            <QuizSharingDialog quizId={quizId} title={quiz.meta.title || "Untitled quiz"} open onOpenChange={setSharing} />
+            <QuizSharingDialog quizId={quizId} title={quiz.meta.title || t("Untitled quiz")} open onOpenChange={setSharing} />
           ) : null}
           {status === "PUBLISHED" ? (
             <>
               <Button variant="ghost" size="sm" onClick={() => void persist("draft")} disabled={pending}>
-                Move to drafts
-              </Button>
+                {t("Move to drafts")}</Button>
               <Button size="sm" onClick={() => void persist("save")} loading={pending} disabled={!dirty}>
-                {pending ? null : <Save aria-hidden />} Save changes
-              </Button>
+                {pending ? null : <Save aria-hidden />} {" "}{t("Save changes")}</Button>
             </>
           ) : (
             <>
               <Button variant="outline" size="sm" onClick={() => void persist("draft")} loading={pending && save.kind === "saving"}>
-                {pending ? null : <Save aria-hidden />} Save draft
-              </Button>
+                {pending ? null : <Save aria-hidden />} {" "}{t("Save draft")}</Button>
               <Button size="sm" onClick={() => void publish()} disabled={pending}>
-                <Rocket aria-hidden /> Publish
-              </Button>
+                <Rocket aria-hidden /> {" "}{t("Publish")}</Button>
             </>
           )}
         </div>
@@ -234,7 +240,7 @@ export function QuizEditor({
         <div role="alert" className="flex gap-3 rounded-2xl border border-warning/40 bg-warning/10 p-4">
           <AlertTriangle className="mt-0.5 size-5 shrink-0 text-warning" aria-hidden />
           <div className="min-w-0 flex-1 space-y-1.5">
-            <p className="text-[14px] font-medium">Before publishing</p>
+            <p className="text-[14px] font-medium">{t("Before publishing")}</p>
             <ul className="space-y-1 text-[13px]">
               {issues.map((issue, i) => (
                 <li key={i}>
@@ -246,15 +252,14 @@ export function QuizEditor({
                       setView("edit");
                     }}
                   >
-                    {issue.message}
+                    {translateIssue(issue, t)}
                   </button>
                 </li>
               ))}
             </ul>
           </div>
           <Button variant="ghost" size="sm" onClick={() => setShowIssues(false)}>
-            Hide
-          </Button>
+            {t("Hide")}</Button>
         </div>
       ) : null}
 
@@ -278,13 +283,13 @@ export function QuizEditor({
           {question ? (
             <div className="space-y-5">
               <Segmented
-                label="Editor view"
+                label={t("Editor view")}
                 size="sm"
                 value={view}
                 onChange={setView}
                 options={[
-                  { value: "edit", label: <><PencilLine className="size-3.5" aria-hidden /> Edit</> },
-                  { value: "preview", label: <><Eye className="size-3.5" aria-hidden /> Player preview</> },
+                  { value: "edit", label: <><PencilLine className="size-3.5" aria-hidden /> {" "}{t("Edit")}</> },
+                  { value: "preview", label: <><Eye className="size-3.5" aria-hidden /> {" "}{t("Player preview")}</> },
                 ]}
               />
               {view === "edit" ? (
@@ -303,8 +308,8 @@ export function QuizEditor({
           ) : quiz.questions.length === 0 && selected !== "details" ? null : (
             <div className="space-y-6">
               <div>
-                <h2 className="text-[17px] font-semibold">Quiz details</h2>
-                <p className="text-[13px] text-muted-foreground">What families see on the library card and in the waiting room.</p>
+                <h2 className="text-[17px] font-semibold">{t("Quiz details")}</h2>
+                <p className="text-[13px] text-muted-foreground">{t("What families see on the library card and in the waiting room.")}</p>
               </div>
               <QuizDetails
                 meta={quiz.meta}
@@ -314,11 +319,10 @@ export function QuizEditor({
               />
               {quiz.questions.length === 0 ? (
                 <div className="rounded-2xl border border-dashed border-border p-6 text-center">
-                  <p className="text-[14px] font-medium">Add your first question</p>
-                  <p className="mt-1 text-[13px] text-muted-foreground">Single choice, true or false, or multiple select.</p>
+                  <p className="text-[14px] font-medium">{t("Add your first question")}</p>
+                  <p className="mt-1 text-[13px] text-muted-foreground">{t("Single choice, true or false, or multiple select.")}</p>
                   <Button className="mt-3" size="sm" onClick={() => addQuestion("SINGLE_CHOICE")}>
-                    Add a question
-                  </Button>
+                    {t("Add a question")}</Button>
                 </div>
               ) : null}
             </div>
@@ -327,7 +331,7 @@ export function QuizEditor({
 
         {question ? (
           <aside className="rounded-2xl border border-border bg-card p-4 sm:p-5 lg:sticky lg:top-[calc(var(--topbar-height)+80px)]">
-            <h2 className="mb-4 text-[14px] font-semibold">Question settings</h2>
+            <h2 className="mb-4 text-[14px] font-semibold">{t("Question settings")}</h2>
             <QuestionSettings
               question={question}
               allowMultipleSelect={allowMultipleSelect}
@@ -356,15 +360,15 @@ export function QuizEditor({
       <AlertDialog open={leaving} onOpenChange={setLeaving}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Leave without saving?</AlertDialogTitle>
+            <AlertDialogTitle>{t("Leave without saving?")}</AlertDialogTitle>
             <AlertDialogDescription>
               {issues.length && status === "PUBLISHED"
-                ? "Your latest edits can't be saved while the quiz has problems, so they will be lost."
-                : "You have changes that haven't been saved yet."}
+                ? t("Your latest edits can't be saved while the quiz has problems, so they will be lost.")
+                : t("You have changes that haven't been saved yet.")}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Keep editing</AlertDialogCancel>
+            <AlertDialogCancel>{t("Keep editing")}</AlertDialogCancel>
             {!(issues.length && status === "PUBLISHED") ? (
               <Button
                 variant="outline"
@@ -372,8 +376,7 @@ export function QuizEditor({
                   if (await persist(status === "PUBLISHED" ? "save" : "draft")) router.push(quizId ? `/games/${quizId}` : "/games");
                 }}
               >
-                Save and leave
-              </Button>
+                {t("Save and leave")}</Button>
             ) : null}
             <AlertDialogAction
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
@@ -382,13 +385,12 @@ export function QuizEditor({
                 router.push(quizId ? `/games/${quizId}` : "/games");
               }}
             >
-              Discard changes
-            </AlertDialogAction>
+              {t("Discard changes")}</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
       <p className="sr-only">
-        <Link href="/games">Playroom</Link>
+        <Link href="/games">{t("Playroom")}</Link>
       </p>
     </div>
   );

@@ -5,11 +5,13 @@ import { hasPermission } from "@/lib/authorization/authorization";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import type { PermissionKey } from "@/lib/authorization/permissions";
+import { getT } from "@/lib/i18n/server";
 export default async function Page({
   searchParams,
 }: {
   searchParams: Promise<{ q?: string }>;
 }) {
+  const t = await getT();
   const access = await requireAccess();
   const query = String((await searchParams).q ?? "")
     .trim()
@@ -101,47 +103,49 @@ export default async function Page({
       : [],
   ]);
   const results = [
-    ...tasks.map((r) => ({ ...r, href: "/tasks", type: "Task" })),
+    ...tasks.map((r) => ({ ...r, href: "/tasks", type: t("Task") })),
     ...notes.map((r) => ({
       id: r.id,
       title: r.title,
       href: r.notebook.type === "PERSONAL" ? "/notebook/personal" : "/notebook",
-      type: "Note",
+      type: t("Note"),
     })),
-    ...recipes.map((r) => ({ ...r, href: "/tools/recipes", type: "Recipe" })),
+    ...recipes.map((r) => ({ ...r, href: "/tools/recipes", type: t("Recipe") })),
     ...files.map((r) => ({
       id: r.id,
       title: r.name,
       href: "/files",
-      type: "File",
+      type: t("File"),
     })),
     ...contacts.map((r) => ({
       id: r.id,
       title: r.name,
       href: "/contacts",
-      type: "Contact",
+      type: t("Contact"),
     })),
-    ...events.map((r) => ({ ...r, href: "/agenda", type: "Event" })),
+    ...events.map((r) => ({ ...r, href: "/agenda", type: t("Event") })),
   ];
   return (
     <div className="space-y-5">
-      <h1 className="text-[26px] font-medium leading-tight">Search</h1>
+      <h1 className="text-[26px] font-medium leading-tight">{t("Search")}</h1>
       <form className="flex max-w-xl gap-2">
         <Input
           name="q"
-          aria-label="Search family content"
+          aria-label={t("Search family content")}
           defaultValue={query}
-          placeholder="Search tasks, notes, recipes, files, contacts and events…"
+          placeholder={t("Search tasks, notes, recipes, files, contacts and events…")}
           minLength={2}
           maxLength={100}
           required
         />
-        <Button type="submit">Search</Button>
+        <Button type="submit">{t("Search")}</Button>
       </form>
       {query.length >= 2 ? (
         <>
           <p className="text-sm text-muted-foreground">
-            {results.length} results
+            {results.length === 1
+              ? t("{count} result", { count: results.length })
+              : t("{count} results", { count: results.length })}
           </p>
           {results.map((r) => (
             <Link
@@ -158,8 +162,7 @@ export default async function Page({
         </>
       ) : (
         <p className="text-sm text-muted-foreground">
-          Enter at least two characters.
-        </p>
+          {t("Enter at least two characters.")}</p>
       )}
     </div>
   );

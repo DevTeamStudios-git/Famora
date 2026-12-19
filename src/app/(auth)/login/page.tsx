@@ -13,8 +13,10 @@ import {
 } from "@/components/ui/card";
 import { isSupabaseConfigured } from "@/lib/env";
 import { FamoraMark } from "@/components/layout/famora-mark";
+import { useT } from "@/lib/i18n/client";
 
 export default function LoginPage() {
+  const t = useT();
   const router = useRouter();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -39,12 +41,12 @@ export default function LoginPage() {
     } catch {
       if (!isSupabaseConfigured()) {
         setError(
-          "Sign in is not available because the app is not configured yet.",
+          t("Sign in is not available because the app is not configured yet."),
         );
         router.push("/setup");
       } else {
         setError(
-          "Could not start Google sign-in. Check your connection and try again.",
+          t("Could not start Google sign-in. Check your connection and try again."),
         );
       }
     } finally {
@@ -56,11 +58,9 @@ export default function LoginPage() {
     <Card>
       <CardHeader className="items-center text-center">
         <FamoraMark className="mb-2 size-10 text-lg" />
-        <CardTitle className="text-[22px]">Welcome to Famora</CardTitle>
+        <CardTitle className="text-[22px]">{t("Welcome to Famora")}</CardTitle>
         <CardDescription>
-          Your private family home for chats, calendars, tasks and memories.
-          Sign in with a Google account approved by your family.
-        </CardDescription>
+          {t("Your private family home for chats, calendars, tasks and memories. Sign in with a Google account approved by your family.")}</CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
         <Button
@@ -88,17 +88,14 @@ export default function LoginPage() {
               d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"
             />
           </svg>
-          Continue with Google
-        </Button>
+          {t("Continue with Google")}</Button>
         {error ? (
           <p className="text-sm text-destructive" role="alert">
             {error}
           </p>
         ) : null}
         <p className="text-center text-xs text-muted-foreground">
-          Famora is private: only Google accounts approved by your Family Chief
-          can access this family.
-        </p>
+          {t("Famora is private: only Google accounts approved by your Family Chief can access this family.")}</p>
       </CardContent>
     </Card>
   );

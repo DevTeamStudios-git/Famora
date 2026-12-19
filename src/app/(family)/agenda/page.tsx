@@ -14,10 +14,15 @@ import { AgendaView } from "@/components/agenda/agenda-view";
 import { AgendaTabs } from "@/components/agenda/agenda-tabs";
 import { startOfMonth, endOfMonth, startOfWeek, endOfWeek } from "date-fns";
 import { prisma } from "@/lib/prisma/client";
+import { getT } from "@/lib/i18n/server";
 
-export const metadata: Metadata = { title: "Family Agenda" };
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getT();
+  return { title: t("Family Agenda") };
+}
 
 export default async function AgendaPage() {
+  const t = await getT();
   const access = await getAccessState();
   if (access.status !== "authorized") {
     redirect(access.status === "unauthenticated" ? "/login" : "/access-denied");
@@ -35,13 +40,13 @@ export default async function AgendaPage() {
           icon={CalendarDays}
           title={
             agendaEnabled
-              ? "No access to Family Agenda"
-              : "Family Agenda is disabled"
+              ? t("No access to Family Agenda")
+              : t("Family Agenda is disabled")
           }
           description={
             agendaEnabled
-              ? "You don't have permission to view the Family Agenda."
-              : "A Family Chief or Co-Chief has turned this tool off for now."
+              ? t("You don't have permission to view the Family Agenda.")
+              : t("A Family Chief or Co-Chief has turned this tool off for now.")
           }
         />
       </div>

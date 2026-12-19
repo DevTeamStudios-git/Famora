@@ -12,6 +12,7 @@ import type {
   AgendaMember,
 } from "@/server/queries/agenda";
 import type { Field } from "@/lib/workspace";
+import { useT } from "@/lib/i18n/client";
 
 export function EventEditor({
   event,
@@ -30,6 +31,7 @@ export function EventEditor({
   onSaved: () => void;
   canDelete: boolean;
 }) {
+  const t = useT();
   const fields: Field[] = [
     { name: "title", label: "Title", required: true },
     { name: "startAt", label: "Start", type: "datetime-local", required: true },
@@ -69,7 +71,7 @@ export function EventEditor({
             !Number.isFinite(startAt.getTime()) ||
             !Number.isFinite(endAt.getTime())
           )
-            return { error: "Choose start and end times." };
+            return { error: t("Choose start and end times.") };
           const input = {
             version: event?.version,
             title: String(form.get("title")),
@@ -93,13 +95,12 @@ export function EventEditor({
             : await createAgendaEvent(input);
           if (!result.ok) return { error: result.error };
           onSaved();
-          return { success: "Event saved." };
+          return { success: t("Event saved.") };
         }}
       >
         {event?.recurrenceRule && (
           <p className="text-sm text-muted-foreground">
-            Changes apply to the entire series.
-          </p>
+            {t("Changes apply to the entire series.")}</p>
         )}
         {fields.map((field) => (
           <FormField
@@ -109,13 +110,12 @@ export function EventEditor({
           />
         ))}
         <label className="block space-y-2 text-sm">
-          Calendar
-          <select
+          {t("Calendar")}{" "}<select
             name="categoryId"
             defaultValue={event?.categoryId ?? ""}
             className="h-9 w-full rounded-md border bg-background px-3"
           >
-            <option value="">Family</option>
+            <option value="">{t("Family")}</option>
             {categories.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.name}
@@ -124,7 +124,7 @@ export function EventEditor({
           </select>
         </label>
         <fieldset className="space-y-2">
-          <legend className="text-sm font-medium">Invite family members</legend>
+          <legend className="text-sm font-medium">{t("Invite family members")}</legend>
           {members.map((m) => (
             <label key={m.id} className="flex items-center gap-2 text-sm">
               <input
@@ -140,17 +140,15 @@ export function EventEditor({
           ))}
         </fieldset>
         <label className="block space-y-2 text-sm">
-          Reminder
-          <select
+          {t("Reminder")}{" "}<select
             name="reminder"
             defaultValue={event?.reminders[0]?.minutesBefore ?? ""}
             className="h-9 w-full rounded-md border bg-background px-3"
           >
-            <option value="">None</option>
+            <option value="">{t("None")}</option>
             {[5, 15, 30, 60, 1440].map((n) => (
               <option key={n} value={n}>
-                {n} minutes before
-              </option>
+                {t("{count} minutes before", { count: n })}</option>
             ))}
           </select>
         </label>
@@ -158,16 +156,16 @@ export function EventEditor({
       {event && canDelete && (
         <details>
           <summary className="cursor-pointer text-sm text-destructive">
-            Delete {event.recurrenceRule ? "entire series" : "event"}
+            {event.recurrenceRule ? t("Delete entire series") : t("Delete event")}
           </summary>
           <ActionForm
             action={async () => {
               const result = await deleteAgendaEvent(event.id);
               if (!result.ok) return { error: result.error };
               onSaved();
-              return { success: "Event deleted." };
+              return { success: t("Event deleted.") };
             }}
-            submit="Confirm delete"
+            submit={t("Confirm delete")}
           />
         </details>
       )}

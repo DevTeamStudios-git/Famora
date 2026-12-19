@@ -1,18 +1,23 @@
 // Small, locale-aware formatting helpers for Playroom screens.
 
-export function formatDuration(seconds: number): string {
-  if (seconds <= 0) return "Under a minute";
+import { interpolate } from "@/lib/i18n/translate";
+import type { Translator } from "@/lib/i18n/types";
+
+const passthrough: Translator = (key, vars) => interpolate(key, vars);
+
+export function formatDuration(seconds: number, t: Translator = passthrough): string {
+  if (seconds <= 0) return t("Under a minute");
   const minutes = Math.max(1, Math.round(seconds / 60));
-  return `~${minutes} min`;
+  return t("~{minutes} min", { minutes });
 }
 
-export function formatRelativeDay(iso: string, now = new Date()): string {
+export function formatRelativeDay(iso: string, now = new Date(), t: Translator = passthrough): string {
   const date = new Date(iso);
   const day = (d: Date) => Math.floor(d.getTime() / 86_400_000 - d.getTimezoneOffset() / 1440);
   const diff = day(now) - day(date);
-  if (diff <= 0) return "today";
-  if (diff === 1) return "yesterday";
-  if (diff < 7) return `${diff} days ago`;
+  if (diff <= 0) return t("today");
+  if (diff === 1) return t("yesterday");
+  if (diff < 7) return t("{days} days ago", { days: diff });
   return new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: diff > 300 ? "numeric" : undefined }).format(date);
 }
 

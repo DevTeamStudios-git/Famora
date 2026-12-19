@@ -38,7 +38,10 @@ import {
 } from './resources';
 import type { Route } from './types';
 
+import { t, useLocale } from './i18n';
 export default function Famora() {
+  // Re-render every screen when the language changes.
+  useLocale();
   const { session, loading, error, login, connect, server } = useClient();
   const [stack, setStack] = useState<Route[]>([{ name: 'home' }]);
   const [serverEditor, setServerEditor] = useState(false);
@@ -156,7 +159,7 @@ export default function Famora() {
       default:
         return (
           <ScrollView contentContainerStyle={styles.content}>
-            <Label large>More for your family</Label>
+            <Label large>{t('More for your family')}</Label>
             <Card>
               {Object.entries(session?.modules || {}).map(([kind, tool]) => (
                 <Row
@@ -165,7 +168,7 @@ export default function Famora() {
                   title={tool.title}
                   body={
                     kind === 'personal'
-                      ? 'Only you can read these notes'
+                      ? t('Only you can read these notes')
                       : undefined
                   }
                   onPress={() => navigate({ name: 'workspace', kind })}
@@ -175,34 +178,34 @@ export default function Famora() {
             <Card>
               {permitted('dms.read', 'dms') ? (
                 <Row
-                  title="Direct messages"
-                  body="Private conversations with your family"
+                  title={t('Direct messages')}
+                  body={t('Private conversations with your family')}
                   onPress={() => navigate({ name: 'dms' })}
                 />
               ) : null}
               {permitted('members.read') ? (
                 <Row
-                  title="Family members"
+                  title={t('Family members')}
                   onPress={() => navigate({ name: 'members' })}
                 />
               ) : null}
               {permitted('notifications.read') ? (
                 <Row
-                  title="Notifications"
+                  title={t('Notifications')}
                   onPress={() => navigate({ name: 'notifications' })}
                 />
               ) : null}
               <Row
-                title="Search"
+                title={t('Search')}
                 onPress={() => navigate({ name: 'search' })}
               />
               <Row
-                title="Settings"
+                title={t('Settings')}
                 onPress={() => navigate({ name: 'settings' })}
               />
               {permitted('admin_panel.access') ? (
                 <Row
-                  title="Family administration"
+                  title={t('Family administration')}
                   onPress={() =>
                     navigate({ name: 'admin', section: 'overview' })
                   }
@@ -231,7 +234,7 @@ export default function Famora() {
           }}
         >
           <FamoraMark size={56} />
-          <Label large>Famora</Label>
+          <Label large>{t('Famora')}</Label>
           <Text
             style={{
               fontSize: 30,
@@ -240,10 +243,10 @@ export default function Famora() {
               fontWeight: '500',
             }}
           >
-            A little more together.
+            {t('A little more together.')}
           </Text>
           <Label muted>
-            Plans, conversations and family records, kept in one place.
+            {t('Plans, conversations and family records, kept in one place.')}
           </Label>
           <ErrorBanner
             message={error}
@@ -252,7 +255,7 @@ export default function Famora() {
             }}
           />
           {loading ? (
-            <Busy text="Connecting to Famora…" />
+            <Busy text={t('Connecting to Famora…')} />
           ) : (
             <>
               <Button
@@ -264,13 +267,13 @@ export default function Famora() {
                     .finally(() => setSigningIn(false));
                 }}
               >
-                {signingIn ? 'Opening Google…' : 'Continue with Google'}
+                {signingIn ? t('Opening Google…') : t('Continue with Google')}
               </Button>
               <Label muted>
-                Sign in with an approved family Google account.
+                {t('Sign in with an approved family Google account.')}
               </Label>
               <Button quiet onPress={() => setServerEditor(true)}>
-                Server settings
+                {t('Server settings')}
               </Button>
             </>
           )}
@@ -292,7 +295,7 @@ export default function Famora() {
             {stack.length > 1 ? (
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="Back"
+                accessibilityLabel={t('Back')}
                 onPress={back}
                 style={{
                   width: 44,
@@ -307,23 +310,23 @@ export default function Famora() {
             ) : null}
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Famora home"
+              accessibilityLabel={t('Famora home')}
               onPress={() => tab('home')}
               style={[styles.row, { flex: 1 }]}
             >
               <FamoraMark />
               <Text style={{ color: c.text, fontSize: 18, fontWeight: '500' }}>
-                Famora
+                {t('Famora')}
               </Text>
             </Pressable>
             <IconButton
               icon="search"
-              label="Search"
+              label={t('Search')}
               onPress={() => navigate({ name: 'search' })}
             />
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Your profile and settings"
+              accessibilityLabel={t('Your profile and settings')}
               onPress={() => navigate({ name: 'settings' })}
             >
               <Avatar
@@ -357,20 +360,20 @@ export default function Famora() {
             }}
           >
             {[
-              { key: 'home', label: 'Home', icon: 'home' as const, show: true },
+              { key: 'home', label: t('Home'), icon: 'home' as const, show: true },
               {
                 key: 'chat',
-                label: 'Chat',
+                label: t('Chat'),
                 icon: 'chat' as const,
                 show: permitted('chat.read', 'chat'),
               },
               {
                 key: 'agenda',
-                label: 'Agenda',
+                label: t('Agenda'),
                 icon: 'calendar' as const,
                 show: permitted('agenda.read', 'agenda'),
               },
-              { key: 'more', label: 'More', icon: 'more' as const, show: true },
+              { key: 'more', label: t('More'), icon: 'more' as const, show: true },
             ]
               .filter(item => item.show)
               .map(item => (
@@ -420,11 +423,11 @@ export default function Famora() {
       )}
       {serverEditor ? (
         <FormModal
-          title="Famora server"
+          title={t('Famora server')}
           fields={[
             {
               name: 'server',
-              label: 'HTTPS server address',
+              label: t('HTTPS server address'),
               type: 'url',
               required: true,
             },
@@ -443,9 +446,9 @@ export default function Famora() {
 function Unavailable() {
   return (
     <View style={styles.content}>
-      <Label large>This tool is unavailable</Label>
+      <Label large>{t('This tool is unavailable')}</Label>
       <Label muted>
-        Your family administrator controls access to this tool.
+        {t('Your family administrator controls access to this tool.')}
       </Label>
     </View>
   );

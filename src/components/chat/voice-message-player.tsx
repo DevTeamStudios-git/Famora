@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { Play, Pause } from "lucide-react";
+import { useT } from "@/lib/i18n/client";
 
 function formatDuration(ms: number): string {
   const totalSeconds = Math.round(ms / 1000);
@@ -17,6 +18,7 @@ export function VoiceMessagePlayer({
   url: string | null;
   durationMs: number | null;
 }) {
+  const t = useT();
   const audioRef = React.useRef<HTMLAudioElement>(null);
   const [playing, setPlaying] = React.useState(false);
   const [progress, setProgress] = React.useState(0); // 0-1
@@ -25,8 +27,7 @@ export function VoiceMessagePlayer({
   if (!url) {
     return (
       <p className="mt-1 text-xs text-muted-foreground">
-        Voice message unavailable (link expired — try reopening the chat).
-      </p>
+        {t("Voice message unavailable (link expired — try reopening the chat).")}</p>
     );
   }
 
@@ -43,7 +44,7 @@ export function VoiceMessagePlayer({
         type="button"
         onClick={toggle}
         className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground"
-        aria-label={playing ? "Pause voice message" : "Play voice message"}
+        aria-label={playing ? t("Pause voice message") : t("Play voice message")}
       >
         {playing ? <Pause className="h-3.5 w-3.5" /> : <Play className="ml-0.5 h-3.5 w-3.5" />}
       </button>

@@ -3,8 +3,12 @@ import { notFound, redirect } from "next/navigation";
 import { PlayerScreen } from "@/components/games/live/player-screen";
 import { PlayroomUnavailable } from "@/components/games/playroom-unavailable";
 import { getSessionView } from "@/server/queries/games";
+import { getT } from "@/lib/i18n/server";
 
-export const metadata = { title: "Play · Quizora" };
+export async function generateMetadata() {
+  const t = await getT();
+  return { title: t("Play · Quizora") };
+}
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 

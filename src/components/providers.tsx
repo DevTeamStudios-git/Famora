@@ -5,6 +5,9 @@ import { ThemeProvider as NextThemesProvider } from "next-themes";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { Toaster } from "sonner";
+import { LocaleProvider } from "@/lib/i18n/client";
+import type { Locale } from "@/lib/i18n/config";
+import type { Messages } from "@/lib/i18n/types";
 
 // next-themes renders an inline <script> for theme bootstrapping, which React 19
 // flags in dev ("Encountered a script tag while rendering React component"). It
@@ -39,22 +42,32 @@ function makeQueryClient() {
   });
 }
 
-export function Providers({ children }: { children: React.ReactNode }) {
+export function Providers({
+  children,
+  locale,
+  messages,
+}: {
+  children: React.ReactNode;
+  locale: Locale;
+  messages: Messages;
+}) {
   const [queryClient] = React.useState(makeQueryClient);
 
   return (
-    <NextThemesProvider
-      attribute="class"
-      defaultTheme="system"
-      enableSystem
-      disableTransitionOnChange
-    >
-      <QueryClientProvider client={queryClient}>
-        <TooltipProvider delayDuration={200}>
-          {children}
-          <Toaster position="bottom-right" richColors closeButton />
-        </TooltipProvider>
-      </QueryClientProvider>
-    </NextThemesProvider>
+    <LocaleProvider locale={locale} messages={messages}>
+      <NextThemesProvider
+        attribute="class"
+        defaultTheme="system"
+        enableSystem
+        disableTransitionOnChange
+      >
+        <QueryClientProvider client={queryClient}>
+          <TooltipProvider delayDuration={200}>
+            {children}
+            <Toaster position="bottom-right" richColors closeButton />
+          </TooltipProvider>
+        </QueryClientProvider>
+      </NextThemesProvider>
+    </LocaleProvider>
   );
 }

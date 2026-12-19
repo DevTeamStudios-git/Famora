@@ -23,6 +23,7 @@ import {
   Vote,
   Gamepad2,
 } from "lucide-react";
+import { getT } from "@/lib/i18n/server";
 const shortcutIcons: Record<string, typeof BookOpen> = {
   "/chat": MessagesSquare,
   "/agenda": CalendarDays,
@@ -37,7 +38,10 @@ const shortcutIcons: Record<string, typeof BookOpen> = {
   "/tools/polls": Vote,
   "/games": Gamepad2,
 };
-export const metadata = { title: "Home" };
+export async function generateMetadata() {
+  const t = await getT();
+  return { title: t("Home") };
+}
 const addDays = (date: Date, days: number) =>
   new Date(date.getTime() + days * 86_400_000);
 export default async function HomePage({
@@ -45,6 +49,7 @@ export default async function HomePage({
 }: {
   searchParams: Promise<{ start?: string }>;
 }) {
+  const t = await getT();
   const access = await requireAccess();
   if ((await searchParams).start === "1") {
     const preferences = await preferencesForUser(access.user.id);
@@ -121,33 +126,33 @@ export default async function HomePage({
   const tomorrowKey = dayKey.format(addDays(now, 1));
   const relativeDay = (date: Date) => {
     const key = dayKey.format(date);
-    if (key === todayKey) return "Today";
-    if (key === tomorrowKey) return "Tomorrow";
+    if (key === todayKey) return t("Today");
+    if (key === tomorrowKey) return t("Tomorrow");
     return fmt({ weekday: "short", month: "short", day: "numeric" }).format(date);
   };
   const timeOf = (date: Date) =>
     fmt({ hour: "numeric", minute: "2-digit" }).format(date);
   const eventWhen = (e: (typeof events)[number]) =>
     e.allDay
-      ? `${relativeDay(e.startAt)} · All day`
+      ? t("{day} · All day", { day: relativeDay(e.startAt) })
       : `${relativeDay(e.startAt)} · ${timeOf(e.startAt)}`;
   const [next, ...later] = events;
   const shortcuts = [
     {
-      title: "Family Chat",
+      title: t("Family Chat"),
       path: "/chat",
       feature: "chat",
       read: "chat.read" as const,
     },
     {
-      title: "Agenda",
+      title: t("Agenda"),
       path: "/agenda",
       feature: "agenda",
       read: "agenda.read" as const,
     },
-    ...Object.values(modules),
+    ...Object.values(modules).map((m) => ({ ...m, title: t(m.title) })),
     {
-      title: "Playroom",
+      title: t("Playroom"),
       path: "/games",
       feature: "games",
       read: "games.read" as const,
@@ -157,8 +162,6 @@ export default async function HomePage({
   );
   const priorityTone = (p: string) =>
     p === "URGENT" ? "danger" : p === "HIGH" || p === "IMPORTANT" ? "warning" : null;
-  const sentence = (value: string) =>
-    value.charAt(0) + value.slice(1).toLowerCase();
   return (
     <div className="space-y-8 lg:space-y-10">
       <Refresh />
@@ -169,11 +172,9 @@ export default async function HomePage({
           </time>
         </p>
         <h1 className="text-[28px] font-medium leading-tight sm:text-[32px]">
-          A little more together.
-        </h1>
+          {t("A little more together.")}</h1>
         <p className="max-w-xl text-sm text-muted-foreground">
-          Plans, conversations and family records, kept in one place.
-        </p>
+          {t("Plans, conversations and family records, kept in one place.")}</p>
       </header>
 
       <div className="grid gap-8 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] lg:gap-10">
@@ -181,12 +182,11 @@ export default async function HomePage({
         <section aria-labelledby="coming-up" className="min-w-0 space-y-4">
           <SectionHeader
             id="coming-up"
-            title="Coming up"
+            title={t("Coming up")}
             action={
               enabled("agenda") ? (
                 <Link href="/agenda" className="hover:text-foreground">
-                  Open agenda
-                </Link>
+                  {t("Open agenda")}</Link>
               ) : null
             }
           />
@@ -243,11 +243,11 @@ export default async function HomePage({
           ) : (
             <EmptyState
               icon={CalendarDays}
-              title="Nothing scheduled"
+              title={t("Nothing scheduled")}
               description={
                 enabled("agenda")
-                  ? "Upcoming family events will appear here."
-                  : "The agenda is turned off for this family."
+                  ? t("Upcoming family events will appear here.")
+                  : t("The agenda is turned off for this family.")
               }
               action={
                 enabled("agenda") ? (
@@ -255,8 +255,7 @@ export default async function HomePage({
                     href="/agenda"
                     className="text-sm font-medium text-primary hover:underline"
                   >
-                    Go to the agenda
-                  </Link>
+                    {t("Go to the agenda")}</Link>
                 ) : null
               }
             />
@@ -264,8 +263,8 @@ export default async function HomePage({
 
           {/* Shortcuts */}
           {shortcuts.length ? (
-            <nav aria-label="Shortcuts" className="pt-4">
-              <SectionHeader title="Shortcuts" className="mb-3" />
+            <nav aria-label={t("Shortcuts")} className="pt-4">
+              <SectionHeader title={t("Shortcuts")} className="mb-3" />
               <ul className="grid grid-cols-2 gap-1 sm:grid-cols-3">
                 {shortcuts.map((m) => {
                   const Icon = shortcutIcons[m.path] ?? LayoutGrid;
@@ -295,21 +294,20 @@ export default async function HomePage({
           <section aria-labelledby="open-tasks" className="space-y-3">
             <SectionHeader
               id="open-tasks"
-              title="Open tasks"
+              title={t("Open tasks")}
               action={
                 enabled("tasks") ? (
                   <Link href="/tasks" className="hover:text-foreground">
-                    All tasks
-                  </Link>
+                    {t("All tasks")}</Link>
                 ) : null
               }
             />
             {tasks.length ? (
               <ul className="divide-y divide-border rounded-2xl border border-border bg-card">
-                {tasks.map((t) => {
-                  const tone = priorityTone(t.priority);
+                {tasks.map((task) => {
+                  const tone = priorityTone(task.priority);
                   return (
-                    <li key={t.id}>
+                    <li key={task.id}>
                       <Link
                         href="/tasks"
                         className="flex items-start gap-3 px-4 py-3 transition-colors hover:bg-muted/50"
@@ -319,19 +317,21 @@ export default async function HomePage({
                           className="mt-0.5 size-4 shrink-0 rounded-[5px] border border-input"
                         />
                         <span className="min-w-0 flex-1">
-                          <span className="block truncate text-sm">{t.title}</span>
+                          <span className="block truncate text-sm">{task.title}</span>
                           <span className="mt-0.5 flex items-center gap-2 text-xs text-muted-foreground">
-                            {t.dueAt ? (
+                            {task.dueAt ? (
                               <span className="tabular-nums">
-                                Due {relativeDay(t.dueAt)}
+                                {t("Due {date}", { date: relativeDay(task.dueAt) })}
                               </span>
                             ) : (
-                              <span>No due date</span>
+                              <span>{t("No due date")}</span>
                             )}
                           </span>
                         </span>
                         {tone ? (
-                          <StatusLabel tone={tone}>{sentence(t.priority)}</StatusLabel>
+                          <StatusLabel tone={tone}>
+                            {t(task.priority)}
+                          </StatusLabel>
                         ) : null}
                       </Link>
                     </li>
@@ -340,20 +340,18 @@ export default async function HomePage({
               </ul>
             ) : (
               <p className="rounded-2xl border border-dashed border-border px-4 py-6 text-sm text-muted-foreground">
-                No open tasks.
-              </p>
+                {t("No open tasks.")}</p>
             )}
           </section>
 
           <section aria-labelledby="notices" className="space-y-3">
             <SectionHeader
               id="notices"
-              title="Announcements"
+              title={t("Announcements")}
               action={
                 enabled("announcements") ? (
                   <Link href="/announcements" className="hover:text-foreground">
-                    All notices
-                  </Link>
+                    {t("All notices")}</Link>
                 ) : null
               }
             />
@@ -374,7 +372,7 @@ export default async function HomePage({
                         />
                         <span className="min-w-0 flex-1 truncate">{a.title}</span>
                         {tone ? (
-                          <StatusLabel tone={tone}>{sentence(a.priority)}</StatusLabel>
+                          <StatusLabel tone={tone}>{t(a.priority)}</StatusLabel>
                         ) : null}
                       </Link>
                     </li>
@@ -383,8 +381,7 @@ export default async function HomePage({
               </ul>
             ) : (
               <p className="rounded-2xl border border-dashed border-border px-4 py-6 text-sm text-muted-foreground">
-                No announcements.
-              </p>
+                {t("No announcements.")}</p>
             )}
           </section>
         </div>

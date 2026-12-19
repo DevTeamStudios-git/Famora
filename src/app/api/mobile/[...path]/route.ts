@@ -60,6 +60,22 @@ import {
 import { getSupabaseServerClient } from "@/lib/supabase/server";
 import { z } from "zod";
 import { mobileAdmin, mobileSearch } from "@/server/queries/mobile";
+import { getT } from "@/lib/i18n/server";
+import type { Translator } from "@/lib/i18n/types";
+
+// Text props in screen and settings definitions the app shows as-is.
+const TEXT_KEYS = new Set(["title", "label", "description", "placeholder", "hint"]);
+/** Copy of a config object with its user-facing labels translated. */
+function localized<T>(value: T, t: Translator): T {
+  if (Array.isArray(value)) return value.map((v) => localized(v, t)) as T;
+  if (!value || typeof value !== "object") return value;
+  return Object.fromEntries(
+    Object.entries(value).map(([key, v]) => [
+      key,
+      TEXT_KEYS.has(key) && typeof v === "string" ? t(v) : localized(v, t),
+    ]),
+  ) as T;
+}
 import { administer } from "@/server/actions/admin";
 import {
   listFamilyEventCategories,
@@ -121,6 +137,7 @@ async function jsonBody(request: NextRequest): Promise<unknown> {
 }
 async function handle(request: NextRequest, context: Context) {
   const { path } = await context.params;
+  const t = await getT();
   if (request.method === "GET" && path.join("/") === "config")
     return json({
       supabaseUrl: env.NEXT_PUBLIC_SUPABASE_URL,
@@ -130,12 +147,12 @@ async function handle(request: NextRequest, context: Context) {
     .get("authorization")
     ?.match(/^Bearer (\S+)$/i)?.[1];
   if (!bearer || bearer.length > 8192)
-    return json({ error: "Sign in to Famora." }, 401);
+    return json({ error: t("Sign in to Famora.") }, 401);
   if (
     Number(request.headers.get("content-length") ?? 0) >
     4 * 1024 * 1024 + 64 * 1024
   )
-    return json({ error: "Choose a file smaller than 4 MB." }, 413);
+    return json({ error: t("Choose a file smaller than 4 MB.") }, 413);
   return withNativeAuth(bearer, async () => {
     try {
       const access = await getAccessState();
@@ -144,8 +161,8 @@ async function handle(request: NextRequest, context: Context) {
           {
             error:
               access.status === "denied"
-                ? "This account does not have family access."
-                : "Your session has expired.",
+                ? t("This account does not have family access.")
+                : t("Your session has expired."),
           },
           access.status === "denied" ? 403 : 401,
         );
@@ -187,13 +204,16 @@ async function handle(request: NextRequest, context: Context) {
             role: access.displayRole,
             permissions,
             preferences,
-            preferenceSections,
-            modules: Object.fromEntries(
-              Object.entries(modules).filter(
-                ([, m]) =>
-                  permissions.includes(m.read) &&
-                  features.find((f) => f.key === m.feature)?.enabled !== false,
+            preferenceSections: localized(preferenceSections, t),
+            modules: localized(
+              Object.fromEntries(
+                Object.entries(modules).filter(
+                  ([, m]) =>
+                    permissions.includes(m.read) &&
+                    features.find((f) => f.key === m.feature)?.enabled !== false,
+                ),
               ),
+              t,
             ),
             features,
           });
@@ -201,7 +221,7 @@ async function handle(request: NextRequest, context: Context) {
         if (resource === "workspace")
           return json({
             ...(await loadWorkspace(kindOf(id))),
-            config: modules[kindOf(id)],
+            config: localized(modules[kindOf(id)], t),
           });
         if (resource === "search")
           return json(
@@ -235,7 +255,7 @@ async function handle(request: NextRequest, context: Context) {
             where: { familyId: access.familyId },
           });
           if (settings?.chatEnabled === false)
-            return json({ error: "Family chat is disabled." }, 403);
+            return json({ error: t("Family chat is disabled.") }, 403);
           const conversationId = await getOrCreateFamilyChatConversation(
             access.familyId,
             access.memberId,
@@ -275,7 +295,7 @@ async function handle(request: NextRequest, context: Context) {
           });
           const active = id && conversations.find((c) => c.id === id);
           if (id && !active)
-            return json({ error: "Conversation not available." }, 404);
+            return json({ error: t("Conversation not available.") }, 404);
           const messages = active
             ? await prisma.message.findMany({
                 where: { conversationId: id, deletedAt: null },
@@ -361,7 +381,7 @@ async function handle(request: NextRequest, context: Context) {
           const form = await formBody(request);
           const file = form.get("file");
           if (!(file instanceof File) || file.size > 4 * 1024 * 1024)
-            return json({ error: "Choose a file smaller than 4 MB." }, 400);
+            return json({ error: t("Choose a file smaller than 4 MB.") }, 400);
           const voice = form.get("voice") === "true";
           const staged = await createUploadStaging(
             file.name,
@@ -377,7 +397,7 @@ async function handle(request: NextRequest, context: Context) {
               new Uint8Array(await file.arrayBuffer()),
               { contentType: file.type },
             );
-          if (uploaded.error) return json({ error: "Upload failed." }, 400);
+          if (uploaded.error) return json({ error: t("Upload failed.") }, 400);
           return json({ path: staged.data.path, fileName: file.name });
         }
         if (resource === "action") {
@@ -453,20 +473,20 @@ async function handle(request: NextRequest, context: Context) {
               );
               break;
             default:
-              return json({ error: "Unknown action." }, 400);
+              return json({ error: t("Unknown action.") }, 400);
           }
           return json(result ?? { success: true });
         }
       }
-      return json({ error: "Not found." }, 404);
+      return json({ error: t("Not found.") }, 404);
     } catch (error) {
       if (error instanceof PayloadTooLarge)
-        return json({ error: "Choose a file smaller than 4 MB." }, 413);
+        return json({ error: t("Choose a file smaller than 4 MB.") }, 413);
       if (error instanceof SyntaxError)
-        return json({ error: "Invalid JSON request." }, 400);
+        return json({ error: t("Invalid JSON request.") }, 400);
       if (error instanceof z.ZodError)
         return json(
-          { error: error.issues[0]?.message ?? "Invalid request." },
+          { error: t(error.issues[0]?.message ?? "Invalid request.") },
           400,
         );
       const message = error instanceof Error ? error.message : "";
@@ -474,7 +494,7 @@ async function handle(request: NextRequest, context: Context) {
         return json({ error: message }, 403);
       console.error("Mobile API request failed", request.method, path[0]);
       return json(
-        { error: "Could not complete this request. Please try again." },
+        { error: t("Could not complete this request. Please try again.") },
         500,
       );
     }

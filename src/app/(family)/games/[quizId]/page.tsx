@@ -11,12 +11,17 @@ import { QuizCover, quizAccent } from "@/components/games/visuals";
 import { QUIZ_LANGUAGES } from "@/lib/games/constants";
 import { GameError } from "@/server/games/access";
 import { getQuiz, signQuizImages, type QuizDetail } from "@/server/queries/games";
+import { getT } from "@/lib/i18n/server";
 
-export const metadata = { title: "Quiz · Playroom" };
+export async function generateMetadata() {
+  const t = await getT();
+  return { title: t("Quiz · Playroom") };
+}
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export default async function QuizDetailsPage({ params }: { params: Promise<{ quizId: string }> }) {
+  const t = await getT();
   const { quizId } = await params;
   if (!UUID.test(quizId)) notFound();
   let quiz: QuizDetail;
@@ -33,8 +38,7 @@ export default async function QuizDetailsPage({ params }: { params: Promise<{ qu
   return (
     <div className="space-y-8">
       <Link href="/games/library" className="inline-flex items-center gap-1.5 text-[13px] text-muted-foreground hover:text-foreground">
-        <ArrowLeft className="size-4" aria-hidden /> Quiz library
-      </Link>
+        <ArrowLeft className="size-4" aria-hidden /> {" "}{t("Quiz library")}</Link>
 
       <section data-accent={accent} className="play-tab overflow-hidden rounded-3xl border border-border bg-card">
         <div className="grid md:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]">
@@ -49,8 +53,8 @@ export default async function QuizDetailsPage({ params }: { params: Promise<{ qu
             <div className="flex items-start justify-between gap-3">
               <div className="space-y-1.5">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-[13px] font-medium text-[var(--pa)]">{quiz.categoryLabel}</span>
-                  {quiz.status === "DRAFT" ? <Badge variant="warning">Draft</Badge> : null}
+                  <span className="text-[13px] font-medium text-[var(--pa)]">{t(quiz.categoryLabel)}</span>
+                  {quiz.status === "DRAFT" ? <Badge variant="warning">{t("Draft")}</Badge> : null}
                 </div>
                 <h1 className="text-[26px] font-semibold leading-tight tracking-[-0.01em]">{quiz.title}</h1>
               </div>
@@ -68,23 +72,27 @@ export default async function QuizDetailsPage({ params }: { params: Promise<{ qu
             <dl className="flex flex-wrap gap-x-5 gap-y-2 text-[13px] text-muted-foreground">
               <div className="flex items-center gap-1.5">
                 <ListOrdered className="size-4" aria-hidden />
-                <dt className="sr-only">Questions</dt>
-                <dd>{quiz.questionCount} question{quiz.questionCount === 1 ? "" : "s"}</dd>
+                <dt className="sr-only">{t("Questions")}</dt>
+                <dd>
+                  {quiz.questionCount === 1
+                    ? t("{count} question", { count: quiz.questionCount })
+                    : t("{count} questions", { count: quiz.questionCount })}
+                </dd>
               </div>
               <div className="flex items-center gap-1.5">
                 <Clock3 className="size-4" aria-hidden />
-                <dt className="sr-only">Estimated duration</dt>
-                <dd>{formatDuration(quiz.estimatedSeconds)}</dd>
+                <dt className="sr-only">{t("Estimated duration")}</dt>
+                <dd>{formatDuration(quiz.estimatedSeconds, t)}</dd>
               </div>
               <div className="flex items-center gap-1.5">
                 <Globe2 className="size-4" aria-hidden />
-                <dt className="sr-only">Language</dt>
+                <dt className="sr-only">{t("Language")}</dt>
                 <dd>{language}</dd>
               </div>
               <div className="flex items-center gap-1.5">
                 <UserRound className="size-4" aria-hidden />
-                <dt className="sr-only">Created by</dt>
-                <dd>{quiz.isMine ? "You own this quiz" : `Owned by ${quiz.creatorName}`}</dd>
+                <dt className="sr-only">{t("Created by")}</dt>
+                <dd>{quiz.isMine ? t("You own this quiz") : t("Owned by {name}", { name: quiz.creatorName })}</dd>
               </div>
             </dl>
             <div className="mt-auto flex flex-wrap gap-2 pt-2">
@@ -96,15 +104,14 @@ export default async function QuizDetailsPage({ params }: { params: Promise<{ qu
                   rel="noopener"
                   className="inline-flex h-9 items-center gap-2 rounded-md border border-input bg-card px-3.5 text-sm font-medium hover:bg-muted"
                 >
-                  <Pencil className="size-4" aria-hidden /> Edit quiz
-                </Link>
+                  <Pencil className="size-4" aria-hidden /> {" "}{t("Edit quiz")}</Link>
               ) : null}
             </div>
             {quiz.status === "DRAFT" ? (
               <p className="text-[13px] text-muted-foreground">
                 {quiz.isMine
-                  ? "Drafts are visible only to you and anyone you let edit it. Publish it to host a game."
-                  : "This draft was shared with you for editing. Publish it to host a game."}
+                  ? t("Drafts are visible only to you and anyone you let edit it. Publish it to host a game.")
+                  : t("This draft was shared with you for editing. Publish it to host a game.")}
               </p>
             ) : null}
           </div>
@@ -114,10 +121,9 @@ export default async function QuizDetailsPage({ params }: { params: Promise<{ qu
       <section className="space-y-4" aria-labelledby="questions-heading">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h2 id="questions-heading" className="text-[17px] font-semibold">
-            Questions
-          </h2>
+            {t("Questions")}</h2>
           <p className="text-[13px] text-muted-foreground">
-            {quiz.includesAnswers ? "Correct answers are marked. Only people who can edit this quiz see them." : "Answers stay hidden until you play."}
+            {quiz.includesAnswers ? t("Correct answers are marked. Only people who can edit this quiz see them.") : t("Answers stay hidden until you play.")}
           </p>
         </div>
         {quiz.questions.length ? (
@@ -133,7 +139,7 @@ export default async function QuizDetailsPage({ params }: { params: Promise<{ qu
                 />
                 {question.explanation ? (
                   <p className="px-2 text-[12.5px] text-muted-foreground">
-                    <span className="font-medium text-foreground">Explanation: </span>
+                    <span className="font-medium text-foreground">{t("Explanation:")}</span>
                     {question.explanation}
                   </p>
                 ) : null}
@@ -143,8 +149,10 @@ export default async function QuizDetailsPage({ params }: { params: Promise<{ qu
         ) : (
           <p className="rounded-2xl border border-dashed border-border px-5 py-8 text-center text-sm text-muted-foreground">
             {quiz.canPreview
-              ? "This quiz has no questions yet."
-              : `${quiz.creatorName} keeps the questions private until you play.`}
+              ? t("This quiz has no questions yet.")
+              : t("{name} keeps the questions private until you play.", {
+                  name: quiz.creatorName,
+                })}
           </p>
         )}
       </section>

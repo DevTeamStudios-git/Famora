@@ -1,12 +1,14 @@
 // Player-eye preview of one question: what a participant's phone shows.
 // Used by the builder and the quiz details page. Correct answers are only
 // marked when `showCorrect` is set (people who may edit the quiz).
+"use client";
 
 import { Check, Clock3, ListChecks } from "lucide-react";
 
 import { OPTION_LABELS, type QuestionType } from "@/lib/games/constants";
 import { OPTION_ACCENTS } from "@/components/games/editor/model";
 import { cn } from "@/lib/utils";
+import { useT } from "@/lib/i18n/client";
 
 export type PreviewQuestion = {
   type: QuestionType;
@@ -30,6 +32,7 @@ export function QuestionPreview({
   showCorrect?: boolean;
   className?: string;
 }) {
+  const t = useT();
   const multi = question.type === "MULTIPLE_SELECT";
   return (
     <div
@@ -37,27 +40,25 @@ export function QuestionPreview({
         "mx-auto flex w-full max-w-[360px] flex-col gap-4 rounded-[28px] border border-border bg-background p-4 shadow-[0_18px_40px_-24px_rgb(0_0_0/0.45)]",
         className,
       )}
-      aria-label={`Player preview of question ${index + 1}`}
+      aria-label={t("Player preview of question {number}", { number: index + 1 })}
     >
       <div className="flex items-center justify-between text-[12px] text-muted-foreground">
         <span className="font-medium tabular-nums">
-          Question {index + 1} of {Math.max(total, index + 1)}
+          {t("Question {number} of {total}", { number: index + 1, total: Math.max(total, index + 1) })}
         </span>
         <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 tabular-nums">
-          <Clock3 className="size-3.5" aria-hidden /> {question.timeLimitSeconds}s
-        </span>
+          <Clock3 className="size-3.5" aria-hidden /> {t("{seconds}s", { seconds: question.timeLimitSeconds })}</span>
       </div>
       {question.imageUrl ? (
         // eslint-disable-next-line @next/next/no-img-element -- signed Storage URL
         <img src={question.imageUrl} alt="" className="aspect-video w-full rounded-2xl object-cover" />
       ) : null}
       <p className={cn("text-center text-[18px] font-semibold leading-snug", !question.prompt && "text-muted-foreground")}>
-        {question.prompt || "Your question appears here"}
+        {question.prompt || t("Your question appears here")}
       </p>
       {multi ? (
         <p className="mx-auto inline-flex items-center gap-1.5 rounded-full bg-[var(--play-blue-soft)] px-2.5 py-1 text-[12px] font-medium text-[var(--play-blue)]">
-          <ListChecks className="size-3.5" aria-hidden /> Select all that apply
-        </p>
+          <ListChecks className="size-3.5" aria-hidden /> {" "}{t("Select all that apply")}</p>
       ) : null}
       <ul className="grid gap-2">
         {question.options.map((option, i) => {
@@ -81,12 +82,11 @@ export function QuestionPreview({
                 {OPTION_LABELS[i]}
               </span>
               <span className={cn("flex-1 text-[14.5px] font-medium", !option.text && "text-muted-foreground")}>
-                {option.text || `Answer ${OPTION_LABELS[i]}`}
+                {option.text || t("Answer {label}", { label: OPTION_LABELS[i] })}
               </span>
               {correct ? (
                 <span className="inline-flex items-center gap-1 text-[12px] font-semibold text-[var(--pa)]">
-                  <Check className="size-4" aria-hidden /> Correct
-                </span>
+                  <Check className="size-4" aria-hidden /> {" "}{t("Correct")}</span>
               ) : null}
             </li>
           );
@@ -94,8 +94,7 @@ export function QuestionPreview({
       </ul>
       {multi ? (
         <span className="rounded-xl bg-primary py-2.5 text-center text-[14px] font-medium text-primary-foreground opacity-80" aria-hidden>
-          Submit answers
-        </span>
+          {t("Submit answers")}</span>
       ) : null}
     </div>
   );

@@ -15,10 +15,15 @@ import {
   listRecentGames,
   signQuizImages,
 } from "@/server/queries/games";
+import { getT } from "@/lib/i18n/server";
 
-export const metadata = { title: "Playroom" };
+export async function generateMetadata() {
+  const t = await getT();
+  return { title: t("Playroom") };
+}
 
 export default async function PlayroomPage() {
+  const t = await getT();
   let access;
   try {
     access = await requireGameAccess("games.read");
@@ -43,10 +48,39 @@ export default async function PlayroomPage() {
   }, {});
 
   const quickActions = [
-    canCreate && { href: "/games/create", newTab: true, title: "Create quiz", body: "Write questions about anything, or anyone.", icon: PenLine, accent: "coral" },
-    canPlay && { href: "/games/join", newTab: true, title: "Join with code", body: "Enter the six characters on the host's screen.", icon: KeyRound, accent: "teal" },
-    canHost && { href: "/games/library?ready=1", title: "Host a game", body: "Pick a published quiz and open a waiting room.", icon: Presentation, accent: "amber" },
-    { href: "/games/library", title: "Browse family quizzes", body: `${library.length} quiz${library.length === 1 ? "" : "zes"} in your library.`, icon: BookOpenCheck, accent: "blue" },
+    canCreate && {
+      href: "/games/create",
+      newTab: true,
+      title: t("Create quiz"),
+      body: t("Write questions about anything, or anyone."),
+      icon: PenLine,
+      accent: "coral",
+    },
+    canPlay && {
+      href: "/games/join",
+      newTab: true,
+      title: t("Join with code"),
+      body: t("Enter the six characters on the host's screen."),
+      icon: KeyRound,
+      accent: "teal",
+    },
+    canHost && {
+      href: "/games/library?ready=1",
+      title: t("Host a game"),
+      body: t("Pick a published quiz and open a waiting room."),
+      icon: Presentation,
+      accent: "amber",
+    },
+    {
+      href: "/games/library",
+      title: t("Browse family quizzes"),
+      body:
+        library.length === 1
+          ? t("1 quiz in your library.")
+          : t("{count} quizzes in your library.", { count: library.length }),
+      icon: BookOpenCheck,
+      accent: "blue",
+    },
   ].filter(Boolean) as { href: string; newTab?: boolean; title: string; body: string; icon: typeof PenLine; accent: string }[];
 
   return (
@@ -57,26 +91,21 @@ export default async function PlayroomPage() {
           <div className="max-w-xl space-y-4">
             <QuizoraMark className="text-[var(--play-stage-foreground)]" />
             <h1 className="text-[30px] font-semibold leading-[1.1] tracking-[-0.02em] sm:text-[38px]">
-              Make it a game night.
-            </h1>
+              {t("Make it a game night.")}</h1>
             <p className="text-[15px] text-[var(--play-stage-muted)]">
-              Create quizzes, challenge your family and discover who knows everyone best.
-            </p>
+              {t("Create quizzes, challenge your family and discover who knows everyone best.")}</p>
             <div className="flex flex-wrap gap-2 pt-1">
               {canCreate ? (
                 <Link href="/games/create" target="_blank" rel="noopener" className="inline-flex h-10 items-center gap-2 rounded-lg bg-[var(--play-coral)] px-4 text-sm font-medium text-white hover:brightness-110 dark:text-[#141c29]">
-                  <PenLine className="size-4" aria-hidden /> Create a quiz
-                </Link>
+                  <PenLine className="size-4" aria-hidden /> {" "}{t("Create a quiz")}</Link>
               ) : null}
               {canHost ? (
                 <Link href="/games/library?ready=1" className="inline-flex h-10 items-center gap-2 rounded-lg bg-white/10 px-4 text-sm font-medium hover:bg-white/15">
-                  <Presentation className="size-4" aria-hidden /> Host a game
-                </Link>
+                  <Presentation className="size-4" aria-hidden /> {" "}{t("Host a game")}</Link>
               ) : null}
               {canPlay ? (
                 <Link href="/games/join" target="_blank" rel="noopener" className="inline-flex h-10 items-center gap-2 rounded-lg bg-white/10 px-4 text-sm font-medium hover:bg-white/15">
-                  <KeyRound className="size-4" aria-hidden /> Join a game
-                </Link>
+                  <KeyRound className="size-4" aria-hidden /> {" "}{t("Join a game")}</Link>
               ) : null}
             </div>
           </div>
@@ -85,7 +114,7 @@ export default async function PlayroomPage() {
       </section>
 
       <section aria-labelledby="quick-actions" className="space-y-3">
-        <h2 id="quick-actions" className="sr-only">Quick actions</h2>
+        <h2 id="quick-actions" className="sr-only">{t("Quick actions")}</h2>
         <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
           {quickActions.map((action) => (
             <li key={action.href}>
@@ -113,7 +142,7 @@ export default async function PlayroomPage() {
 
       {active.length ? (
         <section className="space-y-3" aria-labelledby="continue-playing">
-          <SectionHeader id="continue-playing" title="Continue playing" />
+          <SectionHeader id="continue-playing" title={t("Continue playing")} />
           <ActiveGamesList games={active} />
         </section>
       ) : null}
@@ -121,11 +150,10 @@ export default async function PlayroomPage() {
       <section className="space-y-3" aria-labelledby="library">
         <SectionHeader
           id="library"
-          title="Quiz library"
+          title={t("Quiz library")}
           action={
             <Link href="/games/library" className="font-medium text-primary hover:underline">
-              View all
-            </Link>
+              {t("View all")}</Link>
           }
         />
         {featured.length ? (
@@ -136,14 +164,12 @@ export default async function PlayroomPage() {
           </div>
         ) : (
           <div className="flex flex-col items-center gap-3 rounded-2xl border border-dashed border-border px-6 py-12 text-center">
-            <p className="text-[15px] font-medium">No quizzes yet</p>
+            <p className="text-[15px] font-medium">{t("No quizzes yet")}</p>
             <p className="max-w-sm text-sm text-muted-foreground">
-              Start with something only your family would know — whose turn it was to walk the dog, or where you went camping last summer.
-            </p>
+              {t("Start with something only your family would know — whose turn it was to walk the dog, or where you went camping last summer.")}</p>
             {canCreate ? (
               <Link href="/games/create" target="_blank" rel="noopener" className="inline-flex h-9 items-center rounded-md bg-primary px-3.5 text-sm font-medium text-primary-foreground hover:bg-primary/90">
-                Create the first quiz
-              </Link>
+                {t("Create the first quiz")}</Link>
             ) : null}
           </div>
         )}
@@ -151,11 +177,11 @@ export default async function PlayroomPage() {
 
       <div className="grid gap-10 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
         <section className="space-y-3" aria-labelledby="recent-games">
-          <SectionHeader id="recent-games" title="Recent games" />
+          <SectionHeader id="recent-games" title={t("Recent games")} />
           <RecentGamesList games={recent} />
         </section>
         <section className="space-y-3" aria-labelledby="categories">
-          <SectionHeader id="categories" title="Categories" />
+          <SectionHeader id="categories" title={t("Categories")} />
           <ul className="flex flex-wrap gap-2">
             {[
               ...categories.builtIn.map((c) => ({ key: c.key, label: c.label })),
@@ -172,7 +198,7 @@ export default async function PlayroomPage() {
                     <span className="flex size-6 items-center justify-center rounded-full bg-[var(--pa-soft)] text-[var(--pa)]">
                       <Icon className="size-3.5" aria-hidden />
                     </span>
-                    {category.label}
+                    {t(category.label)}
                     {counts[category.key] ? (
                       <span className="tabular-nums text-muted-foreground">{counts[category.key]}</span>
                     ) : null}

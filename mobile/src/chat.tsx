@@ -42,6 +42,7 @@ import {
 } from './ui';
 import { download, pickFile, startRecording, stopRecording } from './native';
 
+import { getLocale, t } from './i18n';
 type ChatData = {
   conversationId: string;
   messages: ChatMessage[];
@@ -201,7 +202,7 @@ export function ChatScreen() {
       const uploaded = await Promise.all(
         queuedFiles.map(async file => {
           if (file.size && file.size > 4 * 1024 * 1024)
-            throw new Error('Choose a chat file smaller than 4 MB.');
+            throw new Error(t('Choose a chat file smaller than 4 MB.'));
           const form = new FormData();
           form.append('file', {
             uri: file.uri,
@@ -291,11 +292,11 @@ export function ChatScreen() {
     >
       <View style={{ paddingHorizontal: 20, paddingTop: 16, gap: 12 }}>
         <View style={styles.row}>
-          <Label large>Family chat</Label>
+          <Label large>{t('Family chat')}</Label>
           <View style={{ flex: 1 }} />
           <View style={[styles.row, { gap: 6 }]}>
             <Icon name="dot" color={c.success} size={12} />
-            <Label muted>Live</Label>
+            <Label muted>{t('Live')}</Label>
           </View>
         </View>
         <View style={styles.wrap}>
@@ -340,21 +341,22 @@ export function ChatScreen() {
             <Empty
               title={
                 filter === 'all'
-                  ? 'Start the conversation'
-                  : `No ${filter} messages`
+                  ? t('Start the conversation')
+                  : filter === 'pinned'
+                  ? t('No pinned messages')
+                  : t('No saved messages')
               }
-              body="Your family’s messages will appear here."
+              body={t('Your family’s messages will appear here.')}
             />
           )
         }
         renderItem={({ item: message }) => (
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={`${
-              message.sender?.displayName || 'Family member'
-            }: ${
-              message.deletedAt ? 'Message removed' : message.body
-            }. Hold for message options.`}
+            accessibilityLabel={t('{name}: {message}. Hold for message options.', {
+              name: message.sender?.displayName || t('Family member'),
+              message: message.deletedAt ? t('Message removed') : message.body,
+            })}
             onLongPress={() => {
               if (!message.pending && !message.deletedAt) setSelected(message);
             }}
@@ -377,7 +379,7 @@ export function ChatScreen() {
             >
               {!message.isMine ? (
                 <Text style={{ color: c.primary, fontWeight: '600' }}>
-                  {message.sender?.displayName || 'Family member'}
+                  {message.sender?.displayName || t('Family member')}
                 </Text>
               ) : null}
               {message.replyTo ? (
@@ -389,7 +391,7 @@ export function ChatScreen() {
                   }}
                 >
                   <Label muted>
-                    {message.replyTo.sender?.displayName || 'Reply'}
+                    {message.replyTo.sender?.displayName || t('Reply')}
                   </Label>
                   <Text
                     numberOfLines={2}
@@ -400,7 +402,7 @@ export function ChatScreen() {
                 </View>
               ) : null}
               <Label>
-                {message.deletedAt ? 'Message removed' : message.body}
+                {message.deletedAt ? t('Message removed') : message.body}
               </Label>
               {!message.deletedAt
                 ? message.attachments.map(attachment => (
@@ -433,11 +435,11 @@ export function ChatScreen() {
                         }}
                       >
                         {attachment.mimeType.startsWith('audio/')
-                          ? `Play voice message${
+                          ? `${t('Play voice message')}${
                               message.voiceDurationMs
                                 ? ` · ${Math.round(
                                     message.voiceDurationMs / 1000,
-                                  )}s`
+                                  )} s`
                                 : ''
                             }`
                           : attachment.fileName}
@@ -463,15 +465,15 @@ export function ChatScreen() {
               <Text
                 style={{ color: c.muted, fontSize: 11, textAlign: 'right' }}
               >
-                {message.isPinned ? 'Pinned · ' : ''}
-                {message.isSavedByMe ? 'Saved · ' : ''}
+                {message.isPinned ? `${t('Pinned')} · ` : ''}
+                {message.isSavedByMe ? `${t('Saved')} · ` : ''}
                 {message.pending
-                  ? 'Sending…'
-                  : new Date(message.createdAt).toLocaleTimeString(undefined, {
+                  ? t('Sending…')
+                  : new Date(message.createdAt).toLocaleTimeString(getLocale(), {
                       hour: 'numeric',
                       minute: '2-digit',
                     })}
-                {message.editedAt ? ' · edited' : ''}
+                {message.editedAt ? ` · ${t('edited')}` : ''}
               </Text>
             </View>
           </Pressable>
@@ -483,7 +485,7 @@ export function ChatScreen() {
             {Object.values(typing)
               .map(entry => entry.name)
               .join(', ')}{' '}
-            typing…
+            {t('typing…')}
           </Label>
         </View>
       ) : null}
@@ -502,12 +504,12 @@ export function ChatScreen() {
             <View style={styles.row}>
               <View style={{ flex: 1 }}>
                 <Text numberOfLines={1} style={{ color: c.muted }}>
-                  Replying to {reply.sender?.displayName}: {reply.body}
+                  {t('Replying to')} {reply.sender?.displayName}: {reply.body}
                 </Text>
               </View>
               <IconButton
                 icon="close"
-                label="Cancel reply"
+                label={t('Cancel reply')}
                 onPress={() => setReply(null)}
               />
             </View>
@@ -515,7 +517,7 @@ export function ChatScreen() {
           {recording ? (
             <View style={[styles.row, { gap: 8 }]}>
               <Icon name="dot" color={c.danger} size={14} />
-              <Label>Recording voice message… Tap Stop to send.</Label>
+              <Label>{t('Recording voice message… Tap Stop to send.')}</Label>
             </View>
           ) : null}
           {attachments.length ? (
@@ -530,7 +532,7 @@ export function ChatScreen() {
                     )
                   }
                 >
-                  {file.name} · Remove
+                  {file.name} {t('· Remove')}
                 </Button>
               ))}
             </View>
@@ -545,7 +547,7 @@ export function ChatScreen() {
                     if (file) {
                       if (file.size > 4 * 1024 * 1024)
                         throw new Error(
-                          'Choose a chat file smaller than 4 MB.',
+                          t('Choose a chat file smaller than 4 MB.'),
                         );
                       setAttachments(current => [...current, file]);
                     }
@@ -557,7 +559,7 @@ export function ChatScreen() {
             </Button>
             <View style={{ flex: 1 }}>
               <Input
-                placeholder="Message your family"
+                placeholder={t('Message your family')}
                 value={body}
                 onChangeText={type}
               />
@@ -570,7 +572,7 @@ export function ChatScreen() {
                 void send();
               }}
             >
-              Send
+              {t('Send')}
             </Button>
           </View>
           <Button
@@ -580,12 +582,12 @@ export function ChatScreen() {
               void record();
             }}
           >
-            {recording ? 'Stop and send voice' : 'Record voice message'}
+            {recording ? t('Stop and send voice') : t('Record voice message')}
           </Button>
         </View>
       ) : null}
       {selected ? (
-        <Sheet title="Message options" onClose={() => setSelected(null)}>
+        <Sheet title={t('Message options')} onClose={() => setSelected(null)}>
           <Label>{selected.body}</Label>
           {can('chat.send') ? (
             <Button
@@ -595,7 +597,7 @@ export function ChatScreen() {
                 setSelected(null);
               }}
             >
-              Reply
+              {t('Reply')}
             </Button>
           ) : null}
           {can('chat.react') ? (
@@ -619,7 +621,7 @@ export function ChatScreen() {
               void messageAction('save', selected);
             }}
           >
-            {selected.isSavedByMe ? 'Unsave' : 'Save message'}
+            {selected.isSavedByMe ? t('Unsave') : t('Save message')}
           </Button>
           {can('chat.pin_any_message') ? (
             <Button
@@ -628,7 +630,7 @@ export function ChatScreen() {
                 void messageAction('pin', selected);
               }}
             >
-              {selected.isPinned ? 'Unpin' : 'Pin message'}
+              {selected.isPinned ? t('Unpin') : t('Pin message')}
             </Button>
           ) : null}
           {selected.isMine && can('chat.edit_own') ? (
@@ -639,7 +641,7 @@ export function ChatScreen() {
                 setSelected(null);
               }}
             >
-              Edit message
+              {t('Edit message')}
             </Button>
           ) : null}
           {(selected.isMine && can('chat.edit_own')) ||
@@ -652,18 +654,18 @@ export function ChatScreen() {
                 )
               }
             >
-              Delete message
+              {t('Delete message')}
             </Button>
           ) : null}
         </Sheet>
       ) : null}
       {editing ? (
         <FormModal
-          title="Edit message"
+          title={t('Edit message')}
           fields={[
             {
               name: 'body',
-              label: 'Message',
+              label: t('Message'),
               type: 'textarea',
               required: true,
             },
@@ -755,7 +757,7 @@ export function DMScreen({
   if (!id)
     return (
       <ScrollViewWrapper loading={loading && !!data} refresh={refresh}>
-        <Label large>Direct messages</Label>
+        <Label large>{t('Direct messages')}</Label>
         <ErrorBanner
           message={error}
           retry={() => {
@@ -765,11 +767,11 @@ export function DMScreen({
         {session?.permissions.includes('dms.send') ? (
           <Card>
             <Choice
-              label="Family member"
+              label={t('Family member')}
               value={target}
               onChange={setTarget}
               options={[
-                { value: '', label: 'Choose a member' },
+                { value: '', label: t('Choose a member') },
                 ...(data?.members || []).map(member => ({
                   value: member.id,
                   label: member.user.displayName,
@@ -786,7 +788,7 @@ export function DMScreen({
                   .finally(() => setBusy(false));
               }}
             >
-              Start conversation
+              {t('Start conversation')}
             </Button>
           </Card>
         ) : null}
@@ -809,7 +811,7 @@ export function DMScreen({
                   {conversation.members
                     .filter(member => member.memberId !== session?.memberId)
                     .map(member => member.member.user.displayName)
-                    .join(', ') || 'Conversation'}
+                    .join(', ') || t('Conversation')}
                 </Label>
               </View>
             </Card>
@@ -817,8 +819,8 @@ export function DMScreen({
         ))}
         {!loading && !data?.conversations.length ? (
           <Empty
-            title="A private place to talk"
-            body="Choose a family member to start a conversation."
+            title={t('A private place to talk')}
+            body={t('Choose a family member to start a conversation.')}
           />
         ) : null}
       </ScrollViewWrapper>
@@ -834,7 +836,7 @@ export function DMScreen({
             .find(conversation => conversation.id === id)
             ?.members.filter(member => member.memberId !== session?.memberId)
             .map(member => member.member.user.displayName)
-            .join(', ') || 'Direct message'}
+            .join(', ') || t('Direct message')}
         </Label>
         <ErrorBanner
           message={error}
@@ -865,8 +867,8 @@ export function DMScreen({
             <Busy />
           ) : (
             <Empty
-              title="Say hello"
-              body="Only the participants can read this conversation."
+              title={t('Say hello')}
+              body={t('Only the participants can read this conversation.')}
             />
           )
         }
@@ -890,7 +892,7 @@ export function DMScreen({
             <Label>{message.body}</Label>
             <Text style={{ color: c.muted, fontSize: 11 }}>
               {message.id.startsWith('pending-')
-                ? 'Sending…'
+                ? t('Sending…')
                 : new Date(message.createdAt).toLocaleTimeString(undefined, {
                     hour: 'numeric',
                     minute: '2-digit',
@@ -913,7 +915,7 @@ export function DMScreen({
         >
           <View style={{ flex: 1 }}>
             <Input
-              placeholder="Write a private message"
+              placeholder={t('Write a private message')}
               value={body}
               onChangeText={setBody}
             />
@@ -924,7 +926,7 @@ export function DMScreen({
               void send();
             }}
           >
-            Send
+            {t('Send')}
           </Button>
         </View>
       ) : null}

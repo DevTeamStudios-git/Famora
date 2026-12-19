@@ -30,6 +30,8 @@ import { extensionForVoiceMime } from "@/lib/validation/attachments";
 import { cn } from "@/lib/utils";
 import type { ChatMessage } from "@/server/queries/chat";
 import { toast } from "sonner";
+import { useT } from "@/lib/i18n/client";
+import type { Translator } from "@/lib/i18n/types";
 
 export type ComposerSendPayload = {
   body: string;
@@ -65,22 +67,32 @@ type SpeechRecognitionLike = {
   onerror: ((event: { error: string }) => void) | null;
 };
 
-const DICTATION_ERROR_MESSAGES: Record<string, string> = {
-  "not-allowed":
-    "Microphone permission was denied. Please allow microphone access to use voice typing.",
-  "no-speech":
-    "No speech was detected. Please try speaking closer to the microphone.",
-  "audio-capture":
-    "Microphone unavailable. Please check your microphone is connected and not in use.",
-  network:
-    "Speech recognition service is unreachable. Please check your connection.",
-  aborted: "Voice typing was cancelled.",
-  "service-not-allowed":
-    "Speech recognition isn't available right now. Please try again later.",
-  "bad-grammar": "Speech recognition grammar error. Please try again.",
-  "language-not-supported":
-    "The selected language isn't supported for voice typing.",
-};
+function dictationErrorMessage(code: string, t: Translator): string {
+  switch (code) {
+    case "not-allowed":
+      return t(
+        "Microphone permission was denied. Please allow microphone access to use voice typing.",
+      );
+    case "no-speech":
+      return t("No speech was detected. Please try speaking closer to the microphone.");
+    case "audio-capture":
+      return t(
+        "Microphone unavailable. Please check your microphone is connected and not in use.",
+      );
+    case "network":
+      return t("Speech recognition service is unreachable. Please check your connection.");
+    case "aborted":
+      return t("Voice typing was cancelled.");
+    case "service-not-allowed":
+      return t("Speech recognition isn't available right now. Please try again later.");
+    case "bad-grammar":
+      return t("Speech recognition grammar error. Please try again.");
+    case "language-not-supported":
+      return t("The selected language isn't supported for voice typing.");
+    default:
+      return t("Voice typing encountered an error. Please try again.");
+  }
+}
 
 const MAX_RECOGNITION_RESTARTS = 1;
 
@@ -96,7 +108,7 @@ function getSpeechRecognition(): SpeechRecognitionLike | null {
 
 export function MessageComposer({
   enterToSend = true,
-  placeholder = "Message the family…",
+  placeholder,
   disabled,
   disabledReason,
   replyingTo,
@@ -104,6 +116,8 @@ export function MessageComposer({
   onSend,
   onTypingChange,
 }: MessageComposerProps) {
+  const t = useT();
+  const resolvedPlaceholder = placeholder ?? t("Message the family…");
   const [value, setValue] = React.useState("");
   const [sending, setSending] = React.useState(false);
   const [dictating, setDictating] = React.useState(false);
@@ -164,7 +178,7 @@ export function MessageComposer({
     const trimmed = value.trim();
     if (sending || disabled) return;
     if (upload.isUploading) {
-      toast.error("Wait for attachments to finish uploading.");
+      toast.error(t("Wait for attachments to finish uploading."));
       return;
     }
     if (!trimmed && upload.readyToSend.length === 0) return;
@@ -194,13 +208,13 @@ export function MessageComposer({
     stopDictation();
     const accessToken = await getUploadAccessToken();
     if (!accessToken) {
-      toast.error("You need to be signed in to send a voice message.");
+      toast.error(t("You need to be signed in to send a voice message."));
       return;
     }
     const fileName = `voice-message.${extensionForVoiceMime(blob.type)}`;
     const staging = await createUploadStaging(fileName, "VOICE");
     if (!staging.ok) {
-      toast.error(staging.error);
+      toast.error(t(staging.error));
       return;
     }
     const path = staging.data.path;
@@ -210,10 +224,11 @@ export function MessageComposer({
         path,
         file: blob,
         accessToken,
+        t,
         onProgress: () => {},
       }).promise;
     } catch {
-      toast.error("Couldn't upload the voice message. Please try again.");
+      toast.error(t("Couldn't upload the voice message. Please try again."));
       void cancelUploadStaging(path);
       return;
     }
@@ -285,9 +300,7 @@ export function MessageComposer({
       setValue(next);
     };
     recognition.onerror = (event) => {
-      const errorMsg =
-        DICTATION_ERROR_MESSAGES[event.error] ??
-        "Voice typing encountered an error. Please try again.";
+      const errorMsg = dictationErrorMessage(event.error, t);
       setDictationError(errorMsg);
       recognition.abort();
       setDictating(false);
@@ -380,8 +393,7 @@ export function MessageComposer({
     >
       {dragActive ? (
         <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-lg border-2 border-dashed border-primary bg-background/80 text-sm font-medium text-primary">
-          Drop to attach
-        </div>
+          {t("Drop to attach")}</div>
       ) : null}
 
       {replyingTo ? (
@@ -389,19 +401,19 @@ export function MessageComposer({
           <div className="flex min-w-0 items-center gap-2 text-muted-foreground">
             <CornerUpLeft className="h-3.5 w-3.5 shrink-0" aria-hidden />
             <span className="truncate">
-              Replying to{" "}
+              {t("Replying to")}{" "}
               <span className="font-medium text-foreground">
-                {replyingTo.sender?.displayName ?? "a deleted member"}
+                {replyingTo.sender?.displayName ?? t("a deleted member")}
               </span>
               {": "}
-              {replyingTo.body || "(message removed)"}
+              {replyingTo.body || t("(message removed)")}
             </span>
           </div>
           <button
             type="button"
             onClick={onCancelReply}
             className="shrink-0 rounded-full p-1 hover:bg-accent"
-            aria-label="Cancel reply"
+            aria-label={t("Cancel reply")}
           >
             <X className="h-3.5 w-3.5" />
           </button>
@@ -410,7 +422,7 @@ export function MessageComposer({
 
       {disabled ? (
         <p className="px-1 pb-2 text-xs text-muted-foreground">
-          {disabledReason ?? "You can't send messages here."}
+          {disabledReason ?? t("You can't send messages here.")}
         </p>
       ) : null}
 
@@ -423,7 +435,7 @@ export function MessageComposer({
             type="button"
             onClick={() => setDictationError(null)}
             className="ml-auto shrink-0 rounded p-0.5 hover:bg-destructive/20 text-destructive/70"
-            aria-label="Dismiss error"
+            aria-label={t("Dismiss error")}
           >
             <X className="h-3.5 w-3.5" />
           </button>
@@ -434,14 +446,12 @@ export function MessageComposer({
         <div className="mb-2 flex items-start gap-2 rounded-lg bg-muted/50 border border-muted/30 px-3 py-2 text-xs text-muted-foreground">
           <Globe className="h-3.5 w-3.5 shrink-0 mt-0.5" aria-hidden />
           <span>
-            Voice typing uses your browser&apos;s speech recognition service.
-            Audio processing may be handled by your browser/provider.
-          </span>
+            {t("Voice typing uses your browser's speech recognition service. Audio processing may be handled by your browser/provider.")}</span>
           <button
             type="button"
             onClick={() => setShowDictationPrivacy(false)}
             className="ml-auto shrink-0 rounded p-0.5 hover:bg-muted"
-            aria-label="Dismiss"
+            aria-label={t("Dismiss")}
           >
             <X className="h-3.5 w-3.5" />
           </button>
@@ -471,8 +481,8 @@ export function MessageComposer({
           size="icon"
           disabled={actionsDisabled}
           onClick={() => fileInputRef.current?.click()}
-          aria-label="Attach a file"
-          title="Attach a file"
+          aria-label={t("Attach a file")}
+          title={t("Attach a file")}
         >
           <Paperclip className="h-4 w-4" aria-hidden />
         </Button>
@@ -483,7 +493,7 @@ export function MessageComposer({
           onKeyDown={handleKeyDown}
           onPaste={handlePaste}
           onBlur={() => onTypingChange?.(false)}
-          placeholder={placeholder}
+          placeholder={resolvedPlaceholder}
           disabled={disabled || sending || dictating}
           rows={1}
           className={cn(
@@ -501,17 +511,17 @@ export function MessageComposer({
                 }}
                 className="h-7 px-2 py-1 text-xs bg-background border border-input rounded-md focus:outline-none focus:ring-1 focus:ring-ring disabled:opacity-50"
                 disabled={actionsDisabled || dictating}
-                aria-label="Voice typing language"
+                aria-label={t("Voice typing language")}
               >
-                <option value="auto">Automatic</option>
-                <option value="en-US">English (US)</option>
-                <option value="en-CA">English (Canada)</option>
-                <option value="fr-CA">Français (Canada)</option>
-                <option value="es-ES">Español (España)</option>
-                <option value="es-MX">Español (México)</option>
-                <option value="de-DE">Deutsch</option>
-                <option value="it-IT">Italiano</option>
-                <option value="pt-BR">Português (Brasil)</option>
+                <option value="auto">{t("Automatic")}</option>
+                <option value="en-US">{t("English (US)")}</option>
+                <option value="en-CA">{t("English (Canada)")}</option>
+                <option value="fr-CA">{t("Français (Canada)")}</option>
+                <option value="es-ES">{t("Español (España)")}</option>
+                <option value="es-MX">{t("Español (México)")}</option>
+                <option value="de-DE">{t("Deutsch")}</option>
+                <option value="it-IT">{t("Italiano")}</option>
+                <option value="pt-BR">{t("Português (Brasil)")}</option>
                 <option value="ja-JP">日本語</option>
                 <option value="ko-KR">한국어</option>
                 <option value="zh-CN">中文 (简体)</option>
@@ -528,7 +538,7 @@ export function MessageComposer({
                 }
                 onClick={() => (dictating ? stopDictation() : startDictation())}
                 aria-label={
-                  dictating ? "Stop voice input" : "Start voice input"
+                  dictating ? t("Stop voice input") : t("Start voice input")
                 }
               >
                 {dictating ? (
@@ -547,7 +557,7 @@ export function MessageComposer({
                 variant="ghost"
                 size="iconSm"
                 disabled={actionsDisabled}
-                aria-label="Insert emoji"
+                aria-label={t("Insert emoji")}
               >
                 <Smile className="h-4 w-4" aria-hidden />
               </Button>
@@ -561,7 +571,7 @@ export function MessageComposer({
               disabled={actionsDisabled || upload.isUploading}
               loading={sending}
               onClick={() => void handleSend()}
-              aria-label="Send message"
+              aria-label={t("Send message")}
             >
               <Send className="h-4 w-4" aria-hidden />
             </Button>
@@ -576,8 +586,8 @@ export function MessageComposer({
       </div>
       <p className="mt-1 px-1 text-[11px] text-muted-foreground">
         {dictating
-          ? "Listening… editing is paused while dictating"
-          : "Enter to send · Shift + Enter for a new line"}
+          ? t("Listening… editing is paused while dictating")
+          : t("Enter to send · Shift + Enter for a new line")}
       </p>
     </div>
   );

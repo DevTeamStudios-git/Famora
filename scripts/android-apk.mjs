@@ -41,6 +41,8 @@ if (!existsSync(path.join(mobile, 'node_modules', 'react-native', 'package.json'
   else if (!windows) run('npm', ['ci'], mobile);
   else throw new Error('npm CLI not found. Install Node.js with npm or run npm ci inside the mobile folder first.');
 }
+// App translations come from the web's message files (src/lib/i18n/messages).
+run(process.execPath, [path.join(root, 'scripts', 'i18n-mobile.mjs')], root);
 mkdirSync(path.join(mobile, 'src', 'generated'), {recursive: true});
 function writeIfChanged(file, content) {
   if (!existsSync(file) || readFileSync(file, 'utf8') !== content) writeFileSync(file, content);

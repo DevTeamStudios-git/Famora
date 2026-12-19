@@ -13,10 +13,15 @@ import { PageHeader } from "@/components/core/page-header";
 import { EmptyState } from "@/components/core/empty-state";
 import { ChatRoom } from "@/components/chat/chat-room";
 import { preferencesForUser } from "@/server/queries/preferences";
+import { getT } from "@/lib/i18n/server";
 
-export const metadata: Metadata = { title: "Family Chat" };
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getT();
+  return { title: t("Family Chat") };
+}
 
 export default async function ChatPage() {
+  const t = await getT();
   const access = await getAccessState();
   if (access.status !== "authorized") {
     redirect(access.status === "unauthenticated" ? "/login" : "/access-denied");
@@ -31,21 +36,21 @@ export default async function ChatPage() {
     return (
       <>
         <PageHeader
-          title="Family Chat"
-          description="Realtime family messaging."
+          title={t("Family Chat")}
+          description={t("Realtime family messaging.")}
         />
         <div className="mt-6">
           <EmptyState
             icon={MessageSquareOff}
             title={
               chatEnabled
-                ? "No access to Family Chat"
-                : "Family Chat is disabled"
+                ? t("No access to Family Chat")
+                : t("Family Chat is disabled")
             }
             description={
               chatEnabled
-                ? "You don't have permission to view Family Chat."
-                : "A Family Chief or Co-Chief has turned this tool off for now."
+                ? t("You don't have permission to view Family Chat.")
+                : t("A Family Chief or Co-Chief has turned this tool off for now.")
             }
           />
         </div>
@@ -64,8 +69,8 @@ export default async function ChatPage() {
   return (
     <div className="flex h-full flex-col gap-4">
       <PageHeader
-        title="Family Chat"
-        description="Realtime family messaging."
+        title={t("Family Chat")}
+        description={t("Realtime family messaging.")}
       />
       <ChatRoom
         enterToSend={preferences.chat?.enterToSend !== false}
@@ -74,7 +79,7 @@ export default async function ChatPage() {
         conversationId={conversationId}
         viewer={{
           memberId,
-          displayName: viewer?.displayName ?? "You",
+          displayName: viewer?.displayName ?? t("You"),
         }}
         initialMessages={messages}
         permissions={{

@@ -3,6 +3,7 @@
 import * as React from "react";
 import { FileText, Download } from "lucide-react";
 import type { ChatAttachment } from "@/server/queries/chat";
+import { useT } from "@/lib/i18n/client";
 
 function formatSize(bytes: number): string {
   if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
@@ -14,6 +15,7 @@ export function AttachmentList({
 }: {
   attachments?: ChatAttachment[];
 }) {
+  const t = useT();
   if (attachments.length === 0) return null;
 
   const media = attachments.filter(
@@ -33,8 +35,7 @@ export function AttachmentList({
                 key={a.id}
                 className="flex aspect-square items-center justify-center rounded-lg bg-muted text-xs text-muted-foreground"
               >
-                Unavailable
-              </div>
+                {t("Unavailable")}</div>
             ) : a.category === "IMAGE" ? (
               <a
                 key={a.id}

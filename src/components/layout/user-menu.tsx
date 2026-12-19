@@ -14,6 +14,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { useT } from "@/lib/i18n/client";
 
 export type ShellUser = {
   name: string;
@@ -28,6 +29,7 @@ type UserMenuProps = {
 };
 
 export function UserMenu({ user }: UserMenuProps) {
+  const t = useT();
   const router = useRouter();
 
   async function handleSignOut() {
@@ -40,7 +42,7 @@ export function UserMenu({ user }: UserMenuProps) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="icon" className="rounded-full p-0" aria-label="Account menu">
+        <Button variant="ghost" size="icon" className="rounded-full p-0" aria-label={t("Account menu")}>
           <Avatar className="h-8 w-8">
             {user.avatarUrl ? (
               <AvatarImage src={user.avatarUrl} alt={user.name} />
@@ -55,24 +57,20 @@ export function UserMenu({ user }: UserMenuProps) {
             <span className="text-sm font-medium text-foreground">{user.name}</span>
             <span className="text-xs text-muted-foreground">{user.email}</span>
             <span className="mt-1 text-xs text-muted-foreground">
-              {user.displayRoleLabel}
+              {t(user.displayRoleLabel)}
             </span>
           </div>
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
         <DropdownMenuItem onSelect={() => router.push("/settings/profile")}>
-          <User /> My Profile
-        </DropdownMenuItem>
+          <User /> {" "}{t("My Profile")}</DropdownMenuItem>
         <DropdownMenuItem onSelect={() => router.push("/settings/role")}>
-          <ShieldCheck /> My Role &amp; Permissions
-        </DropdownMenuItem>
+          <ShieldCheck /> {" "}{t("My Role & Permissions")}</DropdownMenuItem>
         <DropdownMenuItem onSelect={() => router.push("/settings")}>
-          <Settings /> Settings
-        </DropdownMenuItem>
+          <Settings /> {" "}{t("Settings")}</DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem className="text-destructive focus:text-destructive" onSelect={handleSignOut}>
-          <LogOut /> Sign out
-        </DropdownMenuItem>
+          <LogOut /> {" "}{t("Sign out")}</DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   );

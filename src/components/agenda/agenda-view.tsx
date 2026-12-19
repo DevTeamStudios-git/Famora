@@ -77,6 +77,7 @@ import {
 import { packIntervals, blockStyle } from "@/lib/agenda/layout";
 import { exportSchedule, scheduleMatches } from "@/lib/agenda/tempo-family";
 import { FamilyBookView, FamilyTimeFinder } from "@/components/agenda/family-planner";
+import { useT } from "@/lib/i18n/client";
 
 type ViewMode = "day" | "week" | "month" | "year" | "agenda" | "book";
 
@@ -107,6 +108,7 @@ export function AgendaView({
   };
   defaultView?: ViewMode;
 }) {
+  const t = useT();
   const router = useRouter();
   const [view, setView] = React.useState<ViewMode>(defaultView);
   const [currentDate, setCurrentDate] = React.useState(new Date());
@@ -129,8 +131,16 @@ export function AgendaView({
   const [planningEvents, setPlanningEvents] = React.useState<AgendaEvent[] | null>(null);
   const [planningError, setPlanningError] = React.useState("");
   const DEFAULT_CALENDARS: AgendaEventCategory[] = [
-    { id: "family-default", familyId, name: "Family", color: "#3F684F" },
+    { id: "family-default", familyId, name: t("Family"), color: "#3F684F" },
   ];
+  const viewLabels: Record<ViewMode, string> = {
+    day: t("Day"),
+    week: t("Week"),
+    month: t("Month"),
+    year: t("Year"),
+    agenda: t("Agenda"),
+    book: t("Book"),
+  };
   const displayCategories =
     categories.length > 0 ? categories : DEFAULT_CALENDARS;
   const [visibleCalendars, setVisibleCalendars] = React.useState<Set<string>>(
@@ -209,7 +219,7 @@ export function AgendaView({
           if (active) setEvents(rows);
         })
         .catch(() => {
-          if (active) toast.error("Could not load calendar events.");
+          if (active) toast.error(t("Could not load calendar events."));
         });
     void refresh();
     const interval = window.setInterval(() => {
@@ -219,7 +229,7 @@ export function AgendaView({
       active = false;
       window.clearInterval(interval);
     };
-  }, [rangeStartISO, rangeEndISO]);
+  }, [rangeStartISO, rangeEndISO, t]);
   const openCreate = (date = currentDate, endDate: Date | null = null) => {
     if (permissions.canCreate) {
       setEditingEvent(null);
@@ -251,12 +261,12 @@ export function AgendaView({
       });
       if (!result.ok) {
         setEvents(before);
-        toast.error(result.error);
+        toast.error(t(result.error));
       }
       await refreshEvents();
     } catch {
       setEvents(before);
-      toast.error("Could not move the event. Please try again.");
+      toast.error(t("Could not move the event. Please try again."));
     }
   };
   const dropEvent = (day: Date, hour?: number) => (input: React.DragEvent) => {
@@ -303,8 +313,8 @@ export function AgendaView({
   const resizeHandle = (event: AgendaEvent) =>
     canEditEvent(event) && !event.recurrenceRule ? (
       <button
-        aria-label={`Resize ${event.title}`}
-        title="Drag to resize, or use the up and down arrow keys"
+        aria-label={t("Resize {title}", { title: event.title })}
+        title={t("Drag to resize, or use the up and down arrow keys")}
         className="absolute bottom-0 left-0 right-0 h-2 cursor-ns-resize rounded-b bg-primary/20"
         onClick={(input) => input.stopPropagation()}
         onKeyDown={(input) => {
@@ -450,8 +460,7 @@ export function AgendaView({
         {allDayEvents.length > 0 && (
           <div className="h-12 shrink-0 border-b border-border bg-muted/30 px-2 flex items-center gap-1 overflow-hidden">
             <span className="text-xs font-medium text-muted-foreground w-16 shrink-0">
-              ALL DAY
-            </span>
+              {t("ALL DAY")}</span>
             <div className="flex gap-1 flex-1 overflow-hidden">
               {allDayEvents.map((e) => (
                 <div
@@ -488,7 +497,7 @@ export function AgendaView({
                 {hours.map((h) => (
                   <button
                     key={h}
-                    aria-label={`Create event at ${h}:00`}
+                    aria-label={t("Create event at {time}", { time: `${h}:00` })}
                     disabled={!permissions.canCreate}
                     onClick={() => {
                       const date = new Date(currentDate);
@@ -627,7 +636,10 @@ export function AgendaView({
                       {hours.map((h) => (
                         <button
                           key={h}
-                          aria-label={`Create event ${format(day, "MMM d")} at ${h}:00`}
+                          aria-label={t("Create event {date} at {time}", {
+                            date: format(day, "MMM d"),
+                            time: `${h}:00`,
+                          })}
                           disabled={!permissions.canCreate}
                           onClick={() => {
                             const date = new Date(day);
@@ -744,7 +756,7 @@ export function AgendaView({
                       onClick={() => openCreate(day)}
                       onDragOver={(input) => input.preventDefault()}
                       onDrop={dropEvent(day)}
-                      aria-label={`Create event on ${format(day, "PPP")}`}
+                      aria-label={t("Create event on {date}", { date: format(day, "PPP") })}
                       disabled={!permissions.canCreate}
                       className={cn(
                         "text-xs font-medium",
@@ -765,14 +777,13 @@ export function AgendaView({
                             setSelectedEvent(e);
                           }}
                         >
-                          {e.allDay ? "All day" : formatTime(e.startAt)}{" "}
+                          {e.allDay ? t("All day") : formatTime(e.startAt)}{" "}
                           {e.title}
                         </div>
                       ))}
                       {dayEvents.length > 3 && (
                         <div className="text-xs text-center text-muted-foreground">
-                          +{dayEvents.length - 3} more
-                        </div>
+                          {t("+{count} more", { count: dayEvents.length - 3 })}</div>
                       )}
                     </div>
                   </div>
@@ -800,10 +811,9 @@ export function AgendaView({
         <div className="flex-1 overflow-auto space-y-4 p-4">
           <div className="text-center text-muted-foreground py-12">
             <CalendarDays className="mx-auto h-12 w-12 mb-4 opacity-50" />
-            <p className="text-lg">No events scheduled</p>
+            <p className="text-lg">{t("No events scheduled")}</p>
             <p className="text-sm mt-1">
-              Click &apos;Create&apos; to add your first event
-            </p>
+              {t("Click 'Create' to add your first event")}</p>
           </div>
         </div>
       );
@@ -842,8 +852,7 @@ export function AgendaView({
                           <span className="font-medium">{e.title}</span>
                           {e.allDay && (
                             <span className="text-xs px-1.5 py-0.5 rounded bg-muted text-muted-foreground">
-                              All day
-                            </span>
+                              {t("All day")}</span>
                           )}
                         </div>
                         <div className="flex items-center gap-2 text-sm text-muted-foreground mt-1">
@@ -866,7 +875,7 @@ export function AgendaView({
                           {e.videoCallLink && (
                             <>
                               <Video className="h-3.5 w-3.5" />
-                              <span>Video call</span>
+                              <span>{t("Video call")}</span>
                             </>
                           )}
                         </div>
@@ -927,8 +936,7 @@ export function AgendaView({
                     visibleEvents.filter((e) => isSameMonth(new Date(e.startAt), date))
                       .length
                   }{" "}
-                  events
-                </p>
+                  {t("events")}</p>
               </button>
             ))}
           </div>
@@ -966,7 +974,7 @@ export function AgendaView({
               variant="ghost"
               size="icon"
               onClick={() => setCurrentDate(subMonths(currentDate, 1))}
-              aria-label="Previous month"
+              aria-label={t("Previous month")}
             >
               <ChevronLeft className="h-4 w-4" />
             </Button>
@@ -974,7 +982,7 @@ export function AgendaView({
               variant="ghost"
               size="icon"
               onClick={() => setCurrentDate(addMonths(currentDate, 1))}
-              aria-label="Next month"
+              aria-label={t("Next month")}
             >
               <ChevronRight className="h-4 w-4" />
             </Button>
@@ -1038,7 +1046,7 @@ export function AgendaView({
       case "year":
         return format(currentDate, "yyyy");
       case "agenda":
-        return `Next 30 days from ${format(currentDate, "MMM d")}`;
+        return t("Next 30 days from {date}", { date: format(currentDate, "MMM d") });
       case "book":
         return `${format(currentDate, "MMM d")} – ${format(addDays(currentDate, 1), "MMM d, yyyy")}`;
     }
@@ -1053,16 +1061,15 @@ export function AgendaView({
             size="icon"
             className="h-8 w-8 sm:h-10 sm:w-10"
             onClick={() => setLeftPanelOpen(!leftPanelOpen)}
-            aria-label="Toggle calendar panel"
+            aria-label={t("Toggle calendar panel")}
           >
             <Calendar className="h-4 w-4 sm:h-5 sm:w-5" />
           </Button>
           <div className="hidden sm:flex items-center gap-2">
-            <span className="text-base sm:text-lg font-medium">Family Agenda</span>
+            <span className="text-base sm:text-lg font-medium">{t("Family Agenda")}</span>
             <Separator className="h-6 hidden sm:block" orientation="vertical" />
             <span className="text-base sm:text-lg font-medium text-muted-foreground hidden md:inline">
-              Tempo for families
-            </span>
+              {t("Tempo for families")}</span>
           </div>
         </div>
 
@@ -1075,14 +1082,14 @@ export function AgendaView({
               className="gap-1 h-7 sm:h-9 px-2 sm:px-3 text-xs sm:text-sm"
             >
               <Home className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
-              <span>Today</span>
+              <span>{t("Today")}</span>
             </Button>
             <Button
               variant="ghost"
               size="icon"
               className="h-7 w-7 sm:h-10 sm:w-10"
               onClick={() => navigate(-1)}
-              aria-label="Previous period"
+              aria-label={t("Previous period")}
             >
               <ChevronLeft className="h-4 w-4" />
             </Button>
@@ -1094,7 +1101,7 @@ export function AgendaView({
               size="icon"
               className="h-7 w-7 sm:h-10 sm:w-10"
               onClick={() => navigate(1)}
-              aria-label="Next period"
+              aria-label={t("Next period")}
             >
               <ChevronRight className="h-4 w-4" />
             </Button>
@@ -1105,17 +1112,17 @@ export function AgendaView({
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button
-                aria-label="Calendar view"
+                aria-label={t("Calendar view")}
                 variant="outline"
                 size="sm"
                 className="gap-1 h-7 sm:h-9 px-2 sm:px-3 text-xs sm:text-sm"
               >
                 <Calendar className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
                 <span className="hidden sm:inline">
-                  {view.charAt(0).toUpperCase() + view.slice(1)}
+                  {viewLabels[view]}
                 </span>
                 <span className="sm:hidden">
-                  {view.charAt(0).toUpperCase()}
+                  {viewLabels[view].charAt(0).toUpperCase()}
                 </span>
                 <ChevronDown className="h-3 w-3 sm:h-4 sm:w-4" />
               </Button>
@@ -1134,7 +1141,7 @@ export function AgendaView({
                     {v === "year" && <Calendar className="mr-2 h-4 w-4" />}
                     {v === "agenda" && <List className="mr-2 h-4 w-4" />}
                     {v === "book" && <BookOpen className="mr-2 h-4 w-4" />}
-                    {v.charAt(0).toUpperCase() + v.slice(1)}
+                    {viewLabels[v]}
                   </DropdownMenuItem>
                 ),
               )}
@@ -1142,22 +1149,22 @@ export function AgendaView({
           </DropdownMenu>
 
           <Button
-            aria-label="Create event"
+            aria-label={t("Create event")}
             disabled={!permissions.canCreate}
             onClick={() => openCreate()}
             className="gap-1 sm:gap-2 h-8 sm:h-9 px-2.5 sm:px-3.5 text-[13px] sm:text-sm"
           >
             <Plus className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
-            <span className="hidden sm:inline">Create</span>
-            <span className="sm:hidden">Create</span>
+            <span className="hidden sm:inline">{t("Create")}</span>
+            <span className="sm:hidden">{t("Create")}</span>
           </Button>
         </div>
       </div>
       <div className="flex flex-wrap items-center gap-3 border-b bg-muted/20 px-4 py-3">
-        <div className="relative min-w-48 flex-1"><Search className="absolute left-3 top-3 size-4 text-muted-foreground" /><Input aria-label="Search family events" placeholder="Search this calendar view" value={search} onChange={(event) => setSearch(event.target.value)} className="pl-9" /></div>
-        <select aria-label="Filter by family member" className="h-10 max-w-48 rounded-md border bg-background px-3 text-sm" value={memberFilter} onChange={(event) => setMemberFilter(event.target.value)}><option value="all">Everyone</option><option value={memberId}>My events</option>{members.filter((member) => member.id !== memberId).map((member) => <option key={member.id} value={member.id}>{member.displayName}</option>)}</select>
-        {permissions.canCreate && <Button variant="outline" size="sm" onClick={openPlanner}><CalendarClock className="mr-2 size-4" />Find a time</Button>}
-        <Button variant="ghost" size="sm" onClick={downloadCalendar} disabled={visibleEvents.length === 0}><Download className="mr-2 size-4" />Export view</Button>
+        <div className="relative min-w-48 flex-1"><Search className="absolute left-3 top-3 size-4 text-muted-foreground" /><Input aria-label={t("Search family events")} placeholder={t("Search this calendar view")} value={search} onChange={(event) => setSearch(event.target.value)} className="pl-9" /></div>
+        <select aria-label={t("Filter by family member")} className="h-10 max-w-48 rounded-md border bg-background px-3 text-sm" value={memberFilter} onChange={(event) => setMemberFilter(event.target.value)}><option value="all">{t("Everyone")}</option><option value={memberId}>{t("My events")}</option>{members.filter((member) => member.id !== memberId).map((member) => <option key={member.id} value={member.id}>{member.displayName}</option>)}</select>
+        {permissions.canCreate && <Button variant="outline" size="sm" onClick={openPlanner}><CalendarClock className="mr-2 size-4" />{t("Find a time")}</Button>}
+        <Button variant="ghost" size="sm" onClick={downloadCalendar} disabled={visibleEvents.length === 0}><Download className="mr-2 size-4" />{t("Export view")}</Button>
       </div>
       <div className="flex-1 flex overflow-hidden">
         <aside
@@ -1179,8 +1186,7 @@ export function AgendaView({
             {leftPanelOpen && (
               <div className="space-y-2 pt-2 border-t border-border">
                 <h3 className="text-xs font-medium text-muted-foreground px-2">
-                  Family Calendars
-                </h3>
+                  {t("Family Calendars")}</h3>
                 <div className="space-y-1">
                   {displayCategories.map((cat) => (
                     <label
@@ -1209,26 +1215,23 @@ export function AgendaView({
             {leftPanelOpen && permissions.canManage && (
               <details>
                 <summary className="cursor-pointer text-sm text-primary">
-                  Add calendar
-                </summary>
+                  {t("Add calendar")}</summary>
                 <ActionForm
                   action={async (form) => {
                     const result = await createEventCategory(
                       String(form.get("name")),
                       String(form.get("color")),
                     );
-                    if (!result.ok) return { error: result.error };
+                    if (!result.ok) return { error: t(result.error) };
                     router.refresh();
-                    return { success: "Calendar added." };
+                    return { success: t("Calendar added.") };
                   }}
                 >
                   <label className="block text-sm">
-                    Name
-                    <Input name="name" required maxLength={80} />
+                    {t("Name")}{" "}<Input name="name" required maxLength={80} />
                   </label>
                   <label className="block text-sm">
-                    Color
-                    <Input name="color" type="color" defaultValue="#3F684F" />
+                    {t("Color")}{" "}<Input name="color" type="color" defaultValue="#3F684F" />
                   </label>
                 </ActionForm>
               </details>
@@ -1241,7 +1244,7 @@ export function AgendaView({
                 variant="ghost"
                 size="icon"
                 onClick={() => setLeftPanelOpen(true)}
-                aria-label="Expand calendar panel"
+                aria-label={t("Expand calendar panel")}
               >
                 <ChevronRight className="h-5 w-5" />
               </Button>
@@ -1265,7 +1268,7 @@ export function AgendaView({
                   </h3>
                   <p className="text-sm text-muted-foreground">
                     {selectedEvent.allDay
-                      ? "All day"
+                      ? t("All day")
                       : `${formatTime(selectedEvent.startAt)} - ${formatTime(selectedEvent.endAt)}`}
                   </p>
                 </div>
@@ -1293,8 +1296,7 @@ export function AgendaView({
                       rel="noopener noreferrer"
                       className="text-primary hover:underline"
                     >
-                      Join video call
-                    </a>
+                      {t("Join video call")}</a>
                   </div>
                 )}
                 {selectedEvent.description && (
@@ -1329,8 +1331,7 @@ export function AgendaView({
                   className="flex-1"
                   onClick={() => setSelectedEvent(null)}
                 >
-                  Close
-                </Button>
+                  {t("Close")}</Button>
                 {canEditEvent(selectedEvent) && (
                   <Button
                     variant="default"
@@ -1339,8 +1340,7 @@ export function AgendaView({
                       setShowCreatePopover(true);
                     }}
                   >
-                    Edit
-                  </Button>
+                    {t("Edit")}</Button>
                 )}
               </div>
             </div>
@@ -1351,7 +1351,7 @@ export function AgendaView({
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
           <DialogHeader>
             <DialogTitle>
-              {editingEvent ? "Edit event" : "New event"}
+              {editingEvent ? t("Edit event") : t("New event")}
             </DialogTitle>
           </DialogHeader>
           <EventEditor
@@ -1403,18 +1403,18 @@ export function AgendaView({
                     variant="outline"
                     onClick={async () => {
                       const result = await updateRsvp(selectedEvent.id, rsvp);
-                      if (!result.ok) toast.error(result.error);
+                      if (!result.ok) toast.error(t(result.error));
                       else {
-                        toast.success("Response saved.");
+                        toast.success(t("Response saved."));
                         void refreshEvents();
                       }
                     }}
                   >
                     {rsvp === "YES"
-                      ? "Going"
+                      ? t("Going")
                       : rsvp === "NO"
-                        ? "Not going"
-                        : "Maybe"}
+                        ? t("Not going")
+                        : t("Maybe")}
                   </Button>
                 ))}
               </div>
@@ -1426,8 +1426,7 @@ export function AgendaView({
                     setShowCreatePopover(true);
                   }}
                 >
-                  Edit event
-                </Button>
+                  {t("Edit event")}</Button>
               )}
               <EventDetails
                 key={selectedEvent.id}
@@ -1439,8 +1438,8 @@ export function AgendaView({
         </DialogContent>
       </Dialog>
       <Dialog open={plannerOpen} onOpenChange={setPlannerOpen}>
-        <DialogContent><DialogHeader><DialogTitle>Find a family time</DialogTitle></DialogHeader>
-          {planningError ? <p role="alert" className="text-sm text-destructive">{planningError}</p> : planningEvents ? <FamilyTimeFinder day={currentDate} events={planningEvents} onCreate={(start, end) => { setPlannerOpen(false); openCreate(start, end); }} /> : <p role="status" className="py-8 text-center text-sm text-muted-foreground">Checking the next 30 days…</p>}
+        <DialogContent><DialogHeader><DialogTitle>{t("Find a family time")}</DialogTitle></DialogHeader>
+          {planningError ? <p role="alert" className="text-sm text-destructive">{planningError}</p> : planningEvents ? <FamilyTimeFinder day={currentDate} events={planningEvents} onCreate={(start, end) => { setPlannerOpen(false); openCreate(start, end); }} /> : <p role="status" className="py-8 text-center text-sm text-muted-foreground">{t("Checking the next 30 days…")}</p>}
         </DialogContent>
       </Dialog>
     </div>

@@ -1,4 +1,5 @@
 import type { Field } from "@/lib/workspace";
+import { LOCALE_CODES } from "@/lib/i18n/config";
 export const preferenceSections: Record<
   string,
   { title: string; fields: Field[]; defaults: Record<string, string | boolean> }
@@ -42,11 +43,12 @@ export const preferenceSections: Record<
   },
   notifications: {
     title: "Notifications",
-    fields: ["tasks", "announcements", "dms", "games"].map((name) => ({
-      name,
-      label: `Notify me about ${name}`,
-      type: "checkbox",
-    })),
+    fields: [
+      { name: "tasks", label: "Notify me about tasks", type: "checkbox" },
+      { name: "announcements", label: "Notify me about announcements", type: "checkbox" },
+      { name: "dms", label: "Notify me about dms", type: "checkbox" },
+      { name: "games", label: "Notify me about games", type: "checkbox" },
+    ],
     defaults: { tasks: true, announcements: true, dms: true, games: true },
   },
   agenda: {
@@ -126,12 +128,17 @@ export const preferenceSections: Record<
     title: "Language & Region",
     fields: [
       {
+        name: "locale",
+        label: "App language",
+        options: LOCALE_CODES,
+      },
+      {
         name: "dateFormat",
         label: "Date format",
         options: ["locale", "yyyy-MM-dd", "dd/MM/yyyy", "MM/dd/yyyy"],
       },
     ],
-    defaults: { dateFormat: "locale" },
+    defaults: { locale: "en", dateFormat: "locale" },
   },
 };
 

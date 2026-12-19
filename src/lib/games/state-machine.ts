@@ -247,9 +247,7 @@ export function transition(
       if (snapshot.state !== "LOBBY") return fail("The game has already started.");
       if (snapshot.questionCount < 1) return fail("This quiz has no questions.");
       if (event.playerCount < settings.minPlayers)
-        return fail(
-          `At least ${settings.minPlayers} player${settings.minPlayers === 1 ? "" : "s"} must join before starting.`,
-        );
+        return fail("Not enough players have joined to start the game.");
       return startQuestion(0, { startedAt: now });
 
     case "REVEAL":

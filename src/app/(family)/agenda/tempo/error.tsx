@@ -3,9 +3,11 @@
 import Link from "next/link";
 import { ShieldAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { useT } from "@/lib/i18n/client";
 
 // Production builds strip server error messages, so the copy here is fixed.
 export default function FamilyTempoError({ reset }: { reset: () => void }) {
+  const t = useT();
   return (
     <div
       role="alert"
@@ -13,17 +15,13 @@ export default function FamilyTempoError({ reset }: { reset: () => void }) {
     >
       <ShieldAlert className="size-8 text-indigo-300" />
       <h1 className="text-[26px] font-medium leading-tight">
-        You can&apos;t open Family Tempo
-      </h1>
+        {t("You can't open Family Tempo")}</h1>
       <p className="text-sm text-slate-300">
-        Family Tempo is only visible to family members who are allowed to view
-        the family agenda. Ask a Family Chief to grant you agenda access, or
-        check that the agenda tool is turned on.
-      </p>
+        {t("Family Tempo is only visible to family members who are allowed to view the family agenda. Ask a Family Chief to grant you agenda access, or check that the agenda tool is turned on.")}</p>
       <div className="flex gap-3">
-        <Button onClick={reset}>Try again</Button>
+        <Button onClick={reset}>{t("Try again")}</Button>
         <Button asChild variant="outline">
-          <Link href="/agenda">Back to agenda</Link>
+          <Link href="/agenda">{t("Back to agenda")}</Link>
         </Button>
       </div>
     </div>

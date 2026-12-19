@@ -19,7 +19,6 @@ import {
 import type { HostView } from "@/lib/games/projections";
 import {
   DEFAULT_GAME_SETTINGS,
-  LOCK_EXPLANATIONS,
   SETTING_LOCK_CLASSES,
   isSettingEditable,
   type GameSettingKey,
@@ -27,15 +26,34 @@ import {
 } from "@/lib/games/settings";
 import { cn } from "@/lib/utils";
 import { rerollGameNamesAction, updateGameSettings } from "@/server/actions/game-session";
+import { useT } from "@/lib/i18n/client";
+import type { SettingLockClass, ScoringMode } from "@/lib/games/settings";
 
 type Draft = GameSettings;
 
-const SCORING_HELP: Record<GameSettings["scoringMode"], string> = {
-  STANDARD: "Correct answers earn the question's points plus a bonus for speed.",
-  CLASSIC: "Correct answers earn the question's points. Speed doesn't matter.",
-  RELAXED: "Smaller speed bonus and no streak bonus — friendlier for younger players.",
-  CUSTOM: "Set your own base points, speed bonus and streak bonus.",
-};
+function scoringHelp(mode: ScoringMode, t: (key: string) => string): string {
+  switch (mode) {
+    case "STANDARD":
+      return t("Correct answers earn the question's points plus a bonus for speed.");
+    case "CLASSIC":
+      return t("Correct answers earn the question's points. Speed doesn't matter.");
+    case "RELAXED":
+      return t("Smaller speed bonus and no streak bonus — friendlier for younger players.");
+    case "CUSTOM":
+      return t("Set your own base points, speed bonus and streak bonus.");
+  }
+}
+
+function lockExplanation(lock: SettingLockClass, t: (key: string) => string): string {
+  switch (lock) {
+    case "LOBBY_ONLY":
+      return t("Locked once the game starts so scoring, order, timing, language and player names stay fair.");
+    case "BETWEEN_QUESTIONS":
+      return t("Can only be changed between questions.");
+    case "ANYTIME":
+      return t("Can be changed at any time.");
+  }
+}
 
 export function SettingsPanel({
   open,
@@ -48,6 +66,7 @@ export function SettingsPanel({
   view: HostView;
   onSaved: (view: HostView) => void;
 }) {
+  const t = useT();
   const [draft, setDraft] = useState<Draft>(view.settings);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [pending, start] = useTransition();
@@ -76,9 +95,9 @@ export function SettingsPanel({
     start(async () => {
       const patch = Object.fromEntries(changed.map((k) => [k, draft[k]]));
       const result = await updateGameSettings({ sessionId: view.sessionId, settings: patch });
-      if (!result.ok) return void toast.error(result.error);
+      if (!result.ok) return void toast.error(t(result.error));
       if (result.data.role === "HOST") onSaved(result.data);
-      toast.success("Game settings saved.");
+      toast.success(t("Game settings saved."));
       setConfirmDiscard(false);
       onOpenChange(false);
     });
@@ -95,9 +114,9 @@ export function SettingsPanel({
   const reroll = () =>
     start(async () => {
       const result = await rerollGameNamesAction({ sessionId: view.sessionId });
-      if (!result.ok) return void toast.error(result.error);
+      if (!result.ok) return void toast.error(t(result.error));
       if (result.data.role === "HOST") onSaved(result.data);
-      toast.success("Everyone has a new name.");
+      toast.success(t("Everyone has a new name."));
     });
 
   const field = { state, draft, set };
@@ -106,31 +125,31 @@ export function SettingsPanel({
     <Dialog open={open} onOpenChange={(next) => (next ? onOpenChange(true) : close())}>
       <DialogContent className="max-h-[92dvh] gap-0 overflow-y-auto p-0 sm:max-w-2xl">
         <DialogHeader className="sticky top-0 z-10 border-b border-border bg-popover px-5 py-4 sm:px-6">
-          <DialogTitle>Game settings</DialogTitle>
+          <DialogTitle>{t("Game settings")}</DialogTitle>
           <DialogDescription>
             {state === "LOBBY"
-              ? "Everything can be changed until you start the game."
-              : "Some settings are locked now that the game has started."}
+              ? t("Everything can be changed until you start the game.")
+              : t("Some settings are locked now that the game has started.")}
           </DialogDescription>
         </DialogHeader>
 
         <div className="space-y-7 px-5 py-5 sm:px-6">
-          <Section title="Player identity">
-            <Row label="Player names" setting="nameMode" {...field}>
+          <Section title={t("Player identity")}>
+            <Row label={t("Player names")} setting="nameMode" {...field}>
               <Segmented
-                label="Player names"
+                label={t("Player names")}
                 value={draft.nameMode}
                 onChange={(v) => set("nameMode", v)}
                 options={[
-                  { value: "RANDOM", label: "Randomized" },
-                  { value: "FAMILY", label: "Family names" },
+                  { value: "RANDOM", label: t("Randomized") },
+                  { value: "FAMILY", label: t("Family names") },
                 ]}
               />
             </Row>
             <p className="text-[12.5px] text-muted-foreground">
               {draft.nameMode === "RANDOM"
-                ? "Players get a fun name like “Curious Panda” for this game. Only you see who is who."
-                : "Players appear with their Famora name and photo."}
+                ? t("Players get a fun name like “Curious Panda” for this game. Only you see who is who.")
+                : t("Players appear with their Famora name and photo.")}
             </p>
             {view.settings.nameMode === "RANDOM" && draft.nameMode === "RANDOM" ? (
               <div className="flex flex-wrap items-center gap-3">
@@ -140,41 +159,40 @@ export function SettingsPanel({
                   onClick={reroll}
                   disabled={pending || state !== "LOBBY" || view.playerCount === 0}
                 >
-                  <Dices aria-hidden /> Re-roll names
-                </Button>
+                  <Dices aria-hidden /> {" "}{t("Re-roll names")}</Button>
                 <span className="text-[12.5px] text-muted-foreground">
-                  {state === "LOBBY" ? "Gives every player a new random name." : "Names are locked once the game starts."}
+                  {state === "LOBBY" ? t("Gives every player a new random name.") : t("Names are locked once the game starts.")}
                 </span>
               </div>
             ) : null}
           </Section>
 
-          <Section title="Language">
-            <Row label="Quiz language" setting="language" {...field}>
+          <Section title={t("Language")}>
+            <Row label={t("Quiz language")} setting="language" {...field}>
               <Segmented
-                label="Quiz language"
+                label={t("Quiz language")}
                 value={draft.language}
                 onChange={(v) => set("language", v)}
                 options={QUIZ_LANGUAGES.map((l) => ({ value: l.code, label: l.nativeLabel }))}
               />
             </Row>
-            <p className="text-[12.5px] text-muted-foreground">Labels the language of the questions. Quiz content is never translated.</p>
+            <p className="text-[12.5px] text-muted-foreground">{t("Labels the language of the questions. Quiz content is never translated.")}</p>
           </Section>
 
-          <Section title="Gameplay">
-            <Row label="Timer" setting="timerMode" {...field}>
+          <Section title={t("Gameplay")}>
+            <Row label={t("Timer")} setting="timerMode" {...field}>
               <Segmented
-                label="Timer"
+                label={t("Timer")}
                 value={draft.timerMode}
                 onChange={(v) => set("timerMode", v)}
                 options={[
-                  { value: "PER_QUESTION", label: "Each question's own" },
-                  { value: "GLOBAL", label: "Same for all" },
+                  { value: "PER_QUESTION", label: t("Each question's own") },
+                  { value: "GLOBAL", label: t("Same for all") },
                 ]}
               />
             </Row>
             {draft.timerMode === "GLOBAL" ? (
-              <Row label="Seconds per question" setting="timerSeconds" {...field}>
+              <Row label={t("Seconds per question")} setting="timerSeconds" {...field}>
                 <NumberField
                   className="w-24"
                   value={draft.timerSeconds}
@@ -182,89 +200,89 @@ export function SettingsPanel({
                   max={MAX_TIME_LIMIT_SECONDS}
                   onCommit={(v) => set("timerSeconds", v)}
                   disabled={!isSettingEditable("timerSeconds", state)}
-                  aria-label="Seconds per question"
+                  aria-label={t("Seconds per question")}
                 />
               </Row>
             ) : null}
-            <Toggle label="Shuffle questions" setting="shuffleQuestions" {...field} />
-            <Toggle label="Shuffle answers" setting="shuffleAnswers" {...field} />
-            <Row label="Reveal answers" setting="revealMode" {...field}>
+            <Toggle label={t("Shuffle questions")} setting="shuffleQuestions" {...field} />
+            <Toggle label={t("Shuffle answers")} setting="shuffleAnswers" {...field} />
+            <Row label={t("Reveal answers")} setting="revealMode" {...field}>
               <Segmented
-                label="Reveal answers"
+                label={t("Reveal answers")}
                 value={draft.revealMode}
                 onChange={(v) => set("revealMode", v)}
                 options={[
-                  { value: "AUTO", label: "Automatically" },
-                  { value: "MANUAL", label: "When I choose" },
+                  { value: "AUTO", label: t("Automatically") },
+                  { value: "MANUAL", label: t("When I choose") },
                 ]}
               />
             </Row>
-            <Toggle label="Show explanations after each answer" setting="showExplanations" {...field} />
-            <Row label="Leaderboard" setting="leaderboardFrequency" {...field}>
+            <Toggle label={t("Show explanations after each answer")} setting="showExplanations" {...field} />
+            <Row label={t("Leaderboard")} setting="leaderboardFrequency" {...field}>
               <Segmented
-                label="Leaderboard"
+                label={t("Leaderboard")}
                 value={draft.leaderboardFrequency}
                 onChange={(v) => set("leaderboardFrequency", v)}
                 options={[
-                  { value: "EVERY", label: "After every question" },
-                  { value: "EVERY_TWO", label: "Every 2 questions" },
-                  { value: "END", label: "Only at the end" },
+                  { value: "EVERY", label: t("After every question") },
+                  { value: "EVERY_TWO", label: t("Every 2 questions") },
+                  { value: "END", label: t("Only at the end") },
                 ]}
               />
             </Row>
           </Section>
 
-          <Section title="Scoring">
-            <Row label="Scoring" setting="scoringMode" {...field}>
+          <Section title={t("Scoring")}>
+            <Row label={t("Scoring")} setting="scoringMode" {...field}>
               <Segmented
-                label="Scoring"
+                label={t("Scoring")}
                 value={draft.scoringMode}
                 onChange={(v) => set("scoringMode", v)}
                 options={[
-                  { value: "STANDARD", label: "Standard" },
-                  { value: "CLASSIC", label: "Classic" },
-                  { value: "RELAXED", label: "Relaxed" },
-                  { value: "CUSTOM", label: "Custom" },
+                  { value: "STANDARD", label: t("Standard") },
+                  { value: "CLASSIC", label: t("Classic") },
+                  { value: "RELAXED", label: t("Relaxed") },
+                  { value: "CUSTOM", label: t("Custom") },
                 ]}
               />
             </Row>
-            <p className="text-[12.5px] text-muted-foreground">{SCORING_HELP[draft.scoringMode]}</p>
+            <p className="text-[12.5px] text-muted-foreground">{scoringHelp(draft.scoringMode, t)}</p>
             {draft.scoringMode === "CUSTOM" ? (
               <div className="grid gap-3 sm:grid-cols-2">
-                <Num label="Base points" setting="customBasePoints" min={0} max={2000} {...field} />
-                <Num label="Speed bonus (%)" setting="customSpeedBonusPercent" min={0} max={100} {...field} />
-                <Num label="Streak bonus (points)" setting="customStreakBonusPoints" min={0} max={500} {...field} />
-                <Num label="Streak bonus cap (answers)" setting="customStreakCap" min={1} max={10} {...field} />
+                <Num label={t("Base points")} setting="customBasePoints" min={0} max={2000} {...field} />
+                <Num label={t("Speed bonus (%)")} setting="customSpeedBonusPercent" min={0} max={100} {...field} />
+                <Num label={t("Streak bonus (points)")} setting="customStreakBonusPoints" min={0} max={500} {...field} />
+                <Num label={t("Streak bonus cap (answers)")} setting="customStreakCap" min={1} max={10} {...field} />
               </div>
             ) : null}
           </Section>
 
-          <Section title="Participation">
+          <Section title={t("Participation")}>
             <div className="grid gap-3 sm:grid-cols-2">
-              <Num label="Minimum players" setting="minPlayers" min={MIN_PLAYERS_LIMIT} max={MAX_PLAYERS_LIMIT} {...field} />
-              <Num label="Maximum players" setting="maxPlayers" min={MIN_PLAYERS_LIMIT} max={MAX_PLAYERS_LIMIT} {...field} />
+              <Num label={t("Minimum players")} setting="minPlayers" min={MIN_PLAYERS_LIMIT} max={MAX_PLAYERS_LIMIT} {...field} />
+              <Num label={t("Maximum players")} setting="maxPlayers" min={MIN_PLAYERS_LIMIT} max={MAX_PLAYERS_LIMIT} {...field} />
             </div>
-            <Toggle label="Let players rejoin after disconnecting" setting="allowReconnect" {...field} />
-            <Toggle label="Move on automatically after each answer" setting="autoAdvance" {...field} />
+            <Toggle label={t("Let players rejoin after disconnecting")} setting="allowReconnect" {...field} />
+            <Toggle label={t("Move on automatically after each answer")} setting="autoAdvance" {...field} />
             {draft.autoAdvance ? (
-              <Num label="Seconds before moving on" setting="autoAdvanceSeconds" min={3} max={30} {...field} />
+              <Num label={t("Seconds before moving on")} setting="autoAdvanceSeconds" min={3} max={30} {...field} />
             ) : null}
-            <Toggle label="Allow pausing between questions" setting="allowPause" {...field} />
+            <Toggle label={t("Allow pausing between questions")} setting="allowPause" {...field} />
           </Section>
 
-          <Section title="Presentation">
-            <Toggle label="Sound effects" setting="sound" {...field} />
-            <Toggle label="Transition sounds" setting="transitionSounds" {...field} />
-            <Toggle label="Countdown ticks" setting="countdownSound" {...field} />
-            <Toggle label="Animations" setting="animations" {...field} />
-            <Row label="Display" setting="displayMode" {...field}>
+          <Section title={t("Presentation")}>
+            <Toggle label={t("Sound effects")} setting="sound" {...field} />
+            <Toggle label={t("Transition sounds")} setting="transitionSounds" {...field} />
+            <Toggle label={t("Countdown ticks")} setting="countdownSound" {...field} />
+            <Toggle label={t("Animations")} setting="animations" {...field} />
+            <Row label={t("Display")} setting="displayMode" {...field}>
               <Segmented
-                label="Display"
+                label={t("Display")}
                 value={draft.displayMode}
                 onChange={(v) => set("displayMode", v)}
                 options={[
-                  { value: "STANDARD", label: "Standard" },
-                  { value: "PRESENTATION", label: "Presentation (big screen)" },
+                  { value: "STANDARD", label: t("Standard") },
+                  { value: "PRESENTATION", label: t("Presentation (big screen)") },
                 ]}
               />
             </Row>
@@ -274,28 +292,23 @@ export function SettingsPanel({
         <DialogFooter className="sticky bottom-0 z-10 flex-col gap-2 border-t border-border bg-popover px-5 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-6">
           {confirmDiscard ? (
             <div role="alert" className="flex w-full flex-wrap items-center justify-between gap-2">
-              <span className="text-[13.5px]">Discard your unsaved changes?</span>
+              <span className="text-[13.5px]">{t("Discard your unsaved changes?")}</span>
               <span className="flex gap-2">
                 <Button variant="ghost" size="sm" onClick={() => setConfirmDiscard(false)}>
-                  Keep editing
-                </Button>
+                  {t("Keep editing")}</Button>
                 <Button variant="destructive" size="sm" onClick={() => close(true)}>
-                  Discard
-                </Button>
+                  {t("Discard")}</Button>
               </span>
             </div>
           ) : (
             <>
               <Button variant="ghost" size="sm" onClick={reset} disabled={pending}>
-                <RotateCcw aria-hidden /> Reset to defaults
-              </Button>
+                <RotateCcw aria-hidden /> {" "}{t("Reset to defaults")}</Button>
               <span className="flex gap-2 max-sm:w-full max-sm:[&>*]:flex-1">
                 <Button variant="outline" onClick={() => close()} disabled={pending}>
-                  Cancel
-                </Button>
+                  {t("Cancel")}</Button>
                 <Button onClick={save} loading={pending} disabled={!dirty}>
-                  Save settings
-                </Button>
+                  {t("Save settings")}</Button>
               </span>
             </>
           )}
@@ -321,11 +334,13 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 }
 
 function LockNote({ setting, state }: { setting: GameSettingKey; state: SessionState }) {
+  const t = useT();
   if (isSettingEditable(setting, state)) return null;
+  const explanation = lockExplanation(SETTING_LOCK_CLASSES[setting], t);
   return (
-    <span className="flex items-center gap-1 text-[12px] text-muted-foreground" title={LOCK_EXPLANATIONS[SETTING_LOCK_CLASSES[setting]]}>
+    <span className="flex items-center gap-1 text-[12px] text-muted-foreground" title={explanation}>
       <Lock className="size-3" aria-hidden />
-      <span>{LOCK_EXPLANATIONS[SETTING_LOCK_CLASSES[setting]]}</span>
+      <span>{explanation}</span>
     </span>
   );
 }

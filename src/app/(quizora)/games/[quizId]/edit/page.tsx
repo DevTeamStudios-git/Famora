@@ -4,8 +4,12 @@ import { QuizEditor } from "@/components/games/editor/quiz-editor";
 import { editorCategories, loadEditorQuiz } from "@/components/games/editor/load";
 import { PlayroomUnavailable } from "@/components/games/playroom-unavailable";
 import { GameError } from "@/server/games/access";
+import { getT } from "@/lib/i18n/server";
 
-export const metadata = { title: "Edit quiz · Playroom" };
+export async function generateMetadata() {
+  const t = await getT();
+  return { title: t("Edit quiz · Playroom") };
+}
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 

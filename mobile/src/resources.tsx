@@ -46,6 +46,7 @@ import {
   usePalette,
 } from './ui';
 
+import { LOCALES, LOCALE_LABELS, t } from './i18n';
 export type Navigate = (route: Route) => void;
 export function navigatePath(path: string, navigate: Navigate) {
   if (path.startsWith('/admin'))
@@ -103,16 +104,18 @@ export function HomeScreen({ navigate }: { navigate: Navigate }) {
             day: 'numeric',
           })}
         </Label>
-        <Label large>A little more together.</Label>
+        <Label large>{t('A little more together.')}</Label>
         <Label muted>
-          Hi {session?.user.displayName.split(' ')[0]}, welcome to{' '}
-          {session?.family.name}.
+          {t('Hi {name}, welcome to {family}.', {
+            name: session?.user.displayName.split(' ')[0] ?? '',
+            family: session?.family.name ?? '',
+          })}
         </Label>
       </View>
       <ErrorBanner message={error} />
       {can('agenda.read') ? (
         <Card>
-          <Label style={styles.sectionTitle}>Coming up</Label>
+          <Label style={styles.sectionTitle}>{t('Coming up')}</Label>
           {events?.slice(0, 4).map(event => (
             <Row
               key={`${event.id}-${event.startAt}`}
@@ -129,18 +132,18 @@ export function HomeScreen({ navigate }: { navigate: Navigate }) {
               }
             />
           ))}
-          {!events?.length ? <Label muted>No upcoming events.</Label> : null}
+          {!events?.length ? <Label muted>{t('No upcoming events.')}</Label> : null}
         </Card>
       ) : null}
       {session?.modules.tasks ? (
         <Card>
           <View style={[styles.row, { justifyContent: 'space-between' }]}>
-            <Label style={styles.sectionTitle}>Open tasks</Label>
+            <Label style={styles.sectionTitle}>{t('Open tasks')}</Label>
             <Button
               quiet
               onPress={() => navigate({ name: 'workspace', kind: 'tasks' })}
             >
-              View all
+              {t('View all')}
             </Button>
           </View>
           {openTasks.slice(0, 4).map(item => (
@@ -152,13 +155,13 @@ export function HomeScreen({ navigate }: { navigate: Navigate }) {
             />
           ))}
           {!openTasks.length ? (
-            <Label muted>Your task list is clear.</Label>
+            <Label muted>{t('Your task list is clear.')}</Label>
           ) : null}
         </Card>
       ) : null}
       {announcements?.items.length ? (
         <Card>
-          <Label style={styles.sectionTitle}>Announcements</Label>
+          <Label style={styles.sectionTitle}>{t('Announcements')}</Label>
           {announcements.items.slice(0, 3).map(item => (
             <Row
               key={item.id}
@@ -171,7 +174,7 @@ export function HomeScreen({ navigate }: { navigate: Navigate }) {
           ))}
         </Card>
       ) : null}
-      <Label style={styles.sectionTitle}>Shortcuts</Label>
+      <Label style={styles.sectionTitle}>{t('Shortcuts')}</Label>
       <Card style={{ paddingVertical: 4, gap: 0 }}>
         {Object.entries(session?.modules || {}).map(([kind, tool], index) => (
           <Pressable
@@ -213,19 +216,19 @@ export function SearchScreen({ navigate }: { navigate: Navigate }) {
       contentContainerStyle={styles.content}
       keyboardShouldPersistTaps="handled"
     >
-      <Label large>Search Famora</Label>
+      <Label large>{t('Search Famora')}</Label>
       <Input
-        label="Search your family"
-        placeholder="Tasks, notes, files and events"
+        label={t('Search your family')}
+        placeholder={t('Tasks, notes, files and events')}
         value={query}
         onChangeText={setQuery}
       />
       <ErrorBanner message={error} />
-      {loading && !data ? <Busy text="Searching…" /> : null}
+      {loading && !data ? <Busy text={t('Searching…')} /> : null}
       {committed.length < 2 ? (
         <Empty
-          title="Find it in one place"
-          body="Type at least two characters to search your family workspace."
+          title={t('Find it in one place')}
+          body={t('Type at least two characters to search your family workspace.')}
         />
       ) : null}
       {data?.map(item => (
@@ -238,7 +241,7 @@ export function SearchScreen({ navigate }: { navigate: Navigate }) {
         </Card>
       ))}
       {committed.length >= 2 && !loading && !data?.length ? (
-        <Empty title="No matches" body="Try a different name or keyword." />
+        <Empty title={t('No matches')} body={t('Try a different name or keyword.')} />
       ) : null}
     </ScrollView>
   );
@@ -272,14 +275,14 @@ export function NotificationsScreen({ navigate }: { navigate: Navigate }) {
       }
     >
       <View style={[styles.row, { justifyContent: 'space-between' }]}>
-        <Label large>Notifications</Label>
+        <Label large>{t('Notifications')}</Label>
         <Button
           quiet
           onPress={() => {
             void read();
           }}
         >
-          Read all
+          {t('Read all')}
         </Button>
       </View>
       <ErrorBanner message={error} />
@@ -309,8 +312,8 @@ export function NotificationsScreen({ navigate }: { navigate: Navigate }) {
       ))}
       {!loading && !data?.length ? (
         <Empty
-          title="You’re all caught up"
-          body="Family updates will appear here."
+          title={t('You’re all caught up')}
+          body={t('Family updates will appear here.')}
         />
       ) : null}
     </ScrollView>
@@ -338,7 +341,7 @@ export function MembersScreen() {
         />
       }
     >
-      <Label large>Your family</Label>
+      <Label large>{t('Your family')}</Label>
       <ErrorBanner message={error} />
       {loading && !data ? <Busy /> : null}
       {data?.map(member => (
@@ -350,15 +353,15 @@ export function MembersScreen() {
             />
             <View style={{ flex: 1 }}>
               <Label>{member.user.displayName}</Label>
-              <Label muted>{member.displayRole.replaceAll('_', ' ')}</Label>
+              <Label muted>{t(member.displayRole.replaceAll('_', ' '))}</Label>
             </View>
           </View>
         </Card>
       ))}
       {!loading && !error && data?.length === 0 ? (
         <Empty
-          title="No members to show yet"
-          body="Family members appear here after their first sign-in."
+          title={t('No members to show yet')}
+          body={t('Family members appear here after their first sign-in.')}
         />
       ) : null}
     </ScrollView>
@@ -387,15 +390,19 @@ export function SettingsScreen({
     setEditor(null);
   };
   const profileFields: Field[] = [
-    { name: 'displayName', label: 'Display name', required: true },
-    { name: 'phone', label: 'Phone' },
-    { name: 'bio', label: 'About you', type: 'textarea' },
-    { name: 'birthday', label: 'Birthday', type: 'date' },
-    { name: 'timezone', label: 'Time zone' },
-    { name: 'language', label: 'Language' },
+    { name: 'displayName', label: t('Display name'), required: true },
+    { name: 'phone', label: t('Phone') },
+    { name: 'bio', label: t('About you'), type: 'textarea' },
+    { name: 'birthday', label: t('Birthday'), type: 'date' },
+    { name: 'timezone', label: t('Time zone') },
+    {
+      name: 'language',
+      label: t('Language'),
+      choices: LOCALES.map(code => ({ value: code, label: LOCALE_LABELS[code] })),
+    },
     {
       name: 'avatarUpload',
-      label: 'Profile photo (JPEG, PNG or WebP)',
+      label: t('Profile photo (JPEG, PNG or WebP)'),
       type: 'file',
     },
   ];
@@ -411,7 +418,7 @@ export function SettingsScreen({
   return (
     <>
       <ScrollView contentContainerStyle={styles.content}>
-        <Label large>{selected?.title || 'Settings'}</Label>
+        <Label large>{selected?.title || t('Settings')}</Label>
         {selected ? (
           <Card>
             <Label>{selected.title}</Label>
@@ -427,7 +434,7 @@ export function SettingsScreen({
               />
             ))}
             <Button onPress={() => setEditor(section!)}>
-              Edit preferences
+              {t('Edit preferences')}
             </Button>
           </Card>
         ) : (
@@ -445,11 +452,11 @@ export function SettingsScreen({
                 </View>
               </View>
               <Button secondary onPress={() => setProfile(true)}>
-                Edit profile
+                {t('Edit profile')}
               </Button>
             </Card>
             <Card>
-              <Label style={styles.sectionTitle}>Your preferences</Label>
+              <Label style={styles.sectionTitle}>{t('Your preferences')}</Label>
               {Object.entries(session?.preferenceSections || {}).map(
                 ([key, config]) => (
                   <Row
@@ -461,43 +468,41 @@ export function SettingsScreen({
               )}
             </Card>
             <Card>
-              <Label style={styles.sectionTitle}>Your access</Label>
+              <Label style={styles.sectionTitle}>{t('Your access')}</Label>
               <Label>
-                {session?.family.name} · {session?.role.replaceAll('_', ' ')}
+                {session?.family.name} · {t(session?.role.replaceAll('_', ' ') ?? '')}
               </Label>
               <Label muted>
-                Your Google account must remain approved by a family
-                administrator. Permissions are checked by the server for every
-                action.
+                {t('Your Google account must remain approved by a family administrator. Permissions are checked by the server for every action.')}
               </Label>
               <Button
                 secondary
                 onPress={() =>
                   Alert.alert(
-                    'Your permissions',
-                    session?.permissions.join('\n') || 'No active permissions.',
+                    t('Your permissions'),
+                    session?.permissions.join('\n') || t('No active permissions.'),
                   )
                 }
               >
-                View your permissions
+                {t('View your permissions')}
               </Button>
             </Card>
             <Card>
-              <Label style={styles.sectionTitle}>Connection & sessions</Label>
+              <Label style={styles.sectionTitle}>{t('Connection & sessions')}</Label>
               <Label muted>{server}</Label>
               <Button secondary onPress={() => setServerEditor(true)}>
-                Change server
+                {t('Change server')}
               </Button>
               <Button
                 quiet
                 onPress={() =>
                   Alert.alert(
-                    'Sign out?',
-                    'Your encrypted session will be removed from this device.',
+                    t('Sign out?'),
+                    t('Your encrypted session will be removed from this device.'),
                     [
-                      { text: 'Cancel', style: 'cancel' },
+                      { text: t('Cancel'), style: 'cancel' },
                       {
-                        text: 'Sign out',
+                        text: t('Sign out'),
                         onPress: () => {
                           void logout().catch(notifyError);
                         },
@@ -506,17 +511,15 @@ export function SettingsScreen({
                   )
                 }
               >
-                Sign out of this device
+                {t('Sign out of this device')}
               </Button>
             </Card>
             <Card>
-              <Label style={styles.sectionTitle}>About Famora</Label>
+              <Label style={styles.sectionTitle}>{t('About Famora')}</Label>
               <Label muted>
-                Family planning, conversations and shared memories in one place.
-                This Android app uses native phone controls and encrypted
-                Android Keystore session storage.
+                {t('Family planning, conversations and shared memories in one place. This Android app uses native phone controls and encrypted Android Keystore session storage.')}
               </Label>
-              <Label muted>Famora 1.0 · React Native</Label>
+              <Label muted>{t('Famora 1.0 · React Native')}</Label>
             </Card>
           </>
         )}
@@ -535,7 +538,7 @@ export function SettingsScreen({
       ) : null}
       {profile ? (
         <FormModal
-          title="Your profile"
+          title={t('Your profile')}
           fields={profileFields}
           values={profileValues}
           editing
@@ -552,11 +555,11 @@ export function SettingsScreen({
       ) : null}
       {serverEditor ? (
         <FormModal
-          title="Famora server"
+          title={t('Famora server')}
           fields={[
             {
               name: 'server',
-              label: 'HTTPS server address',
+              label: t('HTTPS server address'),
               type: 'url',
               required: true,
             },
@@ -613,7 +616,7 @@ export function AdminScreen({
           />
         }
       >
-        <Label large>{data?.title || 'Family administration'}</Label>
+        <Label large>{data?.title || t('Family administration')}</Label>
         <ErrorBanner
           message={error}
           retry={() => {
@@ -634,7 +637,7 @@ export function AdminScreen({
         ) : null}
         {(data?.forms.length || 0) > 6 ? (
           <Input
-            label="Find a setting or family member"
+            label={t('Find a setting or family member')}
             value={search}
             onChangeText={setSearch}
           />
@@ -647,7 +650,7 @@ export function AdminScreen({
             <Card key={`${item.action}-${item.title}-${index}`}>
               <Label style={styles.sectionTitle}>{item.title}</Label>
               <Button secondary onPress={() => setForm(item)}>
-                {item.submit || 'Manage'}
+                {item.submit || t('Manage')}
               </Button>
             </Card>
           ))}
@@ -666,7 +669,7 @@ export function AdminScreen({
                   quiet
                   onPress={() => navigatePath(item.path!, navigate)}
                 >
-                  Open
+                  {t('Open')}
                 </Button>
               ) : null}
             </Card>
@@ -677,7 +680,7 @@ export function AdminScreen({
           title={form.title}
           fields={form.fields}
           values={form.values}
-          submit={form.submit || 'Save'}
+          submit={form.submit || t('Save')}
           onClose={() => setForm(null)}
           onSave={async values => {
             await api(`admin/${form.action}`, {

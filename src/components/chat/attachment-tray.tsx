@@ -4,6 +4,7 @@ import * as React from "react";
 import { X, FileText, AlertCircle, Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { StagedAttachment } from "@/components/chat/use-attachment-upload";
+import { useT } from "@/lib/i18n/client";
 
 function formatSize(bytes: number): string {
   if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
@@ -36,6 +37,7 @@ export function AttachmentTray({
   onRemove: (id: string) => void;
   onCaptionChange: (id: string, caption: string) => void;
 }) {
+  const t = useT();
   if (attachments.length === 0) return null;
 
   return (
@@ -67,7 +69,7 @@ export function AttachmentTray({
               type="button"
               onClick={() => onRemove(a.id)}
               className="absolute right-1 top-1 rounded-full bg-background/90 p-0.5 text-foreground shadow-sm hover:bg-background"
-              aria-label={`Remove ${a.file.name}`}
+              aria-label={t("Remove {name}", { name: a.file.name })}
             >
               <X className="h-3 w-3" />
             </button>
@@ -87,7 +89,7 @@ export function AttachmentTray({
               <input
                 value={a.caption}
                 onChange={(e) => onCaptionChange(a.id, e.target.value)}
-                placeholder="Add a caption…"
+                placeholder={t("Add a caption…")}
                 maxLength={500}
                 className={cn(
                   "mt-1 w-full rounded border border-transparent bg-transparent px-1 py-0.5 text-[11px]",

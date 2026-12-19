@@ -4,14 +4,16 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
 import { adminNavItems } from "@/lib/navigation";
+import { useT } from "@/lib/i18n/client";
 
 export function AdminNav() {
+  const t = useT();
   const pathname = usePathname();
 
   return (
     <nav
       className="-mx-4 flex gap-1 overflow-x-auto px-4 pb-1 md:mx-0 md:flex-col md:gap-0.5 md:px-0"
-      aria-label="Admin"
+      aria-label={t("Admin")}
     >
       {adminNavItems.map((item) => {
         const actualHref = item.href;
@@ -31,7 +33,7 @@ export function AdminNav() {
             )}
           >
             <item.icon className="h-4 w-4 shrink-0" strokeWidth={1.75} aria-hidden />
-            <span className="truncate">{item.title}</span>
+            <span className="truncate">{t(item.title)}</span>
           </Link>
         );
       })}

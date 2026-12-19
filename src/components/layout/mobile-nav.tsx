@@ -24,6 +24,7 @@ import {
   SidebarNavItem,
 } from "@/components/layout/sidebar-nav-item";
 import { mainNavItems, systemNavItems, toolsNavItems } from "@/lib/navigation";
+import { useT } from "@/lib/i18n/client";
 
 const bottomItems = [
   { href: "/", label: "Home", icon: Home },
@@ -41,6 +42,7 @@ const isActive = (pathname: string, href: string) =>
   href === "/" ? pathname === "/" : pathname.startsWith(href);
 
 export function MobileNav({ enabledFeatures, isAdmin = false }: MobileNavProps) {
+  const t = useT();
   const pathname = usePathname();
   const [open, setOpen] = React.useState(false);
   const enabled = <T extends { featureKey?: string }>(item: T) =>
@@ -73,7 +75,7 @@ export function MobileNav({ enabledFeatures, isAdmin = false }: MobileNavProps) 
   return (
     <nav
       className="fixed inset-x-0 bottom-0 z-40 flex items-stretch border-t border-border bg-background sm:hidden"
-      aria-label="Primary"
+      aria-label={t("Primary")}
       style={{
         height: "calc(56px + env(safe-area-inset-bottom))",
         paddingBottom: "env(safe-area-inset-bottom)",
@@ -95,24 +97,23 @@ export function MobileNav({ enabledFeatures, isAdmin = false }: MobileNavProps) 
               strokeWidth={active ? 2 : 1.75}
               aria-hidden
             />
-            {item.label}
+            {t(item.label)}
           </Link>
         );
       })}
       <Sheet open={open} onOpenChange={setOpen}>
         <SheetTrigger asChild>
-          <button className={tabClass(moreActive)} aria-label="Open menu">
+          <button className={tabClass(moreActive)} aria-label={t("Open menu")}>
             {marker(moreActive)}
             <MoreHorizontal className="h-5 w-5" strokeWidth={1.75} aria-hidden />
-            More
-          </button>
+            {t("More")}</button>
         </SheetTrigger>
         <SheetContent
           side="bottom"
           className="max-h-[85dvh] overflow-y-auto px-4 pt-5 sm:hidden"
         >
           <SheetHeader>
-            <SheetTitle className="text-base">Everything in Famora</SheetTitle>
+            <SheetTitle className="text-base">{t("Everything in Famora")}</SheetTitle>
           </SheetHeader>
           <div className="mt-3 pb-[calc(1rem+env(safe-area-inset-bottom))]">
             <div className="space-y-0.5">
@@ -120,7 +121,7 @@ export function MobileNav({ enabledFeatures, isAdmin = false }: MobileNavProps) 
                 <SidebarNavItem key={item.href} item={item} onNavigate={close} touch />
               ))}
             </div>
-            <SidebarGroupLabel>Tools</SidebarGroupLabel>
+            <SidebarGroupLabel>{t("Tools")}</SidebarGroupLabel>
             <div className="space-y-0.5">
               {visibleTools.map((item) => (
                 <SidebarNavItem key={item.href} item={item} onNavigate={close} touch />
@@ -128,9 +129,9 @@ export function MobileNav({ enabledFeatures, isAdmin = false }: MobileNavProps) 
             </div>
             {isAdmin ? (
               <>
-                <SidebarGroupLabel>Administration</SidebarGroupLabel>
+                <SidebarGroupLabel>{t("Administration")}</SidebarGroupLabel>
                 <SidebarNavItem
-                  item={{ title: "Admin Panel", href: "/admin", icon: ShieldCheck }}
+                  item={{ title: t("Admin Panel"), href: "/admin", icon: ShieldCheck }}
                   onNavigate={close}
                   touch
                 />

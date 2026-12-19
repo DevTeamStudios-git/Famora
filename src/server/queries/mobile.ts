@@ -11,6 +11,8 @@ import {
 import { getDisplayRoleLabel } from "@/lib/authorization/roles";
 import { FEATURE_KEYS_LIST } from "@/lib/realtime/registry";
 import type { Field } from "@/lib/workspace";
+import { getT } from "@/lib/i18n/server";
+import type { Translator } from "@/lib/i18n/types";
 
 type Form = {
   title: string;
@@ -20,21 +22,29 @@ type Form = {
   submit?: string;
 };
 type Item = { id: string; title: string; body: string; path?: string };
-const confirmation: Field = {
+const confirmationField = (t: Translator): Field => ({
   name: "confirmation",
-  label: "Type CONFIRM to approve this access change",
+  label: t("Type CONFIRM to approve this access change"),
   required: true,
-};
-const role: Field = {
+});
+const roleField = (t: Translator): Field => ({
   name: "role",
-  label: "Role",
+  label: t("Role"),
   options: ["MEMBER", "CO_FAMILY_CHIEF", "FAMILY_CHIEF"],
-};
-const status: Field = {
+});
+const statusField = (t: Translator): Field => ({
   name: "status",
-  label: "Access",
+  label: t("Access"),
   options: ["ACTIVE", "DISABLED"],
-};
+});
+// Same wording as the web admin's chat settings.
+const CHAT_SETTING_LABELS = {
+  chatEnabled: "Chat enabled",
+  dmsEnabled: "Direct messages enabled",
+  attachmentsEnabled: "Attachments enabled",
+  voiceMessagesEnabled: "Voice messages enabled",
+  reactionsEnabled: "Reactions enabled",
+} as const;
 const adminPermissions: Record<string, PermissionKey> = {
   overview: "admin_panel.access",
   access: "whitelist.read",
@@ -57,6 +67,10 @@ export async function mobileAdmin(section: string) {
     throw new Error("Section not found.");
   const access = await requireAccess("admin_panel.access");
   await requireAccess(adminPermissions[section]);
+  const t = await getT();
+  const confirmation = confirmationField(t);
+  const role = roleField(t);
+  const status = statusField(t);
   const familyId = access.familyId;
   const can = (key: PermissionKey) => hasPermission(access.membership, key);
   const forms: Form[] = [],
@@ -64,7 +78,7 @@ export async function mobileAdmin(section: string) {
     links: { title: string; path: string }[] = [];
   let title = section.replaceAll("-", " ");
   if (section === "access") {
-    title = "Family access";
+    title = t("Family access");
     const rows = await prisma.familyWhitelistEntry.findMany({
       where: { familyId, ...visibleMemberFilter(access.internalRole) },
       select: { id: true, email: true, internalRole: true, status: true },
@@ -72,12 +86,12 @@ export async function mobileAdmin(section: string) {
     });
     if (can("whitelist.add"))
       forms.push({
-        title: "Approve a Google account",
+        title: t("Approve a Google account"),
         action: "whitelist",
         fields: [
           {
             name: "email",
-            label: "Google email",
+            label: t("Google email"),
             type: "email",
             required: true,
           },
@@ -98,14 +112,14 @@ export async function mobileAdmin(section: string) {
         row.email !== access.user.email?.toLowerCase()
       )
         forms.push({
-          title: `Change access: ${row.email}`,
+          title: t("Change access: {email}", { email: row.email }),
           action: "access",
           fields: [status, confirmation],
           values: { id: row.id, status: row.status },
         });
     }
   } else if (section === "members" || section === "roles") {
-    title = section === "members" ? "Member management" : "Roles & permissions";
+    title = section === "members" ? t("Member management") : t("Roles & permissions");
     const rows = await prisma.familyMember.findMany({
       where: { familyId, ...visibleMemberFilter(access.internalRole) },
       select: {
@@ -128,32 +142,32 @@ export async function mobileAdmin(section: string) {
         continue;
       if (section === "members" && can("members.disable"))
         forms.push({
-          title: `Access: ${name}`,
+          title: t("Access: {name}", { name }),
           action: "member",
           fields: [status, confirmation],
           values: { id: row.id, status: row.status },
         });
       if (section === "roles") {
         forms.push({
-          title: `Role: ${name}`,
+          title: t("Role: {name}", { name }),
           action: "role",
           fields: [role, confirmation],
           values: { id: row.id, role: row.internalRole },
         });
         forms.push({
-          title: `Permission override: ${name}`,
+          title: t("Permission override: {name}", { name }),
           action: "grant",
           fields: [
             {
               name: "permission",
-              label: "Permission",
+              label: t("Permission"),
               options: Object.keys(PERMISSIONS).filter((p) =>
                 can(p as PermissionKey),
               ),
             },
             {
               name: "mode",
-              label: "Override",
+              label: t("Override"),
               options: ["default", "allow", "deny"],
             },
             confirmation,
@@ -163,7 +177,7 @@ export async function mobileAdmin(section: string) {
       }
     }
   } else if (section === "tools") {
-    title = "Tools management";
+    title = t("Tools management");
     const flags = await prisma.familyFeature.findMany({
       where: { familyId },
       select: { key: true, enabled: true },
@@ -172,14 +186,14 @@ export async function mobileAdmin(section: string) {
       forms.push({
         title: key,
         action: "feature",
-        fields: [{ name: "enabled", label: `Enable ${key}`, type: "checkbox" }],
+        fields: [{ name: "enabled", label: t("Enable {tool}", { tool: t(key) }), type: "checkbox" }],
         values: {
           key,
           enabled: flags.find((f) => f.key === key)?.enabled ?? true,
         },
       });
   } else if (section === "family") {
-    title = "Family settings";
+    title = t("Family settings");
     const family = await prisma.family.findUniqueOrThrow({
       where: { id: familyId },
       select: { name: true, description: true, timezone: true },
@@ -188,14 +202,14 @@ export async function mobileAdmin(section: string) {
       title,
       action: "family",
       fields: [
-        { name: "name", label: "Family name", required: true },
-        { name: "description", label: "Description", type: "textarea" },
-        { name: "timezone", label: "Time zone", required: true },
+        { name: "name", label: t("Family name"), required: true },
+        { name: "description", label: t("Description"), type: "textarea" },
+        { name: "timezone", label: t("Time zone"), required: true },
       ],
       values: { ...family, description: family.description ?? "" },
     });
   } else if (section === "chat" || section === "moderation") {
-    title = "Chat management";
+    title = t("Chat management");
     const settings = await prisma.familySettings.findUnique({
       where: { familyId },
     });
@@ -211,14 +225,14 @@ export async function mobileAdmin(section: string) {
       action: "chat",
       fields: names.map((name) => ({
         name,
-        label: name.replace(/([A-Z])/g, " $1"),
+        label: t(CHAT_SETTING_LABELS[name]),
         type: "checkbox",
       })),
       values: Object.fromEntries(names.map((n) => [n, settings?.[n] ?? true])),
     });
-    links.push({ title: "Moderate family chat", path: "/chat" });
+    links.push({ title: t("Moderate family chat"), path: "/chat" });
   } else if (section === "audit-log") {
-    title = "Audit log";
+    title = t("Audit log");
     const rows = await listAuditEntries(familyId);
     items.push(
       ...rows.map((r) => ({
@@ -228,7 +242,7 @@ export async function mobileAdmin(section: string) {
       })),
     );
   } else if (section === "overview") {
-    title = "Family administration";
+    title = t("Family administration");
     const counts = await Promise.all([
       prisma.familyMember.count({
         where: {
@@ -247,7 +261,7 @@ export async function mobileAdmin(section: string) {
     ]);
     items.push(
       ...["Active members", "Open tasks", "Files", "Family events"].map(
-        (name, i) => ({ id: name, title: name, body: String(counts[i]) }),
+        (name, i) => ({ id: name, title: t(name), body: String(counts[i]) }),
       ),
     );
     for (const [key, permission] of Object.entries(adminPermissions))

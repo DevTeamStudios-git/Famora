@@ -1,5 +1,7 @@
 import "server-only";
 import { prisma } from "@/lib/prisma/client";
+import { getT } from "@/lib/i18n/server";
+import type { Translator } from "@/lib/i18n/types";
 
 /**
  * Audit history for readers holding `audit.read` (callers must check it).
@@ -11,6 +13,7 @@ import { prisma } from "@/lib/prisma/client";
  * Admin masking still applies everywhere else in the family-facing UI.
  */
 export async function listAuditEntries(familyId: string, take = 100) {
+  const t = await getT();
   const rows = await prisma.auditLog.findMany({
     where: { familyId },
     select: {
@@ -31,14 +34,17 @@ export async function listAuditEntries(familyId: string, take = 100) {
     action: row.action,
     result: row.result,
     createdAt: row.createdAt,
-    actor: describeActor(row.actor?.user, row.actorRole),
+    actor: describeActor(row.actor?.user, row.actorRole, t),
   }));
 }
 
 function describeActor(
   user: { displayName: string | null; email: string } | undefined,
   role: string | null,
+  t: Translator,
 ) {
-  const name = user ? user.displayName || user.email : "Removed member";
-  return role === "HIDDEN_ADMIN" ? `${name} (hidden administrator)` : name;
+  const name = user ? user.displayName || user.email : t("Removed member");
+  return role === "HIDDEN_ADMIN"
+    ? t("{name} (hidden administrator)", { name })
+    : name;
 }

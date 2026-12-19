@@ -31,6 +31,7 @@ import {
   renameConversation,
   startConversation,
 } from "@/server/actions/dms";
+import { useT } from "@/lib/i18n/client";
 
 export type DmPerson = { id: string; name: string; avatarUrl: string | null };
 
@@ -88,11 +89,11 @@ export function DmConversationList({
   conversations: DmConversation[];
   activeId: string | null;
 }) {
+  const t = useT();
   if (!conversations.length)
     return (
       <p className="rounded-2xl border border-dashed border-border p-5 text-sm text-muted-foreground">
-        Your conversations will show up here.
-      </p>
+        {t("Your conversations will show up here.")}</p>
     );
   return (
     <nav className="flex max-h-[calc(100dvh-var(--topbar-height)-11rem)] flex-col gap-1 overflow-y-auto rounded-2xl border border-border bg-card p-2">
@@ -116,7 +117,7 @@ export function DmConversationList({
               <span className={cn("truncate text-[13px]", c.unread ? "text-foreground" : "text-muted-foreground")}>
                 {c.preview}
               </span>
-              {c.unread ? <span className="size-2 shrink-0 rounded-full bg-primary" aria-label="Unread" /> : null}
+              {c.unread ? <span className="size-2 shrink-0 rounded-full bg-primary" aria-label={t("Unread")} /> : null}
             </span>
           </span>
         </Link>
@@ -135,12 +136,13 @@ function PeoplePicker({
   selected: Set<string>;
   onToggle: (id: string) => void;
 }) {
+  const t = useT();
   const [query, setQuery] = React.useState("");
   const shown = people.filter((p) => p.name.toLowerCase().includes(query.trim().toLowerCase()));
   return (
     <div className="space-y-2">
-      <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search family members" aria-label="Search family members" />
-      <ul className="max-h-64 space-y-1 overflow-y-auto" aria-label="Family members">
+      <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t("Search family members")} aria-label={t("Search family members")} />
+      <ul className="max-h-64 space-y-1 overflow-y-auto" aria-label={t("Family members")}>
         {shown.map((p) => {
           const on = selected.has(p.id);
           return (
@@ -170,7 +172,7 @@ function PeoplePicker({
             </li>
           );
         })}
-        {!shown.length ? <li className="px-2 py-3 text-sm text-muted-foreground">No one matches.</li> : null}
+        {!shown.length ? <li className="px-2 py-3 text-sm text-muted-foreground">{t("No one matches.")}</li> : null}
       </ul>
     </div>
   );
@@ -189,6 +191,7 @@ function useSelection() {
 }
 
 export function NewConversationButton({ people }: { people: DmPerson[] }) {
+  const t = useT();
   const router = useRouter();
   const [open, setOpen] = React.useState(false);
   const [title, setTitle] = React.useState("");
@@ -199,7 +202,7 @@ export function NewConversationButton({ people }: { people: DmPerson[] }) {
   const submit = () =>
     start(async () => {
       const result = await startConversation({ memberIds: [...selected], title: isGroup ? title : undefined });
-      if (!result.ok) return void toast.error(result.error);
+      if (!result.ok) return void toast.error(t(result.error));
       setOpen(false);
       reset();
       setTitle("");
@@ -210,29 +213,27 @@ export function NewConversationButton({ people }: { people: DmPerson[] }) {
   return (
     <>
       <Button onClick={() => setOpen(true)} disabled={!people.length}>
-        <Plus className="size-4" aria-hidden /> New message
-      </Button>
+        <Plus className="size-4" aria-hidden /> {" "}{t("New message")}</Button>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>New message</DialogTitle>
-            <DialogDescription>Pick one person for a private chat, or several to start a group.</DialogDescription>
+            <DialogTitle>{t("New message")}</DialogTitle>
+            <DialogDescription>{t("Pick one person for a private chat, or several to start a group.")}</DialogDescription>
           </DialogHeader>
           <PeoplePicker people={people} selected={selected} onToggle={toggle} />
           {isGroup ? (
             <div className="space-y-1.5">
               <label htmlFor="dm-group-name" className="text-sm font-medium">
-                Group name <span className="font-normal text-muted-foreground">(optional)</span>
+                {t("Group name")}{" "}<span className="font-normal text-muted-foreground">{t("(optional)")}</span>
               </label>
-              <Input id="dm-group-name" value={title} maxLength={60} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Weekend plans" />
+              <Input id="dm-group-name" value={title} maxLength={60} onChange={(e) => setTitle(e.target.value)} placeholder={t("e.g. Weekend plans")} />
             </div>
           ) : null}
           <DialogFooter>
             <Button variant="outline" onClick={() => setOpen(false)}>
-              Cancel
-            </Button>
+              {t("Cancel")}</Button>
             <Button onClick={submit} disabled={!selected.size || pending}>
-              {pending ? "Starting…" : isGroup ? `Start group (${selected.size + 1})` : "Start chat"}
+              {pending ? t("Starting…") : isGroup ? t("Start group ({count})", { count: selected.size + 1 }) : t("Start chat")}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -242,6 +243,7 @@ export function NewConversationButton({ people }: { people: DmPerson[] }) {
 }
 
 export function DmHeader({ conversation, people }: { conversation: DmConversation; people: DmPerson[] }) {
+  const t = useT();
   const router = useRouter();
   const [dialog, setDialog] = React.useState<"rename" | "add" | "leave" | null>(null);
   const [title, setTitle] = React.useState(conversation.name);
@@ -256,7 +258,7 @@ export function DmHeader({ conversation, people }: { conversation: DmConversatio
   const run = (action: () => Promise<{ ok: true } | { ok: false; error: string }>, after?: () => void) =>
     start(async () => {
       const result = await action();
-      if (!result.ok) return void toast.error(result.error);
+      if (!result.ok) return void toast.error(t(result.error));
       close();
       after?.();
       router.refresh();
@@ -264,7 +266,7 @@ export function DmHeader({ conversation, people }: { conversation: DmConversatio
 
   return (
     <div className="flex items-center gap-3 rounded-2xl border border-border bg-card px-3 py-2.5">
-      <Link href="/dms" className="rounded-lg p-1.5 text-muted-foreground hover:bg-accent md:hidden" aria-label="Back to conversations">
+      <Link href="/dms" className="rounded-lg p-1.5 text-muted-foreground hover:bg-accent md:hidden" aria-label={t("Back to conversations")}>
         <ArrowLeft className="size-4" />
       </Link>
       <ConversationAvatar conversation={conversation} />
@@ -272,28 +274,25 @@ export function DmHeader({ conversation, people }: { conversation: DmConversatio
         <h2 className="truncate text-[15px] font-semibold">{conversation.name}</h2>
         <p className="truncate text-[12px] text-muted-foreground">
           {conversation.isGroup
-            ? `You and ${conversation.participantNames.join(", ")}`
-            : "Private conversation"}
+            ? t("You and {names}", { names: conversation.participantNames.join(", ") })
+            : t("Private conversation")}
         </p>
       </div>
       {conversation.isGroup ? (
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button variant="ghost" size="icon" aria-label="Group options">
+            <Button variant="ghost" size="icon" aria-label={t("Group options")}>
               <MoreHorizontal className="size-4" />
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
             <DropdownMenuItem onSelect={() => setDialog("rename")}>
-              <PenLine className="size-4" aria-hidden /> Rename group
-            </DropdownMenuItem>
+              <PenLine className="size-4" aria-hidden /> {" "}{t("Rename group")}</DropdownMenuItem>
             <DropdownMenuItem onSelect={() => setDialog("add")} disabled={!addable.length}>
-              <UserPlus className="size-4" aria-hidden /> Add people
-            </DropdownMenuItem>
+              <UserPlus className="size-4" aria-hidden /> {" "}{t("Add people")}</DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem onSelect={() => setDialog("leave")} className="text-destructive focus:text-destructive">
-              <LogOut className="size-4" aria-hidden /> Leave group
-            </DropdownMenuItem>
+              <LogOut className="size-4" aria-hidden /> {" "}{t("Leave group")}</DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
       ) : null}
@@ -303,46 +302,44 @@ export function DmHeader({ conversation, people }: { conversation: DmConversatio
           {dialog === "rename" ? (
             <>
               <DialogHeader>
-                <DialogTitle>Rename group</DialogTitle>
-                <DialogDescription>Everyone in the group sees the new name.</DialogDescription>
+                <DialogTitle>{t("Rename group")}</DialogTitle>
+                <DialogDescription>{t("Everyone in the group sees the new name.")}</DialogDescription>
               </DialogHeader>
-              <Input value={title} maxLength={60} onChange={(e) => setTitle(e.target.value)} aria-label="Group name" />
+              <Input value={title} maxLength={60} onChange={(e) => setTitle(e.target.value)} aria-label={t("Group name")} />
               <DialogFooter>
-                <Button variant="outline" onClick={close}>Cancel</Button>
+                <Button variant="outline" onClick={close}>{t("Cancel")}</Button>
                 <Button disabled={pending || !title.trim()} onClick={() => run(() => renameConversation(conversation.id, title))}>
-                  Save name
-                </Button>
+                  {t("Save name")}</Button>
               </DialogFooter>
             </>
           ) : dialog === "add" ? (
             <>
               <DialogHeader>
-                <DialogTitle>Add people</DialogTitle>
-                <DialogDescription>New members can read the whole conversation.</DialogDescription>
+                <DialogTitle>{t("Add people")}</DialogTitle>
+                <DialogDescription>{t("New members can read the whole conversation.")}</DialogDescription>
               </DialogHeader>
               <PeoplePicker people={addable} selected={selected} onToggle={toggle} />
               <DialogFooter>
-                <Button variant="outline" onClick={close}>Cancel</Button>
+                <Button variant="outline" onClick={close}>{t("Cancel")}</Button>
                 <Button disabled={pending || !selected.size} onClick={() => run(() => addConversationMembers(conversation.id, [...selected]))}>
-                  Add {selected.size || ""}
+                  {selected.size ? t("Add {count}", { count: selected.size }) : t("Add")}
                 </Button>
               </DialogFooter>
             </>
           ) : dialog === "leave" ? (
             <>
               <DialogHeader>
-                <DialogTitle>Leave “{conversation.name}”?</DialogTitle>
-                <DialogDescription>You won&rsquo;t see new messages unless someone adds you back.</DialogDescription>
+                <DialogTitle>{t("Leave “{name}”?", { name: conversation.name })}</DialogTitle>
+                <DialogDescription>{t("You won’t see new messages unless someone adds you back.")}</DialogDescription>
               </DialogHeader>
               <DialogFooter>
-                <Button variant="outline" onClick={close}>Stay</Button>
+                <Button variant="outline" onClick={close}>{t("Stay")}</Button>
                 <Button
                   variant="destructive"
                   disabled={pending}
                   onClick={() => run(() => leaveConversation(conversation.id), () => router.push("/dms"))}
                 >
-                  Leave group
-                </Button>
+                  {t("Leave group")}</Button>
               </DialogFooter>
             </>
           ) : null}

@@ -4,8 +4,12 @@ import { notFound, redirect } from "next/navigation";
 import { HostScreen } from "@/components/games/live/host-screen";
 import { PlayroomUnavailable } from "@/components/games/playroom-unavailable";
 import { getSessionView } from "@/server/queries/games";
+import { getT } from "@/lib/i18n/server";
 
-export const metadata = { title: "Host · Quizora" };
+export async function generateMetadata() {
+  const t = await getT();
+  return { title: t("Host · Quizora") };
+}
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 

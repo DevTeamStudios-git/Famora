@@ -9,8 +9,12 @@ import {
   signOutEverywhere,
 } from "@/server/actions/account";
 import type { Field } from "@/lib/workspace";
+import { getT } from "@/lib/i18n/server";
+import { LOCALE_CODES } from "@/lib/i18n/config";
+import { AppLanguagePicker } from "@/components/i18n/app-language-picker";
 
 export async function SettingsPage({ section }: { section: string }) {
+  const t = await getT();
   const access = await requireAccess();
   const user = await prisma.user.findUniqueOrThrow({
     where: { id: access.user.id },
@@ -29,11 +33,17 @@ export async function SettingsPage({ section }: { section: string }) {
       { name: "birthday", label: "Birthday", type: "date" },
       { name: "phone", label: "Phone" },
       { name: "timezone", label: "Time zone" },
-      { name: "language", label: "Language code" },
+      {
+        name: "language",
+        label: "App language",
+        options: LOCALE_CODES,
+      },
     ];
     return (
       <div className="max-w-xl space-y-5">
-        <h1 className="text-[26px] font-medium leading-tight">My Profile</h1>
+        <h1 className="text-[26px] font-medium leading-tight">
+          {t("My Profile")}
+        </h1>
         <ActionForm action={saveProfile}>
           {fields.map((field) => (
             <FormField
@@ -53,22 +63,27 @@ export async function SettingsPage({ section }: { section: string }) {
   if (section === "connected-accounts")
     return (
       <div className="space-y-4">
-        <h1 className="text-[26px] font-medium leading-tight">Connected Accounts</h1>
-        <p className="text-sm">Google · {access.user.email}</p>
+        <h1 className="text-[26px] font-medium leading-tight">
+          {t("Connected Accounts")}
+        </h1>
+        <p className="text-sm">{t("Google")} · {access.user.email}</p>
         <p className="text-sm text-muted-foreground">
-          Your approved Google identity is used to sign in to Famora.
+          {t("Your approved Google identity is used to sign in to Famora.")}
         </p>
       </div>
     );
   if (section === "sessions")
     return (
       <div className="space-y-4">
-        <h1 className="text-[26px] font-medium leading-tight">Sessions & Devices</h1>
+        <h1 className="text-[26px] font-medium leading-tight">
+          {t("Sessions & Devices")}
+        </h1>
         <p className="text-sm">
-          Sign out of all devices. You will need to sign in again on this
-          device.
+          {t(
+            "Sign out of all devices. You will need to sign in again on this device.",
+          )}
         </p>
-        <ActionForm action={signOutEverywhere} submit="Sign out everywhere" />
+        <ActionForm action={signOutEverywhere} submit={t("Sign out everywhere")} />
       </div>
     );
   const config = preferenceSections[section];
@@ -78,17 +93,23 @@ export async function SettingsPage({ section }: { section: string }) {
     Record<string, string | boolean>
   > | null;
   const values = { ...config.defaults, ...saved?.[section] };
+  if (section === "language") values.locale = user.language;
   return (
     <div className="max-w-xl space-y-5">
-      <h1 className="text-[26px] font-medium leading-tight">{config.title}</h1>
+      <h1 className="text-[26px] font-medium leading-tight">
+        {t(config.title)}
+      </h1>
+      {section === "language" ? <AppLanguagePicker /> : null}
       <ActionForm action={savePreferences.bind(null, section)}>
-        {config.fields.map((field) => (
-          <FormField
-            key={field.name}
-            field={field}
-            value={values[field.name]}
-          />
-        ))}
+        {config.fields
+          .filter((field) => section !== "language" || field.name !== "locale")
+          .map((field) => (
+            <FormField
+              key={field.name}
+              field={field}
+              value={values[field.name]}
+            />
+          ))}
       </ActionForm>
     </div>
   );

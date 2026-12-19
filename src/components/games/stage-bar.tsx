@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { X } from "lucide-react";
 
 import { QuizoraMark } from "@/components/games/visuals";
+import { useT } from "@/lib/i18n/client";
 
 /**
  * Slim top bar of the full-screen Quizora workspace. Quizora screens usually
@@ -12,10 +13,11 @@ import { QuizoraMark } from "@/components/games/visuals";
  * it, and otherwise goes back to the Playroom.
  */
 export function StageBar() {
+  const t = useT();
   const router = useRouter();
   return (
     <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center justify-between gap-3 border-b border-border bg-background/95 px-3 backdrop-blur sm:px-6">
-      <Link href="/games" className="rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2" aria-label="Quizora, back to the Playroom">
+      <Link href="/games" className="rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2" aria-label={t("Quizora, back to the Playroom")}>
         <QuizoraMark />
       </Link>
       <Link
@@ -29,8 +31,7 @@ export function StageBar() {
         }}
         className="inline-flex h-9 items-center gap-1.5 rounded-xl px-3 text-[13px] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
       >
-        <X className="size-4" aria-hidden /> Close
-      </Link>
+        <X className="size-4" aria-hidden /> {" "}{t("Close")}</Link>
     </header>
   );
 }

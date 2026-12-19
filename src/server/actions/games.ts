@@ -16,8 +16,10 @@ import {
   categoryNameSchema,
   publishIssues,
   quizDraftSchema,
+  translateIssue,
   type QuizDraft,
 } from "@/lib/validation/games";
+import { getT } from "@/lib/i18n/server";
 import {
   GameError,
   canModerateGames,
@@ -140,7 +142,8 @@ export async function saveQuiz(
           : "DRAFT";
       if (status === "PUBLISHED") {
         const issues = publishIssues(draft);
-        if (issues.length) throw new GameError(issues[0].message, issues);
+        if (issues.length)
+          throw new GameError(translateIssue(issues[0], await getT()), issues);
       }
       const category = await resolveCategory(tx, access, draft.category);
       const firstPublish = status === "PUBLISHED" && !current?.publishedAt;
@@ -194,7 +197,8 @@ export async function setQuizPublished(
           include: { questions: { orderBy: { position: "asc" }, include: { options: { orderBy: { position: "asc" } } } } },
         });
         const issues = publishIssues({ title: quiz.title, questions: quiz.questions });
-        if (issues.length) throw new GameError(issues[0].message, issues);
+        if (issues.length)
+          throw new GameError(translateIssue(issues[0], await getT()), issues);
       }
       await tx.quiz.update({
         where: { id },

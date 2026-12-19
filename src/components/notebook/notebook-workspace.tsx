@@ -43,17 +43,23 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { useT } from "@/lib/i18n/client";
+
+function EditorLoading() {
+  const t = useT();
+  return (
+    <div
+      className="min-h-[380px] animate-pulse rounded-2xl bg-muted/50"
+      aria-label={t("Preparing editor")}
+    />
+  );
+}
 
 const RichNoteEditor = dynamic(
   () => import("@/components/notebook/rich-note-editor"),
   {
     ssr: false,
-    loading: () => (
-      <div
-        className="min-h-[380px] animate-pulse rounded-2xl bg-muted/50"
-        aria-label="Preparing editor"
-      />
-    ),
+    loading: () => <EditorLoading />,
   },
 );
 
@@ -98,6 +104,7 @@ export function NotebookWorkspace({
 }: {
   initialData: NotebookData;
 }) {
+  const t = useT();
   const { scope, canCreate, members } = initialData;
   const personal = scope === "personal";
   const [source, setSource] = useState(initialData);
@@ -147,11 +154,15 @@ export function NotebookWorkspace({
 
   function openNew(template = noteTemplates[0]) {
     setDraftError("");
+    const body = template.body
+      .split("\n")
+      .map((line) => (line.trim() ? t(line) : ""))
+      .join("\n");
     setDraft({
       page: null,
-      title: template.body ? template.title : "",
+      title: template.body ? t(template.title) : "",
       tags: "",
-      content: textDocument(template.body),
+      content: textDocument(body),
     });
   }
 
@@ -171,8 +182,11 @@ export function NotebookWorkspace({
           .filter(Boolean),
       });
       if (result.error || !result.page) {
-        setDraftError(result.error ?? "Could not save the note.");
-        toast.error(result.error ?? "Could not save the note.");
+        const message = result.error
+          ? t(result.error)
+          : t("Could not save the note.");
+        setDraftError(message);
+        toast.error(message);
         return;
       }
       setPages((list) => upsert(list, result.page!));
@@ -192,7 +206,7 @@ export function NotebookWorkspace({
         operation,
       });
       if (result.error || !result.page) {
-        toast.error(result.error ?? "Could not update the note.");
+        toast.error(result.error ? t(result.error) : t("Could not update the note."));
         return;
       }
       setPages((list) => upsert(list, result.page!));
@@ -206,7 +220,7 @@ export function NotebookWorkspace({
     try {
       setVersions(await getNotebookHistory(scope, page.id));
     } catch {
-      setHistoryError("Could not load the history for this note.");
+      setHistoryError(t("Could not load the history for this note."));
     }
   }
 
@@ -221,7 +235,9 @@ export function NotebookWorkspace({
         versionId,
       });
       if (result.error || !result.page) {
-        setHistoryError(result.error ?? "Could not restore this version.");
+        setHistoryError(
+          result.error ? t(result.error) : t("Could not restore this version."),
+        );
         return;
       }
       setPages((list) => upsert(list, result.page!));
@@ -237,7 +253,9 @@ export function NotebookWorkspace({
         canEdit: value === "none" ? null : value === "edit",
       });
       if (result.error || !result.page) {
-        toast.error(result.error ?? "Could not update sharing.");
+        toast.error(
+          result.error ? t(result.error) : t("Could not update sharing."),
+        );
         return;
       }
       setPages((list) => upsert(list, result.page!));
@@ -245,7 +263,7 @@ export function NotebookWorkspace({
     });
   }
 
-  const title = personal ? "Personal Notebook" : "Family Notebook";
+  const title = personal ? t("Personal Notebook") : t("Family Notebook");
 
   return (
     <div className="space-y-6">
@@ -271,16 +289,15 @@ export function NotebookWorkspace({
             </h1>
             <p className="mt-0.5 text-sm text-muted-foreground">
               {personal
-                ? "Private to you unless you share a note."
-                : "Shared knowledge for the whole family."}
+                ? t("Private to you unless you share a note.")
+                : t("Shared knowledge for the whole family.")}
             </p>
           </div>
         </div>
         {canCreate ? (
           <Button onClick={() => openNew()}>
             <Plus aria-hidden />
-            Add new
-          </Button>
+            {t("Add new")}</Button>
         ) : null}
       </div>
 
@@ -289,7 +306,7 @@ export function NotebookWorkspace({
         <div
           className="-mb-px flex gap-1 overflow-x-auto"
           role="tablist"
-          aria-label="Notebook sections"
+          aria-label={t("Notebook sections")}
         >
           {shelves.map((item) => {
             const active = shelf === item.key;
@@ -307,7 +324,7 @@ export function NotebookWorkspace({
                     : "border-transparent text-muted-foreground hover:text-foreground",
                 )}
               >
-                {item.label}
+                {t(item.label)}
                 <span className="text-xs tabular-nums text-muted-foreground">
                   {counts[item.key]}
                 </span>
@@ -322,8 +339,8 @@ export function NotebookWorkspace({
           />
           <Input
             className="pl-9"
-            aria-label={`Search ${title}`}
-            placeholder="Search notes…"
+            aria-label={t("Search {title}", { title })}
+            placeholder={t("Search notes…")}
             value={query}
             onChange={(event) => setQuery(event.target.value)}
           />
@@ -334,14 +351,14 @@ export function NotebookWorkspace({
         <div className="rounded-2xl border border-dashed border-border px-6 py-14 text-center">
           <p className="text-[15px] font-medium">
             {query
-              ? "No matching notes"
+              ? t("No matching notes")
               : shelf === "trash"
-                ? "Trash is empty"
+                ? t("Trash is empty")
                 : shelf === "archived"
-                  ? "No archived notes"
+                  ? t("No archived notes")
                   : shelf === "pinned"
-                    ? "No pinned notes"
-                    : "No notes yet"}
+                    ? t("No pinned notes")
+                    : t("No notes yet")}
           </p>
           {!query && shelf === "active" && canCreate ? (
             <div className="mt-4 flex flex-wrap justify-center gap-2">
@@ -352,7 +369,7 @@ export function NotebookWorkspace({
                   size="sm"
                   onClick={() => openNew(template)}
                 >
-                  {template.title}
+                  {t(template.title)}
                 </Button>
               ))}
             </div>
@@ -374,7 +391,7 @@ export function NotebookWorkspace({
                       {page.title}
                     </h2>
                     <p className="mt-1 text-[13px] tabular-nums text-muted-foreground">
-                      Edited{" "}
+                      {t("Edited")}{" "}
                       <time dateTime={page.updatedAt}>
                         {dateFormat.format(new Date(page.updatedAt))}
                       </time>
@@ -383,21 +400,21 @@ export function NotebookWorkspace({
                   {page.isPinned ? (
                     <Pin
                       className="mt-1 h-4 w-4 shrink-0 text-primary"
-                      aria-label="Pinned"
+                      aria-label={t("Pinned")}
                     />
                   ) : null}
                 </div>
                 <p className="ruled-surface mx-5 mt-3 line-clamp-5 min-h-[5.25rem] whitespace-pre-wrap break-words text-sm text-foreground/85">
                   {text || (
-                    <span className="text-muted-foreground">Empty note</span>
+                    <span className="text-muted-foreground">{t("Empty note")}</span>
                   )}
                 </p>
                 {page.tags.length || page.isShared || (personal && !page.isOwner) ? (
                   <div className="flex flex-wrap gap-1.5 px-5 pt-3">
                     {personal && !page.isOwner ? (
-                      <StatusLabel tone="accent">Shared with you</StatusLabel>
+                      <StatusLabel tone="accent">{t("Shared with you")}</StatusLabel>
                     ) : page.isShared ? (
-                      <StatusLabel tone="accent">Shared</StatusLabel>
+                      <StatusLabel tone="accent">{t("Shared")}</StatusLabel>
                     ) : null}
                     {page.tags.map((tag) => (
                       <span
@@ -424,8 +441,7 @@ export function NotebookWorkspace({
                         });
                       }}
                     >
-                      Edit
-                    </Button>
+                      {t("Edit")}</Button>
                   ) : null}
                   {!trashed ? (
                     <Button
@@ -433,8 +449,7 @@ export function NotebookWorkspace({
                       size="sm"
                       onClick={() => openHistory(page)}
                     >
-                      History
-                    </Button>
+                      {t("History")}</Button>
                   ) : null}
                   <div className="ml-auto flex items-center">
                     {page.status === "ACTIVE" && page.canEdit && (!personal || page.isOwner) ? (
@@ -442,8 +457,8 @@ export function NotebookWorkspace({
                         variant="ghost"
                         size="iconSm"
                         className="text-muted-foreground"
-                        aria-label={page.isPinned ? "Unpin note" : "Pin note"}
-                        title={page.isPinned ? "Unpin" : "Pin"}
+                        aria-label={page.isPinned ? t("Unpin note") : t("Pin note")}
+                        title={page.isPinned ? t("Unpin") : t("Pin")}
                         disabled={pending}
                         onClick={() => change(page, "pin")}
                       >
@@ -455,8 +470,8 @@ export function NotebookWorkspace({
                         variant="ghost"
                         size="iconSm"
                         className="text-muted-foreground"
-                        aria-label="Share note"
-                        title="Share"
+                        aria-label={t("Share note")}
+                        title={t("Share")}
                         onClick={() => setShareFor(page)}
                       >
                         <Share2 />
@@ -467,8 +482,8 @@ export function NotebookWorkspace({
                         variant="ghost"
                         size="iconSm"
                         className="text-muted-foreground"
-                        aria-label="Archive note"
-                        title="Archive"
+                        aria-label={t("Archive note")}
+                        title={t("Archive")}
                         disabled={pending}
                         onClick={() => change(page, "archive")}
                       >
@@ -480,8 +495,8 @@ export function NotebookWorkspace({
                         variant="ghost"
                         size="iconSm"
                         className="text-muted-foreground"
-                        aria-label="Restore note"
-                        title="Restore"
+                        aria-label={t("Restore note")}
+                        title={t("Restore")}
                         disabled={pending}
                         onClick={() => change(page, "restore")}
                       >
@@ -493,8 +508,8 @@ export function NotebookWorkspace({
                         variant="ghost"
                         size="iconSm"
                         className="text-muted-foreground hover:text-destructive"
-                        aria-label="Move note to trash"
-                        title="Move to trash"
+                        aria-label={t("Move note to trash")}
+                        title={t("Move to trash")}
                         disabled={pending}
                         onClick={() => change(page, "trash")}
                       >
@@ -518,11 +533,11 @@ export function NotebookWorkspace({
       >
         <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-3xl">
           <DialogHeader>
-            <DialogTitle>{draft?.page ? "Edit note" : "New note"}</DialogTitle>
+            <DialogTitle>{draft?.page ? t("Edit note") : t("New note")}</DialogTitle>
             <DialogDescription>
               {personal
-                ? "Personal notes stay private unless you share them."
-                : "Family notes are visible to members who can read the notebook."}
+                ? t("Personal notes stay private unless you share them.")
+                : t("Family notes are visible to members who can read the notebook.")}
             </DialogDescription>
           </DialogHeader>
           {draftError ? (
@@ -541,8 +556,7 @@ export function NotebookWorkspace({
               <div className="grid gap-4 sm:grid-cols-[2fr_1fr]">
                 <div className="space-y-1.5">
                   <label htmlFor={titleId} className="text-sm font-medium">
-                    Title
-                  </label>
+                    {t("Title")}</label>
                   <Input
                     id={titleId}
                     required
@@ -555,11 +569,10 @@ export function NotebookWorkspace({
                 </div>
                 <div className="space-y-1.5">
                   <label htmlFor={tagsId} className="text-sm font-medium">
-                    Tags
-                  </label>
+                    {t("Tags")}</label>
                   <Input
                     id={tagsId}
-                    placeholder="school, travel"
+                    placeholder={t("school, travel")}
                     value={draft.tags}
                     onChange={(event) =>
                       setDraft({ ...draft, tags: event.target.value })
@@ -582,11 +595,9 @@ export function NotebookWorkspace({
                   onClick={() => setDraft(null)}
                   disabled={pending}
                 >
-                  Cancel
-                </Button>
+                  {t("Cancel")}</Button>
                 <Button type="submit" loading={pending}>
-                  Save
-                </Button>
+                  {t("Save")}</Button>
               </div>
             </form>
           ) : null}
@@ -604,8 +615,7 @@ export function NotebookWorkspace({
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <History className="h-4 w-4 text-muted-foreground" aria-hidden />
-              History
-            </DialogTitle>
+              {t("History")}</DialogTitle>
             <DialogDescription>{historyFor?.title}</DialogDescription>
           </DialogHeader>
           {historyError ? (
@@ -614,13 +624,11 @@ export function NotebookWorkspace({
             </p>
           ) : null}
           {versions === null && !historyError ? (
-            <p className="text-sm text-muted-foreground">Loading versions…</p>
+            <p className="text-sm text-muted-foreground">{t("Loading versions…")}</p>
           ) : null}
           {versions?.length === 0 ? (
             <p className="text-sm text-muted-foreground">
-              No earlier versions yet. A version is saved each time the note
-              changes.
-            </p>
+              {t("No earlier versions yet. A version is saved each time the note changes.")}</p>
           ) : null}
           <ol className="space-y-3">
             {versions?.map((version) => (
@@ -634,7 +642,7 @@ export function NotebookWorkspace({
                   </time>
                 </p>
                 <p className="mt-2 line-clamp-6 whitespace-pre-wrap break-words text-sm">
-                  {noteText(version.content) || "Empty note"}
+                  {noteText(version.content) || t("Empty note")}
                 </p>
                 {historyFor?.canEdit ? (
                   <Button
@@ -644,8 +652,7 @@ export function NotebookWorkspace({
                     disabled={pending}
                     onClick={() => restore(version.id)}
                   >
-                    Restore this version
-                  </Button>
+                    {t("Restore this version")}</Button>
                 ) : null}
               </li>
             ))}
@@ -664,8 +671,7 @@ export function NotebookWorkspace({
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <Users className="h-4 w-4 text-muted-foreground" aria-hidden />
-              Share note
-            </DialogTitle>
+              {t("Share note")}</DialogTitle>
             <DialogDescription>{shareFor?.title}</DialogDescription>
           </DialogHeader>
           {members.length ? (
@@ -682,7 +688,7 @@ export function NotebookWorkspace({
                   >
                     <span className="truncate text-sm">{member.name}</span>
                     <select
-                      aria-label={`Access for ${member.name}`}
+                      aria-label={t("Access for {name}", { name: member.name })}
                       className="h-8 rounded-md border border-input bg-card px-2 text-sm"
                       value={value}
                       disabled={pending}
@@ -690,9 +696,9 @@ export function NotebookWorkspace({
                         shareFor && share(shareFor, member.id, event.target.value)
                       }
                     >
-                      <option value="none">Not shared</option>
-                      <option value="view">Can view</option>
-                      <option value="edit">Can edit</option>
+                      <option value="none">{t("Not shared")}</option>
+                      <option value="view">{t("Can view")}</option>
+                      <option value="edit">{t("Can edit")}</option>
                     </select>
                   </li>
                 );
@@ -700,8 +706,7 @@ export function NotebookWorkspace({
             </ul>
           ) : (
             <p className="text-sm text-muted-foreground">
-              There are no other active family members to share with.
-            </p>
+              {t("There are no other active family members to share with.")}</p>
           )}
         </DialogContent>
       </Dialog>

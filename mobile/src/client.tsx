@@ -14,6 +14,7 @@ import { API_BASE_URL } from './generated/config';
 import { serverAddress } from './model';
 import type { AppSession } from './types';
 
+import { getLocale, setLocale, t } from './i18n';
 type Client = {
   api: <T>(path: string, options?: RequestInit) => Promise<T>;
   session: AppSession | null;
@@ -40,7 +41,7 @@ async function fetchWithTimeout(url: string, options: RequestInit = {}) {
   } catch (problem) {
     if (problem instanceof Error && problem.name === 'AbortError')
       throw new Error(
-        'Could not reach Famora. Check your connection and try again.',
+        t('Could not reach Famora. Check your connection and try again.'),
       );
     throw problem;
   } finally {
@@ -83,20 +84,25 @@ export function ClientProvider({ children }: { children: React.ReactNode }) {
       const auth = clientRef.current;
       const origin = baseRef.current;
       const token = (await auth?.auth.getSession())?.data.session?.access_token;
-      if (!token) throw new Error('Please sign in to continue.');
+      if (!token) throw new Error(t('Please sign in to continue.'));
       if (auth !== clientRef.current || origin !== baseRef.current)
-        throw new Error('The server connection changed. Please retry.');
+        throw new Error(t('The server connection changed. Please retry.'));
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), 25000);
       try {
         const response = await fetch(`${origin}/api/mobile/${path}`, {
           ...options,
           signal: controller.signal,
-          headers: { Authorization: `Bearer ${token}`, ...options.headers },
+          headers: {
+            Authorization: `Bearer ${token}`,
+            // The server answers in this language (errors, labels).
+            'X-Famora-Locale': getLocale(),
+            ...options.headers,
+          },
         });
         const result = await response.json();
         if (auth !== clientRef.current || origin !== baseRef.current)
-          throw new Error('The server connection changed. Please retry.');
+          throw new Error(t('The server connection changed. Please retry.'));
         if (!response.ok || result?.error || result?.ok === false) {
           if (path !== 'session' && [401, 403].includes(response.status))
             void sessionRefresh.current();
@@ -111,7 +117,7 @@ export function ClientProvider({ children }: { children: React.ReactNode }) {
       } catch (problem) {
         if (problem instanceof Error && problem.name === 'AbortError')
           throw new Error(
-            'The server took too long to respond. Your previous data is still available. Pull down to retry.',
+            t('The server took too long to respond. Your previous data is still available. Pull down to retry.'),
           );
         throw problem;
       } finally {
@@ -144,7 +150,7 @@ export function ClientProvider({ children }: { children: React.ReactNode }) {
         setError(
           problem instanceof Error
             ? problem.message
-            : 'Could not load your family.',
+            : t('Could not load your family.'),
         );
       }
     }
@@ -173,14 +179,14 @@ export function ClientProvider({ children }: { children: React.ReactNode }) {
         );
         if (!response.ok)
           throw new Error(
-            'This server does not have the Famora mobile API. Deploy the latest Famora version, then retry.',
+            t('This server does not have the Famora mobile API. Deploy the latest Famora version, then retry.'),
           );
         const config = (await response.json()) as {
           supabaseUrl: string;
           supabaseKey: string;
         };
         if (!config.supabaseUrl?.startsWith('https://') || !config.supabaseKey)
-          throw new Error('The server is missing its sign-in configuration.');
+          throw new Error(t('The server is missing its sign-in configuration.'));
         config.supabaseUrl = serverAddress(config.supabaseUrl);
         authSubscription.current?.();
         clientRef.current?.auth.stopAutoRefresh();
@@ -222,7 +228,7 @@ export function ClientProvider({ children }: { children: React.ReactNode }) {
         setError(
           problem instanceof Error
             ? problem.message
-            : 'Could not connect to Famora.',
+            : t('Could not connect to Famora.'),
         );
         throw problem;
       } finally {
@@ -270,17 +276,17 @@ export function ClientProvider({ children }: { children: React.ReactNode }) {
         if (!code)
           throw new Error(
             callback.searchParams.get('error') ||
-              'Sign-in did not return a code.',
+              t('Sign-in did not return a code.'),
           );
         if (handledCodes.current.has(code)) return;
         handledCodes.current.add(code);
         const verifier = await secureStorage.getItem('famora.pkce');
         if (!verifier)
-          throw new Error('This sign-in has expired. Please start again.');
+          throw new Error(t('This sign-in has expired. Please start again.'));
         {
           const config = authConfig.current;
           if (!config)
-            throw new Error('Please connect to your Famora server first.');
+            throw new Error(t('Please connect to your Famora server first.'));
           const tokenResponse = await fetchWithTimeout(
             `${config.supabaseUrl}/auth/v1/token?grant_type=pkce`,
             {
@@ -300,7 +306,7 @@ export function ClientProvider({ children }: { children: React.ReactNode }) {
             throw new Error(
               tokens.msg ||
                 tokens.error_description ||
-                'Sign-in could not be completed.',
+                t('Sign-in could not be completed.'),
             );
           const applied = await auth.auth.setSession({
             access_token: tokens.access_token,
@@ -312,7 +318,7 @@ export function ClientProvider({ children }: { children: React.ReactNode }) {
         await refreshSession();
       } catch (problem) {
         setError(
-          problem instanceof Error ? problem.message : 'Could not sign in.',
+          problem instanceof Error ? problem.message : t('Could not sign in.'),
         );
       }
     };
@@ -351,6 +357,16 @@ export function ClientProvider({ children }: { children: React.ReactNode }) {
     setSession(null);
     clearCache();
   };
+  // Follow the account's language. Server-translated data (screen labels,
+  // settings) was fetched in the old language, so drop it and reload.
+  const accountLanguage = session?.user.language;
+  useEffect(() => {
+    if (!accountLanguage || accountLanguage === getLocale()) return;
+    setLocale(accountLanguage);
+    if (accountLanguage !== getLocale()) return; // unsupported language
+    clearCache();
+    refreshSession().catch(() => {});
+  }, [accountLanguage, refreshSession]);
   return (
     <ClientContext.Provider
       value={{
@@ -394,7 +410,7 @@ export function useResource<T>(path: string | null, interval = 0) {
     } catch (problem) {
       if (request === generation.current)
         setError(
-          problem instanceof Error ? problem.message : 'Could not refresh.',
+          problem instanceof Error ? problem.message : t('Could not refresh.'),
         );
     } finally {
       if (request === generation.current) setLoading(false);

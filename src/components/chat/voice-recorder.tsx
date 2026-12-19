@@ -5,6 +5,7 @@ import { Mic, Trash2, Send, Square } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useVoiceRecorder, type VoiceRecorderState } from "@/components/chat/use-voice-recorder";
 import { VOICE_MESSAGE_MAX_DURATION_SECONDS } from "@/lib/validation/attachments";
+import { useT } from "@/lib/i18n/client";
 
 function formatDuration(ms: number): string {
   const totalSeconds = Math.floor(ms / 1000);
@@ -22,6 +23,7 @@ export function VoiceRecorderButton({
   onSend: (blob: Blob, durationMs: number) => Promise<void> | void;
   onStateChange?: (state: VoiceRecorderState) => void;
 }) {
+  const t = useT();
   const recorder = useVoiceRecorder();
   const [sending, setSending] = React.useState(false);
   const [previewUrl, setPreviewUrl] = React.useState<string | null>(null);
@@ -50,8 +52,8 @@ export function VoiceRecorderButton({
         size="icon"
         disabled={disabled || recorder.state === "requesting-permission"}
         onClick={recorder.start}
-        aria-label="Record a voice message"
-        title="Record a voice message"
+        aria-label={t("Record a voice message")}
+        title={t("Record a voice message")}
       >
         <Mic className="h-4 w-4" aria-hidden />
       </Button>
@@ -61,8 +63,7 @@ export function VoiceRecorderButton({
   if (recorder.state === "permission-denied") {
     return (
       <p className="px-1 text-xs text-muted-foreground">
-        Microphone access was denied — allow it in your browser settings to record.
-      </p>
+        {t("Microphone access was denied — allow it in your browser settings to record.")}</p>
     );
   }
 
@@ -83,14 +84,14 @@ export function VoiceRecorderButton({
           ))}
         </div>
         <span className="shrink-0 text-[11px] text-muted-foreground">
-          max {Math.floor(VOICE_MESSAGE_MAX_DURATION_SECONDS / 60)}:00
+          {t("max {duration}", { duration: `${Math.floor(VOICE_MESSAGE_MAX_DURATION_SECONDS / 60)}:00` })}
         </span>
         <Button
           type="button"
           variant="ghost"
           size="iconSm"
           onClick={recorder.discard}
-          aria-label="Discard recording"
+          aria-label={t("Discard recording")}
         >
           <Trash2 className="h-4 w-4" aria-hidden />
         </Button>
@@ -98,7 +99,7 @@ export function VoiceRecorderButton({
           type="button"
           size="iconSm"
           onClick={recorder.stop}
-          aria-label="Stop recording"
+          aria-label={t("Stop recording")}
         >
           <Square className="h-3.5 w-3.5" aria-hidden />
         </Button>
@@ -118,7 +119,7 @@ export function VoiceRecorderButton({
         variant="ghost"
         size="iconSm"
         onClick={recorder.discard}
-        aria-label="Delete recording"
+        aria-label={t("Delete recording")}
         disabled={sending}
       >
         <Trash2 className="h-4 w-4" aria-hidden />
@@ -137,7 +138,7 @@ export function VoiceRecorderButton({
             setSending(false);
           }
         }}
-        aria-label="Send voice message"
+        aria-label={t("Send voice message")}
       >
         <Send className="h-4 w-4" aria-hidden />
       </Button>

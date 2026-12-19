@@ -1,7 +1,9 @@
 "use client";
 import { useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
+import { useT } from "@/lib/i18n/client";
 export function NavigationProgress() {
+  const t = useT();
   const pathname = usePathname();
   const [destination, setDestination] = useState<string | null>(null);
   useEffect(() => {
@@ -42,7 +44,7 @@ export function NavigationProgress() {
     <div
       className="navigation-progress"
       role="status"
-      aria-label="Opening page"
+      aria-label={t("Opening page")}
     >
       <span />
     </div>

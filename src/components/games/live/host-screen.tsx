@@ -47,10 +47,12 @@ import { playCue, unlockAudio } from "@/components/games/live/sounds";
 import { useQuestionImage } from "@/components/games/live/question-image";
 import { useCountdown, useGameSession } from "@/components/games/live/use-game-session";
 import { AnswerTile, Leaderboard, LiveAnnouncer, PlayerAvatar, PlayerChip, RingTimer, StagePanel, stageAnnouncement } from "@/components/games/live/ui";
+import { useT } from "@/lib/i18n/client";
 
 type HostAction = "START" | "REVEAL" | "NEXT" | "PAUSE" | "RESUME" | "END" | "CANCEL";
 
 export function HostScreen({ initial, origin }: { initial: HostView; origin: string }) {
+  const t = useT();
   const router = useRouter();
   const { view, accept, clock, connection } = useGameSession<HostView>(initial);
   const [pending, start] = useTransition();
@@ -64,7 +66,7 @@ export function HostScreen({ initial, origin }: { initial: HostView; origin: str
       unlockAudio();
       const result = await hostGameAction({ sessionId: view.sessionId, action, expectedVersion: view.stateVersion });
       setConfirm(null);
-      if (!result.ok) return void toast.error(result.error);
+      if (!result.ok) return void toast.error(t(result.error));
       accept(result.data);
     });
 
@@ -77,7 +79,7 @@ export function HostScreen({ initial, origin }: { initial: HostView; origin: str
 
   return (
     <div className={cn("mx-auto flex w-full flex-1 flex-col gap-5", presentation ? "max-w-[1500px]" : "max-w-6xl")}>
-      <LiveAnnouncer message={stageAnnouncement(view)} />
+      <LiveAnnouncer message={stageAnnouncement(view, t)} />
       {connection === "reconnecting" ? <ReconnectBanner /> : null}
       {!view.isHost ? <ModeratorBanner view={view} onTakeOver={accept} /> : null}
 
@@ -93,14 +95,14 @@ export function HostScreen({ initial, origin }: { initial: HostView; origin: str
           onReroll={() =>
             start(async () => {
               const result = await rerollGameNamesAction({ sessionId: view.sessionId });
-              if (!result.ok) return void toast.error(result.error);
+              if (!result.ok) return void toast.error(t(result.error));
               if (result.data.role === "HOST") accept(result.data);
             })
           }
         />
       ) : view.state === "COMPLETED" || view.state === "CANCELLED" ? (
         <div className="flex flex-1 items-center justify-center text-[15px] text-muted-foreground" role="status">
-          {view.state === "COMPLETED" ? "Adding up the final scores…" : "Closing the game…"}
+          {view.state === "COMPLETED" ? t("Adding up the final scores…") : t("Closing the game…")}
         </div>
       ) : (
         <Gameplay
@@ -122,15 +124,15 @@ export function HostScreen({ initial, origin }: { initial: HostView; origin: str
       <AlertDialog open={confirm !== null} onOpenChange={(open) => !open && setConfirm(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>{confirm === "CANCEL" ? "Close this game?" : "End the game now?"}</AlertDialogTitle>
+            <AlertDialogTitle>{confirm === "CANCEL" ? t("Close this game?") : t("End the game now?")}</AlertDialogTitle>
             <AlertDialogDescription>
               {confirm === "CANCEL"
-                ? "Everyone in the waiting room will be sent back. The code stops working."
-                : "Scores so far become the final results. The question on screen won't count unless it was revealed."}
+                ? t("Everyone in the waiting room will be sent back. The code stops working.")
+                : t("Scores so far become the final results. The question on screen won't count unless it was revealed.")}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Keep playing</AlertDialogCancel>
+            <AlertDialogCancel>{t("Keep playing")}</AlertDialogCancel>
             <AlertDialogAction
               onClick={(event) => {
                 event.preventDefault();
@@ -138,7 +140,7 @@ export function HostScreen({ initial, origin }: { initial: HostView; origin: str
               }}
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
             >
-              {confirm === "CANCEL" ? "Close game" : "End game"}
+              {confirm === "CANCEL" ? t("Close game") : t("End game")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -170,6 +172,7 @@ function Lobby({
   onClose: () => void;
   onReroll: () => void;
 }) {
+  const t = useT();
   const joinUrl = `${origin}/games/join?code=${view.code}`;
   const [copied, setCopied] = useState(false);
   const enough = view.playerCount >= view.settings.minPlayers;
@@ -183,23 +186,24 @@ function Lobby({
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1800);
     } catch {
-      toast.error("Couldn't copy. Select the link and copy it instead.");
+      toast.error(t("Couldn't copy. Select the link and copy it instead."));
     }
   };
 
   return (
     <div className="grid gap-5 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
       <StagePanel className="p-6 sm:p-8">
-        <p className="text-[13px] font-medium uppercase tracking-[0.08em] text-[var(--play-stage-muted)]">Waiting room</p>
+        <p className="text-[13px] font-medium uppercase tracking-[0.08em] text-[var(--play-stage-muted)]">{t("Waiting room")}</p>
         <h1 className="mt-1 text-[24px] font-semibold leading-tight sm:text-[30px]">{view.quizTitle}</h1>
         <div className="mt-6 flex flex-col gap-6 sm:flex-row sm:items-center">
           <div className="min-w-0 flex-1 space-y-2">
             <p className="text-[14px] text-[var(--play-stage-muted)]">
-              Join at <span className="font-medium text-[var(--play-stage-foreground)]">{origin.replace(/^https?:\/\//, "")}/games/join</span> with code
-            </p>
+              {t("Join at {url} with code", {
+                url: `${origin.replace(/^https?:\/\//, "")}/games/join`,
+              })}</p>
             <p
               className="font-mono text-[56px] font-semibold leading-none tracking-[0.12em] sm:text-[72px]"
-              aria-label={`Game code ${view.code.split("").join(" ")}`}
+              aria-label={t("Game code {code}", { code: view.code.split("").join(" ") })}
             >
               {formatJoinCode(view.code)}
             </p>
@@ -210,72 +214,74 @@ function Lobby({
                 className="inline-flex h-9 items-center gap-2 rounded-lg bg-white/10 px-3 text-[13px] font-medium hover:bg-white/15"
               >
                 {copied ? <Check className="size-4" aria-hidden /> : <Copy className="size-4" aria-hidden />}
-                {copied ? "Link copied" : "Copy join link"}
+                {copied ? t("Link copied") : t("Copy join link")}
               </button>
             </div>
           </div>
           <JoinQr url={joinUrl} />
         </div>
         <dl className="mt-7 grid grid-cols-3 gap-2 border-t border-white/10 pt-5 text-[13px]">
-          <Info icon={Globe2} label="Language" value={language} />
+          <Info icon={Globe2} label={t("Language")} value={language} />
           <Info
             icon={Timer}
-            label="Timer"
-            value={view.settings.timerMode === "GLOBAL" ? `${view.settings.timerSeconds}s each` : "Per question"}
+            label={t("Timer")}
+            value={
+              view.settings.timerMode === "GLOBAL"
+                ? t("{seconds}s each", { seconds: view.settings.timerSeconds })
+                : t("Per question")
+            }
           />
-          <Info icon={Users} label="Players" value={`${view.playerCount} / ${view.settings.maxPlayers}`} />
+          <Info icon={Users} label={t("Players")} value={`${view.playerCount} / ${view.settings.maxPlayers}`} />
         </dl>
       </StagePanel>
 
       <section className="flex flex-col gap-4 rounded-3xl border border-border bg-card p-5 sm:p-6" aria-labelledby="players-heading">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 id="players-heading" className="text-[17px] font-semibold">
-            Players <span className="text-muted-foreground">({view.playerCount})</span>
+            {t("Players")}{" "}<span className="text-muted-foreground">({view.playerCount})</span>
           </h2>
           <div className="flex gap-2">
             {random && canControl ? (
               <Button variant="outline" size="sm" onClick={onReroll} disabled={pending || view.playerCount === 0}>
-                <Dices aria-hidden /> Re-roll names
-              </Button>
+                <Dices aria-hidden /> {" "}{t("Re-roll names")}</Button>
             ) : null}
             {canControl ? (
               <Button variant="outline" size="sm" onClick={onSettings}>
-                <Settings2 aria-hidden /> Settings
-              </Button>
+                <Settings2 aria-hidden /> {" "}{t("Settings")}</Button>
             ) : null}
           </div>
         </div>
         <p className="text-[13px] text-muted-foreground" aria-live="polite">
           {view.playerCount === 0
-            ? "Waiting for players to join…"
+            ? t("Waiting for players to join…")
             : random
-              ? "Players see only their game names. You can see who is who."
-              : "Players appear with their Famora names."}
+              ? t("Players see only their game names. You can see who is who.")
+              : t("Players appear with their Famora names.")}
         </p>
         {view.players.length ? (
           <ul className="grid gap-2 sm:grid-cols-2">
             {view.players.map((p) => (
-              <PlayerChip key={p.participantId} player={p} subtitle={random ? identities.get(p.participantId) : "Ready"} />
+              <PlayerChip key={p.participantId} player={p} subtitle={random ? identities.get(p.participantId) : t("Ready")} />
             ))}
           </ul>
         ) : (
           <div className="flex flex-1 flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-border py-10 text-center">
             <Users className="size-7 text-muted-foreground" aria-hidden />
-            <p className="text-[13.5px] text-muted-foreground">Share the code or the QR code to let your family in.</p>
+            <p className="text-[13.5px] text-muted-foreground">{t("Share the code or the QR code to let your family in.")}</p>
           </div>
         )}
         {canControl ? (
           <div className="mt-auto flex flex-col-reverse gap-2 border-t border-border pt-4 sm:flex-row sm:items-center sm:justify-between">
             <Button variant="ghost" onClick={onClose} disabled={pending}>
-              <Power aria-hidden /> Close session
-            </Button>
+              <Power aria-hidden /> {" "}{t("Close session")}</Button>
             <div className="flex flex-col items-stretch gap-1 sm:items-end">
               <Button size="lg" onClick={onStart} loading={pending} disabled={!enough}>
-                {pending ? null : <Play aria-hidden />} Start game
-              </Button>
+                {pending ? null : <Play aria-hidden />} {" "}{t("Start game")}</Button>
               {!enough ? (
                 <span className="text-[12px] text-muted-foreground">
-                  Needs at least {view.settings.minPlayers} player{view.settings.minPlayers === 1 ? "" : "s"}.
+                  {view.settings.minPlayers === 1
+                    ? t("Needs at least {count} player.", { count: view.settings.minPlayers })
+                    : t("Needs at least {count} players.", { count: view.settings.minPlayers })}
                 </span>
               ) : null}
             </div>
@@ -320,6 +326,7 @@ function Gameplay({
   onEnd: () => void;
   onSettings: () => void;
 }) {
+  const t = useT();
   const q = view.question;
   const countdown = useCountdown(view.state === "QUESTION_ACTIVE" ? view.timing.questionEndsAt : null, clock);
   const autoNext = useCountdown(view.timing.phaseEndsAt, clock);
@@ -336,12 +343,12 @@ function Gameplay({
     view.state === "ANSWER_REVEAL"
       ? leaderboardDue(index, view.questionCount, view.settings.leaderboardFrequency)
         ? isLast
-          ? "Final standings"
-          : "Show leaderboard"
-        : "Next question"
+          ? t("Final standings")
+          : t("Show leaderboard")
+        : t("Next question")
       : isLast
-        ? "Finish game"
-        : "Next question";
+        ? t("Finish game")
+        : t("Next question");
   const timeUp = view.state === "QUESTION_ACTIVE" && countdown !== null && countdown.msLeft === 0;
 
   return (
@@ -351,20 +358,28 @@ function Gameplay({
         <div className="min-w-0">
           <p className="text-[13px] text-muted-foreground">{view.quizTitle}</p>
           <p className="text-[15px] font-semibold">
-            {showingLeaderboard ? (isLast ? "Final standings" : "Leaderboard") : `Question ${index + 1} of ${view.questionCount}`}
-            {view.timing.pausedAt ? <span className="ml-2 rounded-full bg-[var(--play-amber-soft)] px-2 py-0.5 text-[12px] text-[var(--play-amber)]">Paused</span> : null}
+            {showingLeaderboard
+              ? isLast
+                ? t("Final standings")
+                : t("Leaderboard")
+              : t("Question {number} of {total}", { number: index + 1, total: view.questionCount })}
+            {view.timing.pausedAt ? <span className="ml-2 rounded-full bg-[var(--play-amber-soft)] px-2 py-0.5 text-[12px] text-[var(--play-amber)]">{t("Paused")}</span> : null}
           </p>
         </div>
         <div className="flex items-center gap-2">
           <span className="inline-flex items-center gap-1.5 rounded-full bg-muted px-3 py-1 text-[13px]" aria-live="polite">
             <Users className="size-3.5" aria-hidden />
-            {view.state === "QUESTION_ACTIVE" ? `${view.answeredCount} of ${view.playerCount} answered` : `${view.playerCount} player${view.playerCount === 1 ? "" : "s"}`}
+            {view.state === "QUESTION_ACTIVE"
+              ? t("{answered} of {total} answered", { answered: view.answeredCount, total: view.playerCount })
+              : view.playerCount === 1
+                ? t("1 player")
+                : t("{count} players", { count: view.playerCount })}
           </span>
-          <Button variant="ghost" size="iconSm" onClick={fullscreen.toggle} aria-label={fullscreen.active ? "Exit full screen" : "Full screen"}>
+          <Button variant="ghost" size="iconSm" onClick={fullscreen.toggle} aria-label={fullscreen.active ? t("Exit full screen") : t("Full screen")}>
             {fullscreen.active ? <Shrink aria-hidden /> : <Expand aria-hidden />}
           </Button>
           {canControl ? (
-            <Button variant="ghost" size="iconSm" onClick={onSettings} aria-label="Game settings">
+            <Button variant="ghost" size="iconSm" onClick={onSettings} aria-label={t("Game settings")}>
               <Settings2 aria-hidden />
             </Button>
           ) : null}
@@ -375,7 +390,7 @@ function Gameplay({
         <StagePanel className="flex-1 p-5 sm:p-8">
           <div className="mb-5 flex items-center gap-3">
             <Trophy className="size-7 text-[var(--play-amber)]" aria-hidden />
-            <h2 className={cn("font-semibold", presentation ? "text-[34px]" : "text-[24px]")}>{isLast ? "Final standings" : "Leaderboard"}</h2>
+            <h2 className={cn("font-semibold", presentation ? "text-[34px]" : "text-[24px]")}>{isLast ? t("Final standings") : t("Leaderboard")}</h2>
           </div>
           <div className="text-foreground">
             <Leaderboard rows={view.standings ?? []} limit={presentation ? 8 : 10} />
@@ -392,7 +407,7 @@ function Gameplay({
             ) : null}
           </div>
           {q.type === "MULTIPLE_SELECT" ? (
-            <p className="mt-2 inline-flex rounded-full bg-white/10 px-3 py-1 text-[13px]">Select all that apply</p>
+            <p className="mt-2 inline-flex rounded-full bg-white/10 px-3 py-1 text-[13px]">{t("Select all that apply")}</p>
           ) : null}
           {imageUrl ? (
             // eslint-disable-next-line @next/next/no-img-element -- short-lived signed storage URL
@@ -400,7 +415,7 @@ function Gameplay({
           ) : null}
           {view.reveal?.explanation ? (
             <p className="mt-5 rounded-2xl bg-white/10 p-4 text-[15px] leading-relaxed">
-              <span className="font-semibold">Why: </span>
+              <span className="font-semibold">{t("Why:")}</span>
               {view.reveal.explanation}
             </p>
           ) : null}
@@ -430,11 +445,18 @@ function Gameplay({
       {view.reveal && view.state === "ANSWER_REVEAL" ? (
         <p className="text-center text-[14px] text-muted-foreground" aria-live="polite">
           {view.reveal.answeredCount === 0 ? (
-            "Nobody answered this one."
+            t("Nobody answered this one.")
           ) : (
             <>
-              {view.reveal.correctCount} of {view.reveal.answeredCount} answer{view.reveal.answeredCount === 1 ? "" : "s"} correct
-              {view.playerCount > view.reveal.answeredCount ? ` · ${view.playerCount - view.reveal.answeredCount} didn't answer` : ""}
+              {view.reveal.answeredCount === 1
+                ? t("{correct} of 1 answer correct", { correct: view.reveal.correctCount })
+                : t("{correct} of {total} answers correct", {
+                    correct: view.reveal.correctCount,
+                    total: view.reveal.answeredCount,
+                  })}{" "}
+              {view.playerCount > view.reveal.answeredCount
+                ? t("· {count} didn't answer", { count: view.playerCount - view.reveal.answeredCount })
+                : ""}
             </>
           )}
         </p>
@@ -442,12 +464,12 @@ function Gameplay({
 
       {/* Players' progress while the question runs */}
       {view.state === "QUESTION_ACTIVE" ? (
-        <ul className="flex flex-wrap justify-center gap-2" aria-label="Players">
+        <ul className="flex flex-wrap justify-center gap-2" aria-label={t("Players")}>
           {view.players.map((p) => (
             <li key={p.participantId} className="flex items-center gap-1.5 rounded-full border border-border bg-card py-1 pr-3 pl-1 text-[12.5px]">
               <PlayerAvatar token={p.avatarToken} imageUrl={p.avatarPath} name={p.name} size={22} />
               {p.name}
-              {p.status === "DISCONNECTED" ? <WifiOff className="size-3 text-muted-foreground" aria-label="Reconnecting" /> : null}
+              {p.status === "DISCONNECTED" ? <WifiOff className="size-3 text-muted-foreground" aria-label={t("Reconnecting")} /> : null}
             </li>
           ))}
         </ul>
@@ -456,28 +478,24 @@ function Gameplay({
       {canControl ? (
         <div className="sticky bottom-0 z-10 -mx-3 mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-border bg-background/95 px-3 py-3 backdrop-blur sm:-mx-6 sm:px-6">
           <Button variant="ghost" onClick={onEnd} disabled={pending}>
-            <Square aria-hidden /> End game
-          </Button>
+            <Square aria-hidden /> {" "}{t("End game")}</Button>
           <div className="flex flex-wrap items-center gap-2">
             {autoNext && !view.timing.pausedAt && view.state !== "QUESTION_ACTIVE" ? (
               <span className="text-[13px] text-muted-foreground" aria-live="polite">
-                Moving on in {autoNext.seconds}s
-              </span>
+                {t("Moving on in {seconds}s", { seconds: autoNext.seconds })}</span>
             ) : null}
             {view.settings.allowPause && (view.state === "ANSWER_REVEAL" || view.state === "LEADERBOARD") ? (
               view.timing.pausedAt ? (
                 <Button variant="outline" onClick={() => onAction("RESUME")} disabled={pending}>
-                  <Play aria-hidden /> Resume
-                </Button>
+                  <Play aria-hidden /> {" "}{t("Resume")}</Button>
               ) : (
                 <Button variant="outline" onClick={() => onAction("PAUSE")} disabled={pending}>
-                  <Pause aria-hidden /> Pause
-                </Button>
+                  <Pause aria-hidden /> {" "}{t("Pause")}</Button>
               )
             ) : null}
             {view.state === "QUESTION_ACTIVE" ? (
               <Button size="lg" onClick={() => onAction("REVEAL")} loading={pending}>
-                {pending ? null : <Eye aria-hidden />} {timeUp || view.settings.revealMode === "MANUAL" ? "Reveal answer" : "Reveal now"}
+                {pending ? null : <Eye aria-hidden />} {timeUp || view.settings.revealMode === "MANUAL" ? t("Reveal answer") : t("Reveal now")}
               </Button>
             ) : (
               <Button size="lg" onClick={() => onAction("NEXT")} loading={pending} disabled={!!view.timing.pausedAt}>
@@ -496,21 +514,22 @@ function Gameplay({
 // ---------------------------------------------------------------------------
 
 function ReconnectBanner() {
+  const t = useT();
   return (
     <div role="status" className="flex items-center gap-2 rounded-2xl border border-[var(--play-amber)]/40 bg-[var(--play-amber-soft)] px-4 py-2.5 text-[13.5px]">
       <WifiOff className="size-4 text-[var(--play-amber)]" aria-hidden />
-      Reconnecting… the game keeps running on the server.
-    </div>
+      {t("Reconnecting… the game keeps running on the server.")}</div>
   );
 }
 
 function ModeratorBanner({ view, onTakeOver }: { view: HostView; onTakeOver: (v: HostView) => void }) {
+  const t = useT();
   const [pending, start] = useTransition();
   return (
     <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border bg-muted/60 px-4 py-2.5 text-[13.5px]">
       <span className="flex items-center gap-2">
-        <ShieldCheck className="size-4" aria-hidden /> You&rsquo;re watching {view.hostName}&rsquo;s game as a moderator.
-      </span>
+        <ShieldCheck className="size-4" aria-hidden /> {" "}
+        {t("You're watching {name}'s game as a moderator.", { name: view.hostName })}</span>
       <Button
         size="sm"
         variant="outline"
@@ -518,19 +537,19 @@ function ModeratorBanner({ view, onTakeOver }: { view: HostView; onTakeOver: (v:
         onClick={() =>
           start(async () => {
             const result = await takeOverGameHost({ sessionId: view.sessionId });
-            if (!result.ok) return void toast.error(result.error);
+            if (!result.ok) return void toast.error(t(result.error));
             if (result.data.role === "HOST") onTakeOver(result.data);
-            toast.success("You're now hosting this game.");
+            toast.success(t("You're now hosting this game."));
           })
         }
       >
-        Take over hosting
-      </Button>
+        {t("Take over hosting")}</Button>
     </div>
   );
 }
 
 function useFullscreen() {
+  const t = useT();
   const [active, setActive] = useState(false);
   useEffect(() => {
     const update = () => setActive(document.fullscreenElement !== null);
@@ -541,7 +560,7 @@ function useFullscreen() {
     active,
     toggle: () => {
       if (document.fullscreenElement) void document.exitFullscreen();
-      else void document.documentElement.requestFullscreen?.().catch(() => toast.error("Full screen isn't available here."));
+      else void document.documentElement.requestFullscreen?.().catch(() => toast.error(t("Full screen isn't available here.")));
     },
   };
 }

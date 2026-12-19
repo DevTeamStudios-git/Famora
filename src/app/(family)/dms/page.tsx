@@ -11,14 +11,19 @@ import { conversationAccess } from "@/server/conversation-access";
 import { getMemberProfile, listFamilyMessages } from "@/server/queries/chat";
 import { preferencesForUser } from "@/server/queries/preferences";
 import { cn } from "@/lib/utils";
+import { getT } from "@/lib/i18n/server";
 
-export const metadata: Metadata = { title: "DMs" };
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getT();
+  return { title: t("DMs") };
+}
 
 export default async function Page({
   searchParams,
 }: {
   searchParams: Promise<{ conversation?: string }>;
 }) {
+  const t = await getT();
   const access = await requireAccess("dms.read", "dms");
   const { conversation: selected } = await searchParams;
   const preferences = await preferencesForUser(access.user.id);
@@ -66,10 +71,14 @@ export default async function Page({
     const others = c.members.filter((m) => m.memberId !== access.memberId);
     const mine = c.members.find((m) => m.memberId === access.memberId);
     const last = c.messages[0];
+    const previewBody = last
+      ? last.body ||
+        (last.type === "VOICE" ? t("Voice message") : t("Attachment"))
+      : "";
     return {
       id: c.id,
       isGroup: c.title !== null,
-      name: c.title ?? (others.map((m) => m.member.user.displayName).join(", ") || "Just you"),
+      name: c.title ?? (others.map((m) => m.member.user.displayName).join(", ") || t("Just you")),
       avatars: others.slice(0, 3).map((m) => ({
         name: m.member.user.displayName,
         avatarUrl: m.member.user.avatarUrl,
@@ -77,10 +86,10 @@ export default async function Page({
       memberIds: others.map((m) => m.memberId),
       participantNames: others.map((m) => m.member.user.displayName),
       preview: last
-        ? `${last.senderMemberId === access.memberId ? "You: " : ""}${
-            last.body || (last.type === "VOICE" ? "Voice message" : "Attachment")
-          }`
-        : "No messages yet",
+        ? last.senderMemberId === access.memberId
+          ? t("You: {message}", { message: previewBody })
+          : previewBody
+        : t("No messages yet"),
       lastAt: (last?.createdAt ?? c.updatedAt).toISOString(),
       unread: Boolean(
         last &&
@@ -116,12 +125,12 @@ export default async function Page({
   return (
     <div className="flex h-full flex-col gap-4">
       <PageHeader
-        title="Direct Messages"
-        description="Private conversations with one person or a small group."
+        title={t("Direct Messages")}
+        description={t("Private conversations with one person or a small group.")}
         actions={canStart ? <NewConversationButton people={people} /> : undefined}
       />
       <div className="grid min-h-0 flex-1 gap-4 md:grid-cols-[300px_minmax(0,1fr)]">
-        <aside className={cn("min-h-0", roomOnPhone && "max-md:hidden")} aria-label="Conversations">
+        <aside className={cn("min-h-0", roomOnPhone && "max-md:hidden")} aria-label={t("Conversations")}>
           <DmConversationList conversations={conversations} activeId={active?.id ?? null} />
         </aside>
         <section className={cn("flex min-h-0 flex-col gap-3", !roomOnPhone && "max-md:hidden")}>
@@ -136,7 +145,7 @@ export default async function Page({
                 shareTyping={preferences.privacy?.showPresence !== false}
                 familyId={access.familyId}
                 conversationId={room.conversation.id}
-                viewer={{ memberId: access.memberId, displayName: viewer?.displayName ?? "You" }}
+                viewer={{ memberId: access.memberId, displayName: viewer?.displayName ?? t("You") }}
                 initialMessages={messages}
                 permissions={{
                   canSend: room.rights.send,
@@ -151,8 +160,8 @@ export default async function Page({
             <div className="flex flex-1 items-center justify-center rounded-2xl border border-dashed border-border">
               <EmptyState
                 icon={MessagesSquare}
-                title={selected && conversations.length ? "Conversation not found" : "No conversations yet"}
-                description="Start a private conversation with one family member, or a group with several."
+                title={selected && conversations.length ? t("Conversation not found") : t("No conversations yet")}
+                description={t("Start a private conversation with one family member, or a group with several.")}
               />
             </div>
           )}

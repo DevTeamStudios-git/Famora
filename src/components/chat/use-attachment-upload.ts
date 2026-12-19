@@ -12,6 +12,8 @@ import {
   createUploadStaging,
   cancelUploadStaging,
 } from "@/server/actions/attachments";
+import { useT } from "@/lib/i18n/client";
+import type { Translator } from "@/lib/i18n/types";
 
 export type StagedAttachment = {
   id: string;
@@ -44,9 +46,10 @@ export function uploadWithProgress(params: {
   path: string;
   file: File | Blob;
   accessToken: string;
+  t: Translator;
   onProgress: (percent: number) => void;
 }): { promise: Promise<void>; xhr: XMLHttpRequest } {
-  const { path, file, accessToken, onProgress } = params;
+  const { path, file, accessToken, t, onProgress } = params;
   const xhr = new XMLHttpRequest();
   const url = `${env.NEXT_PUBLIC_SUPABASE_URL}/storage/v1/object/${STORAGE_BUCKET}/${path}`;
 
@@ -62,9 +65,13 @@ export function uploadWithProgress(params: {
     };
     xhr.onload = () => {
       if (xhr.status >= 200 && xhr.status < 300) resolve();
-      else reject(new Error(`Upload failed (${xhr.status})`));
+      else
+        reject(
+          new Error(t("Upload failed ({status})", { status: xhr.status })),
+        );
     };
-    xhr.onerror = () => reject(new Error("Upload failed — check your connection."));
+    xhr.onerror = () =>
+      reject(new Error(t("Upload failed — check your connection.")));
     xhr.onabort = () => reject(new Error("canceled"));
     xhr.send(file);
   });
@@ -73,6 +80,7 @@ export function uploadWithProgress(params: {
 }
 
 export function useAttachmentUpload() {
+  const t = useT();
   const [attachments, setAttachments] = React.useState<StagedAttachment[]>([]);
   const xhrsRef = React.useRef<Map<string, XMLHttpRequest>>(new Map());
 
@@ -89,7 +97,7 @@ export function useAttachmentUpload() {
     if (!accessToken) return;
 
     for (const file of list.slice(0, room)) {
-      const check = quickValidateFile(file);
+      const check = quickValidateFile(file, t);
       const id = crypto.randomUUID();
 
       if (!check.ok) {
@@ -122,7 +130,7 @@ export function useAttachmentUpload() {
             category: check.category,
             status: "error",
             progress: 0,
-            error: staging.error,
+            error: t(staging.error),
             path: "",
             caption: "",
           },
@@ -153,6 +161,7 @@ export function useAttachmentUpload() {
         path,
         file,
         accessToken,
+        t,
         onProgress: (percent) => update(id, { progress: percent }),
       });
       xhrsRef.current.set(id, xhr);

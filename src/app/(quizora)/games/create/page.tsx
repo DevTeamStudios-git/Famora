@@ -3,8 +3,12 @@ import { blankQuiz, editorCategories } from "@/components/games/editor/load";
 import { PlayroomUnavailable } from "@/components/games/playroom-unavailable";
 import { BUILT_IN_CATEGORY_KEYS } from "@/lib/games/constants";
 import { GameError, requireGameAccess } from "@/server/games/access";
+import { getT } from "@/lib/i18n/server";
 
-export const metadata = { title: "Create quiz · Playroom" };
+export async function generateMetadata() {
+  const t = await getT();
+  return { title: t("Create quiz · Playroom") };
+}
 
 export default async function CreateQuizPage({ searchParams }: { searchParams: Promise<{ category?: string }> }) {
   try {

@@ -10,14 +10,19 @@ import { categoryLabel } from "@/lib/games/constants";
 import { hasPermission } from "@/lib/authorization/authorization";
 import { GameError, requireGameAccess } from "@/server/games/access";
 import { listQuizCategories, listQuizLibrary, signQuizImages } from "@/server/queries/games";
+import { getT } from "@/lib/i18n/server";
 
-export const metadata = { title: "Quiz library · Playroom" };
+export async function generateMetadata() {
+  const t = await getT();
+  return { title: t("Quiz library · Playroom") };
+}
 
 export default async function LibraryPage({
   searchParams,
 }: {
   searchParams: Promise<{ q?: string; category?: string; ready?: string }>;
 }) {
+  const t = await getT();
   let access;
   try {
     access = await requireGameAccess("games.read");
@@ -38,18 +43,17 @@ export default async function LibraryPage({
   return (
     <div className="space-y-6">
       <PageHeader
-        eyebrow={<Link href="/games" className="hover:text-foreground">Playroom</Link>}
-        title={hostMode ? "Choose a quiz to host" : "Family quiz library"}
+        eyebrow={<Link href="/games" className="hover:text-foreground">{t("Playroom")}</Link>}
+        title={hostMode ? t("Choose a quiz to host") : t("Family quiz library")}
         description={
           hostMode
-            ? "Published quizzes are ready to play. Hosting opens a waiting room with a joining code."
-            : "Every quiz your family has published, plus your own drafts."
+            ? t("Published quizzes are ready to play. Hosting opens a waiting room with a joining code.")
+            : t("Every quiz your family has published, plus your own drafts.")
         }
         actions={
           canCreate ? (
             <Link href="/games/create" target="_blank" rel="noopener" className="inline-flex h-9 items-center gap-2 rounded-md bg-primary px-3.5 text-sm font-medium text-primary-foreground hover:bg-primary/90">
-              <PenLine className="size-4" aria-hidden /> Create quiz
-            </Link>
+              <PenLine className="size-4" aria-hidden /> {" "}{t("Create quiz")}</Link>
           ) : null
         }
       />
@@ -71,12 +75,23 @@ export default async function LibraryPage({
       ) : (
         <div className="rounded-2xl border border-dashed border-border px-6 py-12 text-center">
           <p className="text-[15px] font-medium">
-            {q || category ? "No quizzes match" : hostMode ? "No published quizzes yet" : "No quizzes yet"}
+            {q || category ? t("No quizzes match") : hostMode ? t("No published quizzes yet") : t("No quizzes yet")}
           </p>
           <p className="mt-1 text-sm text-muted-foreground">
             {q || category
-              ? `Nothing found${category ? ` in ${categoryLabel(category)}` : ""}${q ? ` for “${q}”` : ""}. Try another search.`
-              : "Publish a quiz to make it playable for everyone."}
+              ? category && q
+                ? t("Nothing found in {category} for “{query}”. Try another search.", {
+                    category: t(categoryLabel(category)),
+                    query: q,
+                  })
+                : category
+                  ? t("Nothing found in {category}. Try another search.", {
+                      category: t(categoryLabel(category)),
+                    })
+                  : t("Nothing found for “{query}”. Try another search.", {
+                      query: q ?? "",
+                    })
+              : t("Publish a quiz to make it playable for everyone.")}
           </p>
         </div>
       )}

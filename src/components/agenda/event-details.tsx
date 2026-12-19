@@ -8,6 +8,7 @@ import { ActionForm } from "@/components/core/action-form";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import Link from "next/link";
+import { useT } from "@/lib/i18n/client";
 type Details = Awaited<ReturnType<typeof fetchEventDetails>>;
 export function EventDetails({
   eventId,
@@ -16,6 +17,7 @@ export function EventDetails({
   eventId: string;
   canEdit: boolean;
 }) {
+  const t = useT();
   const [details, setDetails] = useState<Details | null>(null);
   const [error, setError] = useState(false);
   const refresh = useCallback(async () => {
@@ -51,19 +53,17 @@ export function EventDetails({
   if (error)
     return (
       <p role="alert" className="text-sm text-destructive">
-        Could not load event details.
-      </p>
+        {t("Could not load event details.")}</p>
     );
   if (!details)
     return (
       <p role="status" className="text-sm text-muted-foreground">
-        Loading details…
-      </p>
+        {t("Loading details…")}</p>
     );
   return (
     <div className="space-y-5 border-t pt-4">
       <section className="space-y-3">
-        <h3 className="font-medium">Checklist</h3>
+        <h3 className="font-medium">{t("Checklist")}</h3>
         {details.checklist.map((item) => (
           <div
             key={item.id}
@@ -80,7 +80,7 @@ export function EventDetails({
               <ActionForm
                 className=""
                 action={action("toggle")}
-                submit={item.isDone ? "Undo" : "Done"}
+                submit={item.isDone ? t("Undo") : t("Done")}
               >
                 <input type="hidden" name="itemId" value={item.id} />
                 <input
@@ -93,11 +93,11 @@ export function EventDetails({
           </div>
         ))}
         {canEdit && (
-          <ActionForm action={action("checklist")} submit="Add checklist item">
+          <ActionForm action={action("checklist")} submit={t("Add checklist item")}>
             <Input
               name="label"
-              aria-label="Checklist item"
-              placeholder="What needs doing?"
+              aria-label={t("Checklist item")}
+              placeholder={t("What needs doing?")}
               required
               maxLength={200}
             />
@@ -105,7 +105,7 @@ export function EventDetails({
         )}
       </section>
       <section className="space-y-3">
-        <h3 className="font-medium">Attachments</h3>
+        <h3 className="font-medium">{t("Attachments")}</h3>
         {details.attachments.map((a) => (
           <Link
             key={a.id}
@@ -116,10 +116,10 @@ export function EventDetails({
           </Link>
         ))}
         {canEdit && details.files.length > 0 && (
-          <ActionForm action={action("attach")} submit="Attach file">
+          <ActionForm action={action("attach")} submit={t("Attach file")}>
             <select
               name="fileId"
-              aria-label="Family file"
+              aria-label={t("Family file")}
               className="h-9 w-full rounded-md border bg-background px-3 text-sm"
             >
               {details.files.map((f) => (
@@ -132,7 +132,7 @@ export function EventDetails({
         )}
       </section>
       <section className="space-y-3">
-        <h3 className="font-medium">Comments</h3>
+        <h3 className="font-medium">{t("Comments")}</h3>
         {details.comments.map((c) => (
           <article key={c.id} className="space-y-1 rounded-lg bg-muted p-3">
             <p className="text-xs text-muted-foreground">
@@ -141,11 +141,11 @@ export function EventDetails({
             <p className="whitespace-pre-wrap break-words text-sm">{c.body}</p>
           </article>
         ))}
-        <ActionForm action={action("comment")} submit="Add comment">
+        <ActionForm action={action("comment")} submit={t("Add comment")}>
           <Textarea
             name="body"
-            aria-label="Comment"
-            placeholder="Add a comment…"
+            aria-label={t("Comment")}
+            placeholder={t("Add a comment…")}
             required
             maxLength={5000}
           />

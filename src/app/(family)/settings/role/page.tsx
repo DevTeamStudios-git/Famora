@@ -3,8 +3,9 @@ import { getAccessState } from "@/lib/auth/session";
 import { INTERNAL_ROLE_LABELS, getDisplayRoleLabel } from "@/lib/authorization/roles";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { PERMISSION_GROUPS } from "@/lib/authorization/permissions";
+import { PERMISSIONS, PERMISSION_GROUPS } from "@/lib/authorization/permissions";
 import { resolveEffectivePermissions } from "@/lib/authorization/authorization";
+import { getT } from "@/lib/i18n/server";
 
 /**
  * My Role & Permissions (§43.16).
@@ -15,6 +16,7 @@ import { resolveEffectivePermissions } from "@/lib/authorization/authorization";
  * no other member can ever view this page as the holder.
  */
 export default async function MyRoleAndPermissionsPage() {
+  const t = await getT();
   const access = await getAccessState();
   if (access.status !== "authorized") return notFound();
 
@@ -30,31 +32,31 @@ export default async function MyRoleAndPermissionsPage() {
     <div className="space-y-6">
       <div>
         <h1 className="text-[26px] font-medium leading-tight">
-          My Role &amp; Permissions
+          {t("My Role & Permissions")}
         </h1>
         <p className="text-sm text-muted-foreground">
-          Your private role information. Only visible to you.
+          {t("Your private role information. Only visible to you.")}
         </p>
       </div>
 
       <Card>
         <CardHeader>
-          <CardTitle>Your internal role</CardTitle>
+          <CardTitle>{t("Your internal role")}</CardTitle>
           <CardDescription>
-            The role the Famora authorization system uses for your account.
+            {t("The role the Famora authorization system uses for your account.")}
           </CardDescription>
         </CardHeader>
         <CardContent className="flex items-center gap-2">
           {hidden ? (
-            <Badge variant="default">Hidden Admin</Badge>
+            <Badge variant="default">{t("Hidden Admin")}</Badge>
           ) : (
             <Badge variant="secondary">
-              {INTERNAL_ROLE_LABELS[membership.internalRole]}
+              {t(INTERNAL_ROLE_LABELS[membership.internalRole])}
             </Badge>
           )}
           {hidden ? (
             <p className="text-xs text-muted-foreground">
-              This information is private and visible only to you.
+              {t("This information is private and visible only to you.")}
             </p>
           ) : null}
         </CardContent>
@@ -63,24 +65,24 @@ export default async function MyRoleAndPermissionsPage() {
       {!hidden ? (
         <Card>
           <CardHeader>
-            <CardTitle>What others see</CardTitle>
+            <CardTitle>{t("What others see")}</CardTitle>
             <CardDescription>
-              Your public role as shown to family members.
+              {t("Your public role as shown to family members.")}
             </CardDescription>
           </CardHeader>
           <CardContent>
-            <Badge variant="outline">{getDisplayRoleLabel(membership.internalRole)}</Badge>
+            <Badge variant="outline">{t(getDisplayRoleLabel(membership.internalRole))}</Badge>
           </CardContent>
         </Card>
       ) : null}
 
       <Card>
         <CardHeader>
-          <CardTitle>Your permissions</CardTitle>
+          <CardTitle>{t("Your permissions")}</CardTitle>
           <CardDescription>
             {hidden
-              ? "As a Hidden Admin you carry the full Family Manager permission set."
-              : "Permissions granted by your current role and family configuration."}
+              ? t("As a Hidden Admin you carry the full Family Manager permission set.")
+              : t("Permissions granted by your current role and family configuration.")}
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -90,13 +92,13 @@ export default async function MyRoleAndPermissionsPage() {
             return (
               <div key={group}>
                 <h3 className="mb-1 text-xs font-medium text-muted-foreground">
-                  {group}
+                  {t(group)}
                 </h3>
                 <ul className="grid gap-1 sm:grid-cols-2">
                   {granted.map((key) => (
                     <li key={key} className="flex items-center gap-2 text-sm">
                       <span className="text-primary">✓</span>
-                      <span className="font-mono text-xs">{key}</span>
+                      <span>{t(PERMISSIONS[key])}</span>
                     </li>
                   ))}
                 </ul>
@@ -108,19 +110,16 @@ export default async function MyRoleAndPermissionsPage() {
 
       <Card>
         <CardHeader>
-          <CardTitle>Security notice</CardTitle>
+          <CardTitle>{t("Security notice")}</CardTitle>
         </CardHeader>
         <CardContent className="text-sm text-muted-foreground">
           {hidden ? (
             <p>
-              Your administrative status is confidential. It is never shown to
-              other members — not in chat, members, tasks, presence, search,
-              notifications, or the Admin Panel itself. If you lose the role,
-              this page updates immediately.
+              {t("Your administrative status is confidential. It is never shown to other members — not in chat, members, tasks, presence, search, notifications, or the Admin Panel itself. If you lose the role, this page updates immediately.")}
             </p>
           ) : (
             <p>
-              Role changes take effect immediately and are enforced server-side.
+              {t("Role changes take effect immediately and are enforced server-side.")}
             </p>
           )}
         </CardContent>

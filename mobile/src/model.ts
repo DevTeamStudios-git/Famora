@@ -1,10 +1,11 @@
 import type { Field, Values, WorkspaceItem, PickedFile } from './types';
 
+import { t } from './i18n';
 export function serverAddress(value: string) {
   const url = new URL(value.trim());
   if (url.username || url.password || url.search || url.hash)
     throw new Error(
-      'Enter a server address without credentials, query parameters or fragments.',
+      t('Enter a server address without credentials, query parameters or fragments.'),
     );
   if (
     url.protocol !== 'https:' &&
@@ -13,7 +14,7 @@ export function serverAddress(value: string) {
       ['localhost', '127.0.0.1', '10.0.2.2'].includes(url.hostname)
     )
   )
-    throw new Error('Use an HTTPS Famora server.');
+    throw new Error(t('Use an HTTPS Famora server.'));
   return url.origin;
 }
 export function initialValues(fields: Field[], existing: Values = {}) {

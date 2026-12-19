@@ -24,6 +24,7 @@ import { initialValues, validateFields } from './model';
 import { pickDateTime, pickFile } from './native';
 import { useClient } from './client';
 import { Icon } from './icons';
+import { t } from './i18n';
 export { Icon, type IconName } from './icons';
 
 /*
@@ -313,7 +314,7 @@ export function ErrorBanner({
       <Text style={{ color: c.danger, lineHeight: 21 }}>{message}</Text>
       {retry ? (
         <Button secondary onPress={retry}>
-          Try again
+          {t('Try again')}
         </Button>
       ) : null}
     </View>
@@ -378,7 +379,7 @@ export function Sheet({
         >
           <Text style={{ flex: 1, fontSize: 22, color: c.text }}>{title}</Text>
           <Button quiet onPress={onClose}>
-            Close
+            {t('Close')}
           </Button>
         </View>
         <ScrollView
@@ -490,7 +491,7 @@ export function Choice({
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`${label}, ${
-          options.find(x => x.value === value)?.label || 'Choose'
+          options.find(x => x.value === value)?.label || t('Choose')
         }`}
         onPress={() => setOpen(true)}
         style={{
@@ -503,7 +504,7 @@ export function Choice({
           justifyContent: 'space-between',
         }}
       >
-        <Label>{options.find(x => x.value === value)?.label || 'Choose'}</Label>
+        <Label>{options.find(x => x.value === value)?.label || t('Choose')}</Label>
         <Icon name="chevron-down" color={c.muted} />
       </Pressable>
       <Modal
@@ -545,7 +546,7 @@ export function Choice({
               ))}
             </ScrollView>
             <Button quiet onPress={() => setOpen(false)}>
-              Cancel
+              {t('Cancel')}
             </Button>
           </Pressable>
         </Pressable>
@@ -627,7 +628,7 @@ export function FormModal({
     try {
       await onSave(draft, files);
     } catch (problem) {
-      setError(problem instanceof Error ? problem.message : 'Could not save.');
+      setError(problem instanceof Error ? problem.message : t('Could not save.'));
     } finally {
       setBusy(false);
     }
@@ -656,7 +657,7 @@ export function FormModal({
             }}
           >
             <Button quiet onPress={onClose} disabled={busy}>
-              Cancel
+              {t('Cancel')}
             </Button>
             <Text
               style={{
@@ -675,7 +676,7 @@ export function FormModal({
               }}
               disabled={busy}
             >
-              {busy ? 'Saving…' : submit}
+              {busy ? t('Saving…') : submit}
             </Button>
           </View>
           <ScrollView
@@ -689,12 +690,12 @@ export function FormModal({
                 field.choices ||
                 (field.name === 'assigneeId'
                   ? [
-                      { value: '', label: 'Unassigned' },
+                      { value: '', label: t('Unassigned') },
                       ...members.map(m => ({ value: m.id, label: m.name })),
                     ]
                   : field.options?.map(option => ({
                       value: option,
-                      label: option.replaceAll('_', ' '),
+                      label: t(option.replaceAll('_', ' ')),
                     })));
               if (field.type === 'checkbox')
                 return (
@@ -759,10 +760,10 @@ export function FormModal({
                           .catch(problem => setError(problem.message));
                       }}
                     >
-                      {files[field.name]?.name || 'Choose file'}
+                      {files[field.name]?.name || t('Choose file')}
                     </Button>
                     {editing ? (
-                      <Label muted>Leave empty to keep the current file.</Label>
+                      <Label muted>{t('Leave empty to keep the current file.')}</Label>
                     ) : null}
                   </View>
                 );
@@ -800,11 +801,11 @@ export function FormModal({
                                 }
                               : undefined,
                           )
-                        : 'Choose date'}
+                        : t('Choose date')}
                     </Button>
                     {value && !field.required ? (
                       <Button quiet onPress={() => change(field.name, '')}>
-                        Clear date
+                        {t('Clear date')}
                       </Button>
                     ) : null}
                   </View>
@@ -837,16 +838,16 @@ export function FormModal({
 }
 export function confirmDelete(title: string, operation: () => Promise<void>) {
   Alert.alert(
-    `Delete ${title}?`,
-    'This will remove the item from your family workspace.',
+    t('Delete {title}?', { title }),
+    t('This will remove the item from your family workspace.'),
     [
-      { text: 'Cancel', style: 'cancel' },
+      { text: t('Cancel'), style: 'cancel' },
       {
-        text: 'Delete',
+        text: t('Delete'),
         style: 'destructive',
         onPress: () => {
           void operation().catch(problem =>
-            Alert.alert('Could not delete', problem.message),
+            Alert.alert(t('Could not delete'), problem.message),
           );
         },
       },
@@ -855,8 +856,8 @@ export function confirmDelete(title: string, operation: () => Promise<void>) {
 }
 export function notifyError(problem: unknown) {
   Alert.alert(
-    'Could not complete action',
-    problem instanceof Error ? problem.message : 'Please try again.',
+    t('Could not complete action'),
+    problem instanceof Error ? problem.message : t('Please try again.'),
   );
 }
 export const styles = StyleSheet.create({

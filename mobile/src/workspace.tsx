@@ -35,6 +35,7 @@ import { optimisticItem, toMultipart } from './model';
 import { download } from './native';
 import type { PickedFile, Values, Workspace, WorkspaceItem } from './types';
 
+import { t } from './i18n';
 export function WorkspaceScreen({ kind }: { kind: string }) {
   const path = `workspace/${kind}`;
   const { api, session } = useClient();
@@ -171,15 +172,18 @@ export function WorkspaceScreen({ kind }: { kind: string }) {
           <View style={{ gap: 14, marginBottom: 16 }}>
             <View style={[styles.row, { justifyContent: 'space-between' }]}>
               <View style={{ flex: 1 }}>
-                <Label large>{config?.title || 'Your workspace'}</Label>
+                <Label large>{config?.title || t('Your workspace')}</Label>
                 <Label muted>
                   {kind === 'personal'
-                    ? 'Only you can see these notes.'
+                    ? t('Only you can see these notes.')
                     : data
-                    ? `${data.items.length} ${
-                        data.items.length === 1 ? 'item' : 'items'
-                      } in your family workspace`
-                    : 'Your family workspace'}
+                    ? t(
+                        data.items.length === 1
+                          ? '{count} item in your family workspace.'
+                          : '{count} items in your family workspace.',
+                        { count: data.items.length },
+                      )
+                    : t('Your family workspace')}
                 </Label>
               </View>
               {canCreate ? (
@@ -192,14 +196,14 @@ export function WorkspaceScreen({ kind }: { kind: string }) {
                   }}
                 >
                   {kind === 'files' || kind === 'memories'
-                    ? 'Upload'
-                    : '+ Add new'}
+                    ? t('Upload')
+                    : t('+ Add new')}
                 </Button>
               ) : null}
             </View>
             <Input
-              label={`Search ${config?.title || 'items'}`}
-              placeholder="Search your items"
+              label={config?.title ? t('Search {title}', { title: config.title }) : t('Search your items')}
+              placeholder={t('Search your items')}
               value={query}
               onChangeText={setQuery}
             />
@@ -211,7 +215,7 @@ export function WorkspaceScreen({ kind }: { kind: string }) {
                     secondary={value !== status}
                     onPress={() => setStatus(value)}
                   >
-                    {value.replaceAll('_', ' ')}
+                    {t(value.replaceAll('_', ' '))}
                   </Button>
                 ))}
               </View>
@@ -229,11 +233,11 @@ export function WorkspaceScreen({ kind }: { kind: string }) {
             <Busy />
           ) : (
             <Empty
-              title={query ? 'No matching items' : 'Nothing here yet'}
+              title={query ? t('No matching items') : t('Nothing here yet')}
               body={
                 query
-                  ? 'Try another search.'
-                  : 'Use Add new to create your first item.'
+                  ? t('Try another search.')
+                  : t('Use Add new to create your first item.')
               }
             />
           )
@@ -252,7 +256,7 @@ export function WorkspaceScreen({ kind }: { kind: string }) {
             </Label>
             {item.detail ? <Label muted>{item.detail}</Label> : null}
             {item.body ? <Label>{item.body}</Label> : null}
-            {item.pending ? <Label muted>Saving…</Label> : null}
+            {item.pending ? <Label muted>{t('Saving…')}</Label> : null}
             {item.url ? (
               <Button
                 secondary
@@ -263,10 +267,10 @@ export function WorkspaceScreen({ kind }: { kind: string }) {
                 }}
               >
                 {item.mediaType?.startsWith('video/')
-                  ? 'Play video'
+                  ? t('Play video')
                   : kind === 'files'
-                  ? 'Download file'
-                  : 'Open media'}
+                  ? t('Download file')
+                  : t('Open media')}
               </Button>
             ) : null}
             {item.options?.map(option => (
@@ -278,14 +282,14 @@ export function WorkspaceScreen({ kind }: { kind: string }) {
                   void vote(item, option.id);
                 }}
               >
-                {option.mine ? 'Your vote · ' : ''}
+                {option.mine ? `${t('Your vote')} · ` : ''}
                 {option.label} · {option.votes}
               </Button>
             ))}
             <View style={styles.wrap}>
               {['personal', 'notebook'].includes(kind) ? (
                 <Button quiet onPress={() => setHistory(item)}>
-                  Version history
+                  {t('Version history')}
                 </Button>
               ) : null}
               {data?.canEdit && item.canEdit !== false && !item.pending ? (
@@ -297,7 +301,7 @@ export function WorkspaceScreen({ kind }: { kind: string }) {
                     setEditor(item);
                   }}
                 >
-                  Edit
+                  {t('Edit')}
                 </Button>
               ) : null}
               {data?.canDelete && item.canDelete !== false && !item.pending ? (
@@ -307,7 +311,7 @@ export function WorkspaceScreen({ kind }: { kind: string }) {
                   disabled={mutating}
                   onPress={() => confirmDelete(item.title, () => remove(item))}
                 >
-                  Delete
+                  {t('Delete')}
                 </Button>
               ) : null}
             </View>
@@ -319,8 +323,8 @@ export function WorkspaceScreen({ kind }: { kind: string }) {
           key={editor === 'new' ? 'new' : editor.id}
           title={
             editor === 'new'
-              ? `New ${config.title.toLowerCase()} item`
-              : 'Edit item'
+              ? t('New item in {title}', { title: config.title })
+              : t('Edit item')
           }
           fields={config.fields}
           values={draft?.values ?? (editor === 'new' ? {} : editor.values)}
@@ -364,13 +368,13 @@ function HistoryModal({
   >(`history/${item.id}/${personal ? 'personal' : 'family'}`);
   const action = useAction();
   return (
-    <Sheet title="Note history" onClose={onClose}>
+    <Sheet title={t('Note history')} onClose={onClose}>
       <ErrorBanner message={error} />
       {loading && !data ? <Busy /> : null}
       {!data?.length && !loading ? (
         <Empty
-          title="No saved versions yet"
-          body="Earlier note versions appear after you edit this note."
+          title={t('No saved versions yet')}
+          body={t('Earlier note versions appear after you edit this note.')}
         />
       ) : null}
       {data?.map(version => (
@@ -382,12 +386,12 @@ function HistoryModal({
               secondary
               onPress={() =>
                 Alert.alert(
-                  'Restore this version?',
-                  'The current note will be saved in version history.',
+                  t('Restore this version?'),
+                  t('The current note will be saved in version history.'),
                   [
-                    { text: 'Cancel', style: 'cancel' },
+                    { text: t('Cancel'), style: 'cancel' },
                     {
-                      text: 'Restore',
+                      text: t('Restore'),
                       onPress: () => {
                         void action('note-restore', item.id, version.id, {
                           personal,
@@ -400,7 +404,7 @@ function HistoryModal({
                 )
               }
             >
-              Restore version
+              {t('Restore version')}
             </Button>
           ) : null}
         </Card>

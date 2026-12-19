@@ -6,8 +6,10 @@ import { HostGameButton, QuizMenu } from "@/components/games/quiz-actions";
 import { QuizCover, quizAccent } from "@/components/games/visuals";
 import { formatDuration, formatRelativeDay } from "@/components/games/format";
 import type { QuizCard as QuizCardData } from "@/server/queries/games";
+import { getT } from "@/lib/i18n/server";
 
-export function QuizCard({ quiz, imageUrl }: { quiz: QuizCardData; imageUrl?: string | null }) {
+export async function QuizCard({ quiz, imageUrl }: { quiz: QuizCardData; imageUrl?: string | null }) {
+  const t = await getT();
   const accent = quizAccent(quiz.category, quiz.accentColor);
   return (
     <article
@@ -21,8 +23,8 @@ export function QuizCard({ quiz, imageUrl }: { quiz: QuizCardData; imageUrl?: st
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0 space-y-1">
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-[12px] font-medium text-[var(--pa)]">{quiz.categoryLabel}</span>
-              {quiz.status === "DRAFT" ? <Badge variant="warning">Draft</Badge> : null}
+              <span className="text-[12px] font-medium text-[var(--pa)]">{t(quiz.categoryLabel)}</span>
+              {quiz.status === "DRAFT" ? <Badge variant="warning">{t("Draft")}</Badge> : null}
             </div>
             <h3 className="truncate text-[15px] font-semibold leading-snug">
               <Link href={`/games/${quiz.id}`} className="hover:underline focus-visible:underline focus-visible:outline-none">
@@ -45,39 +47,42 @@ export function QuizCard({ quiz, imageUrl }: { quiz: QuizCardData; imageUrl?: st
         <dl className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-[12.5px] text-muted-foreground">
           <div className="flex items-center gap-1.5">
             <ListOrdered className="size-3.5" aria-hidden />
-            <dt className="sr-only">Questions</dt>
+            <dt className="sr-only">{t("Questions")}</dt>
             <dd>
-              {quiz.questionCount} question{quiz.questionCount === 1 ? "" : "s"}
+              {quiz.questionCount === 1
+                ? t("{count} question", { count: quiz.questionCount })
+                : t("{count} questions", { count: quiz.questionCount })}
             </dd>
           </div>
           <div className="flex items-center gap-1.5">
             <Clock3 className="size-3.5" aria-hidden />
-            <dt className="sr-only">Estimated duration</dt>
-            <dd>{formatDuration(quiz.estimatedSeconds)}</dd>
+            <dt className="sr-only">{t("Estimated duration")}</dt>
+            <dd>{formatDuration(quiz.estimatedSeconds, t)}</dd>
           </div>
           <div className="flex min-w-0 items-center gap-1.5">
             <UserRound className="size-3.5 shrink-0" aria-hidden />
-            <dt className="sr-only">Creator</dt>
-            <dd className="truncate">{quiz.isMine ? "You" : quiz.creatorName}</dd>
+            <dt className="sr-only">{t("Creator")}</dt>
+            <dd className="truncate">{quiz.isMine ? t("You") : quiz.creatorName}</dd>
           </div>
           <div className="flex items-center gap-1.5">
             <Repeat2 className="size-3.5" aria-hidden />
-            <dt className="sr-only">Games played</dt>
+            <dt className="sr-only">{t("Games played")}</dt>
             <dd>
-              {quiz.completedSessions} game{quiz.completedSessions === 1 ? "" : "s"}
+              {quiz.completedSessions === 1
+                ? t("{count} game", { count: quiz.completedSessions })
+                : t("{count} games", { count: quiz.completedSessions })}
             </dd>
           </div>
           <div className="col-span-2 flex items-center gap-1.5">
             <CalendarClock className="size-3.5" aria-hidden />
-            <dt className="sr-only">Last played</dt>
-            <dd>{quiz.lastPlayedAt ? `Played ${formatRelativeDay(quiz.lastPlayedAt)}` : "Not played yet"}</dd>
+            <dt className="sr-only">{t("Last played")}</dt>
+            <dd>{quiz.lastPlayedAt ? t("Played {day}", { day: formatRelativeDay(quiz.lastPlayedAt, new Date(), t) }) : t("Not played yet")}</dd>
           </div>
         </dl>
         <div className="mt-auto flex items-center gap-2 pt-1">
           {quiz.canHost ? (
             <HostGameButton quizId={quiz.id} size="sm" className="flex-1">
-              Host
-            </HostGameButton>
+              {t("Host")}</HostGameButton>
           ) : quiz.canEdit ? (
             <Link
               href={`/games/${quiz.id}/edit`}
@@ -85,15 +90,13 @@ export function QuizCard({ quiz, imageUrl }: { quiz: QuizCardData; imageUrl?: st
               rel="noopener"
               className="inline-flex h-8 flex-1 items-center justify-center rounded-md border border-input bg-card px-3 text-[13px] font-medium hover:bg-muted"
             >
-              Continue editing
-            </Link>
+              {t("Continue editing")}</Link>
           ) : null}
           <Link
             href={`/games/${quiz.id}`}
             className="inline-flex h-8 items-center justify-center rounded-md px-3 text-[13px] font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
           >
-            Preview
-          </Link>
+            {t("Preview")}</Link>
         </div>
       </div>
     </article>

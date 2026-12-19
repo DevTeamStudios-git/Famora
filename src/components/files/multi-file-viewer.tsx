@@ -12,6 +12,7 @@ import {
   X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useT } from "@/lib/i18n/client";
 
 export type ViewerFile = {
   id: string;
@@ -31,6 +32,7 @@ function isTextLike(mediaType?: string) {
 }
 
 function Preview({ file }: { file: ViewerFile }) {
+  const t = useT();
   // Results are keyed by URL so switching files never shows stale text.
   const [loaded, setLoaded] = useState<{
     url: string;
@@ -63,7 +65,7 @@ function Preview({ file }: { file: ViewerFile }) {
     return (
       <div className="flex flex-1 flex-col items-center justify-center gap-2 text-muted-foreground">
         <AlertTriangle className="h-8 w-8" />
-        <p className="text-sm">This file has no stored copy to preview.</p>
+        <p className="text-sm">{t("This file has no stored copy to preview.")}</p>
       </div>
     );
   }
@@ -119,7 +121,7 @@ function Preview({ file }: { file: ViewerFile }) {
       return (
         <div className="flex flex-1 flex-col items-center justify-center gap-2 text-muted-foreground">
           <AlertTriangle className="h-8 w-8" />
-          <p className="text-sm">Could not load text preview.</p>
+          <p className="text-sm">{t("Could not load text preview.")}</p>
         </div>
       );
     }
@@ -142,15 +144,14 @@ function Preview({ file }: { file: ViewerFile }) {
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-3 text-muted-foreground">
       <FileText className="h-10 w-10" />
-      <p className="text-sm">No inline preview available for this file type.</p>
+      <p className="text-sm">{t("No inline preview available for this file type.")}</p>
       <a
         href={file.url}
         download
         className="flex items-center gap-2 text-sm text-primary underline"
       >
         <Download className="h-4 w-4" />
-        Download to view
-      </a>
+        {t("Download to view")}</a>
     </div>
   );
 }
@@ -166,6 +167,7 @@ export function MultiFileViewer({
   onIndexChange: (index: number) => void;
   onClose: () => void;
 }) {
+  const t = useT();
   const file = files[index];
 
   useEffect(() => {
@@ -186,7 +188,7 @@ export function MultiFileViewer({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label={`File viewer: ${file.title}`}
+      aria-label={t("File viewer: {title}", { title: file.title })}
       className="fixed inset-0 z-50 flex flex-col bg-background/95 backdrop-blur-sm"
     >
       {/* Header */}
@@ -197,7 +199,7 @@ export function MultiFileViewer({
         <div className="min-w-0 flex-1">
           <h2 className="truncate text-sm font-semibold">{file.title}</h2>
           <p className="text-xs text-muted-foreground">
-            {index + 1} of {files.length}
+            {t("{current} of {total}", { current: index + 1, total: files.length })}
             {file.mediaType ? ` · ${file.mediaType}` : ""}
             {file.detail ? ` · ${file.detail}` : ""}
           </p>
@@ -206,7 +208,7 @@ export function MultiFileViewer({
           <a
             href={file.url}
             download
-            aria-label={`Download ${file.title}`}
+            aria-label={t("Download {title}", { title: file.title })}
             className="rounded-md p-2 hover:bg-muted"
           >
             <Download className="h-4 w-4" />
@@ -214,7 +216,7 @@ export function MultiFileViewer({
         )}
         <button
           type="button"
-          aria-label="Close viewer"
+          aria-label={t("Close viewer")}
           onClick={onClose}
           className="rounded-md p-2 hover:bg-muted"
         >
@@ -227,7 +229,7 @@ export function MultiFileViewer({
         {!atStart && (
           <button
             type="button"
-            aria-label="Previous file"
+            aria-label={t("Previous file")}
             onClick={() => onIndexChange(index - 1)}
             className="absolute left-2 top-1/2 z-10 -translate-y-1/2 rounded-full border bg-background/90 p-2 shadow-sm hover:bg-muted"
           >
@@ -240,7 +242,7 @@ export function MultiFileViewer({
         {!atEnd && (
           <button
             type="button"
-            aria-label="Next file"
+            aria-label={t("Next file")}
             onClick={() => onIndexChange(index + 1)}
             className="absolute right-2 top-1/2 z-10 -translate-y-1/2 rounded-full border bg-background/90 p-2 shadow-sm hover:bg-muted"
           >
@@ -255,7 +257,7 @@ export function MultiFileViewer({
           <button
             key={item.id}
             type="button"
-            aria-label={`Open ${item.title}`}
+            aria-label={t("Open {title}", { title: item.title })}
             aria-current={i === index}
             onClick={() => onIndexChange(i)}
             className={cn(
@@ -277,7 +279,7 @@ export function MultiFileViewer({
               />
             ) : (
               <span className="flex h-full w-full items-center justify-center px-1 text-center leading-tight text-muted-foreground">
-                {item.mediaType?.replace(/^[^/]+\//, "") || "file"}
+                {item.mediaType?.replace(/^[^/]+\//, "") || t("file")}
               </span>
             )}
           </button>

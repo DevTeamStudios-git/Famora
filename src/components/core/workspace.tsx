@@ -45,6 +45,18 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { useT } from "@/lib/i18n/client";
+import { isLocale, localeNativeLabel } from "@/lib/i18n/config";
+import { PERMISSIONS } from "@/lib/authorization/permissions";
+
+export function optionLabel(value: string, t: (key: string) => string) {
+  if (isLocale(value)) return localeNativeLabel(value);
+  // Permission codes (e.g. "family.read") show their description instead.
+  if (Object.hasOwn(PERMISSIONS, value))
+    return t(PERMISSIONS[value as keyof typeof PERMISSIONS]);
+  const spaced = value.replaceAll("_", " ");
+  return t(spaced);
+}
 
 export const selectClass =
   "h-9 w-full rounded-md border border-input bg-background px-3 text-sm";
@@ -57,6 +69,7 @@ export function FormField({
   value?: string | boolean;
   members?: { id: string; name: string }[];
 }) {
+  const t = useT();
   const id = `${useId()}-${field.name}`;
   let defaultValue = typeof value === "string" ? value : undefined;
   if (field.type === "datetime-local" && defaultValue) {
@@ -75,13 +88,13 @@ export function FormField({
           type="checkbox"
           defaultChecked={value === true}
         />
-        {field.label}
+        {t(field.label)}
       </label>
     );
   return (
     <div className="space-y-1.5">
       <label htmlFor={id} className="text-sm font-medium">
-        {field.label}
+        {t(field.label)}
       </label>
       {field.name === "assigneeId" ? (
         <select
@@ -90,7 +103,7 @@ export function FormField({
           defaultValue={defaultValue}
           className={selectClass}
         >
-          <option value="">Unassigned</option>
+          <option value="">{t("Unassigned")}</option>
           {members.map((m) => (
             <option key={m.id} value={m.id}>
               {m.name}
@@ -106,7 +119,7 @@ export function FormField({
         >
           {field.options.map((o) => (
             <option key={o} value={o}>
-              {o.replaceAll("_", " ")}
+              {optionLabel(o, t)}
             </option>
           ))}
         </select>
@@ -155,6 +168,7 @@ export function Workspace({
   canEdit: boolean;
   canDelete: boolean;
 }) {
+  const t = useT();
   const config = modules[kind];
   const [query, setQuery] = useState("");
   const [editor, setEditor] = useState<WorkspaceItem | "new" | null>(null);
@@ -205,12 +219,17 @@ export function Workspace({
           />
           <div className="min-w-0">
             <h1 className="text-[26px] font-medium leading-tight sm:text-[28px]">
-              {config.title}
+              {t(config.title)}
             </h1>
             <p className="mt-0.5 text-sm tabular-nums text-muted-foreground">
               {kind === "personal"
-                ? "Notes visible only to you."
-                : `${optimisticItems.length} ${optimisticItems.length === 1 ? "item" : "items"} in your family workspace.`}
+                ? t("Notes visible only to you.")
+                : t(
+                    optimisticItems.length === 1
+                      ? "{count} item in your family workspace."
+                      : "{count} items in your family workspace.",
+                    { count: optimisticItems.length },
+                  )}
             </p>
           </div>
         </div>
@@ -222,7 +241,7 @@ export function Workspace({
             }}
           >
             <Plus className="h-4 w-4" />
-            {kind === "files" || kind === "memories" ? "Upload" : "Add new"}
+            {kind === "files" || kind === "memories" ? t("Upload") : t("Add new")}
           </Button>
         )}
       </div>
@@ -234,23 +253,25 @@ export function Workspace({
           />
           <Input
             className="pl-9"
-            aria-label={`Search ${config.title}`}
-            placeholder={`Search ${config.title.toLowerCase()}…`}
+            aria-label={t("Search {title}", { title: t(config.title) })}
+            placeholder={t("Search {title}…", {
+              title: t(config.title).toLowerCase(),
+            })}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
         </div>
         {kind === "tasks" && (
           <select
-            aria-label="Filter task status"
+            aria-label={t("Filter task status")}
             className={`${selectClass} max-w-44`}
             value={status}
             onChange={(e) => setStatus(e.target.value)}
           >
-            <option value="all">All tasks</option>
+            <option value="all">{t("All tasks")}</option>
             {["TODO", "IN_PROGRESS", "COMPLETED"].map((s) => (
               <option key={s} value={s}>
-                {s.replaceAll("_", " ")}
+                {optionLabel(s, t)}
               </option>
             ))}
           </select>
@@ -260,7 +281,7 @@ export function Workspace({
             size="iconSm"
             variant="ghost"
             className={layout === "grid" ? "bg-card text-foreground shadow-sm hover:bg-card" : "text-muted-foreground"}
-            aria-label="Grid view"
+            aria-label={t("Grid view")}
             aria-pressed={layout === "grid"}
             onClick={() => setLayout("grid")}
           >
@@ -270,7 +291,7 @@ export function Workspace({
             size="iconSm"
             variant="ghost"
             className={layout === "list" ? "bg-card text-foreground shadow-sm hover:bg-card" : "text-muted-foreground"}
-            aria-label="List view"
+            aria-label={t("List view")}
             aria-pressed={layout === "list"}
             onClick={() => setLayout("list")}
           >
@@ -281,8 +302,8 @@ export function Workspace({
       {!visible.length && (
         <div className="rounded-2xl border border-dashed border-border px-6 py-14 text-center text-sm text-muted-foreground">
           {query || status !== "all"
-            ? "No matching items."
-            : "Nothing here yet. Add the first item to get started."}
+            ? t("No matching items.")
+            : t("Nothing here yet. Add the first item to get started.")}
         </div>
       )}
       <div
@@ -345,14 +366,12 @@ export function Workspace({
                   }
                 >
                   <Eye className="h-4 w-4" />
-                  View
-                </Button>
+                  {t("View")}</Button>
                 <a
                   href={item.url}
                   className="text-sm font-medium text-primary underline-offset-4 hover:underline"
                 >
-                  Download file
-                </a>
+                  {t("Download file")}</a>
               </div>
             )}
             {item.options && (
@@ -381,10 +400,10 @@ export function Workspace({
                         });
                         try {
                           const result = await voteInPoll(item.id, option.id);
-                          if (result.error) toast.error(result.error);
+                          if (result.error) toast.error(t(result.error));
                         } catch {
                           toast.error(
-                            "Could not save your vote. Please try again.",
+                            t("Could not save your vote. Please try again."),
                           );
                         }
                       })
@@ -397,7 +416,7 @@ export function Workspace({
                     />
                     <span className="relative flex items-center gap-1.5">
                       {option.mine ? (
-                        <Check className="text-primary" aria-label="Your vote" />
+                        <Check className="text-primary" aria-label={t("Your vote")} />
                       ) : null}
                       {option.label}
                     </span>
@@ -426,8 +445,7 @@ export function Workspace({
                     setEditor(item);
                   }}
                 >
-                  Edit
-                </Button>
+                  {t("Edit")}</Button>
               )}
               {canDelete && item.canDelete !== false && (
                 <Button
@@ -435,7 +453,7 @@ export function Workspace({
                   size="sm"
                   onClick={() => setDeleting(item)}
                 >
-                  {kind === "polls" ? "Close poll" : "Delete"}
+                  {kind === "polls" ? t("Close poll") : t("Delete")}
                 </Button>
               )}
             </div>
@@ -451,7 +469,7 @@ export function Workspace({
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
           <DialogHeader>
             <DialogTitle>
-              {editing ? "Edit" : "New"} {config.title.toLowerCase()}
+              {editing ? t("Edit") : t("New")} {t(config.title).toLowerCase()}
             </DialogTitle>
           </DialogHeader>
           {editorError && (
@@ -484,8 +502,8 @@ export function Workspace({
                       form,
                     );
                     if (result.error) {
-                      toast.error(result.error);
-                      setEditorError(result.error);
+                      toast.error(t(result.error));
+                      setEditorError(t(result.error));
                       setEditor({
                         ...preview,
                         id: editing?.id ?? "new",
@@ -493,9 +511,11 @@ export function Workspace({
                       });
                     }
                   } catch {
-                    toast.error("Could not save this item. Please try again.");
+                    toast.error(
+                      t("Could not save this item. Please try again."),
+                    );
                     setEditorError(
-                      "Could not save this item. Please try again.",
+                      t("Could not save this item. Please try again."),
                     );
                     setEditor({
                       ...preview,
@@ -525,7 +545,7 @@ export function Workspace({
                   />
                 ))}
               <Button type="submit" disabled={pending}>
-                {pending ? "Saving…" : "Save"}
+                {pending ? t("Saving…") : t("Save")}
               </Button>
             </form>
           )}
@@ -540,7 +560,7 @@ export function Workspace({
         <DialogContent>
           <DialogHeader>
             <DialogTitle>
-              {kind === "polls" ? "Close voting?" : "Delete this item?"}
+              {kind === "polls" ? t("Close voting?") : t("Delete this item?")}
             </DialogTitle>
           </DialogHeader>
           <p className="text-sm">{deleting?.title}</p>
@@ -557,10 +577,10 @@ export function Workspace({
                   });
                   try {
                     const result = await deleteWorkspaceItem(kind, item.id);
-                    if (result.error) toast.error(result.error);
+                    if (result.error) toast.error(t(result.error));
                   } catch {
                     toast.error(
-                      "Could not delete this item. Please try again.",
+                      t("Could not delete this item. Please try again."),
                     );
                   }
                 });
@@ -571,7 +591,7 @@ export function Workspace({
                 variant={kind === "polls" ? "default" : "destructive"}
                 disabled={pending}
               >
-                {kind === "polls" ? "Close poll" : "Confirm delete"}
+                {kind === "polls" ? t("Close poll") : t("Confirm delete")}
               </Button>
             </form>
           )}

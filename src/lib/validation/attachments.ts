@@ -161,19 +161,30 @@ export function maxSizeForCategory(category: AttachmentCategory): number {
 }
 
 /** Client-side pre-check only — never the security boundary. */
-export function quickValidateFile(file: {
-  type: string;
-  size: number;
-}): { ok: true; category: AttachmentCategory } | { ok: false; error: string } {
+export function quickValidateFile(
+  file: {
+    type: string;
+    size: number;
+  },
+  t: (key: string, vars?: Record<string, string | number>) => string,
+): { ok: true; category: AttachmentCategory } | { ok: false; error: string } {
   const category = categoryForMime(file.type);
   if (!category) {
-    return { ok: false, error: `"${file.type || "unknown"}" isn't a supported file type.` };
+    return {
+      ok: false,
+      error: t('"{type}" isn\'t a supported file type.', {
+        type: file.type || "unknown",
+      }),
+    };
   }
   const max = maxSizeForCategory(category);
   if (file.size > max) {
     return {
       ok: false,
-      error: `That file is too large (max ${Math.round(max / (1024 * 1024))} MB for ${category.toLowerCase()}s).`,
+      error: t("That file is too large (max {max} MB for {category}s).", {
+        max: Math.round(max / (1024 * 1024)),
+        category: category.toLowerCase(),
+      }),
     };
   }
   return { ok: true, category };

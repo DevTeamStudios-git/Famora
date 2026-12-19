@@ -13,8 +13,10 @@ import { useQuestionImage } from "@/components/games/live/question-image";
 import { playCue, unlockAudio } from "@/components/games/live/sounds";
 import { useCountdown, useGameSession } from "@/components/games/live/use-game-session";
 import { AnswerTile, Leaderboard, LiveAnnouncer, PlayerAvatar, PlayerChip, RingTimer, StagePanel, stageAnnouncement } from "@/components/games/live/ui";
+import { useT } from "@/lib/i18n/client";
 
 export function PlayerScreen({ initial }: { initial: ParticipantView }) {
+  const t = useT();
   const router = useRouter();
   const { view, refresh, clock, connection, lastError } = useGameSession<ParticipantView>(initial);
 
@@ -26,15 +28,14 @@ export function PlayerScreen({ initial }: { initial: ParticipantView }) {
 
   return (
     <div className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-4">
-      <LiveAnnouncer message={stageAnnouncement(view)} />
+      <LiveAnnouncer message={stageAnnouncement(view, t)} />
       {connection === "reconnecting" ? (
         <div role="status" className="flex items-center gap-2 rounded-2xl border border-[var(--play-amber)]/40 bg-[var(--play-amber-soft)] px-4 py-2.5 text-[13.5px]">
           <WifiOff className="size-4 text-[var(--play-amber)]" aria-hidden />
-          Reconnecting… your answers and score are safe.
-        </div>
+          {t("Reconnecting… your answers and score are safe.")}</div>
       ) : null}
       {lastError && connection !== "reconnecting" ? (
-        <p role="status" className="rounded-2xl bg-muted px-4 py-2.5 text-[13.5px]">{lastError}</p>
+        <p role="status" className="rounded-2xl bg-muted px-4 py-2.5 text-[13.5px]">{t(lastError)}</p>
       ) : null}
       {view.canTakeOverHost ? <TakeOver view={view} onDone={() => router.replace(`/games/host/${view.sessionId}`)} /> : null}
 
@@ -49,13 +50,14 @@ export function PlayerScreen({ initial }: { initial: ParticipantView }) {
       ) : view.state === "LEADERBOARD" ? (
         <Standings view={view} />
       ) : (
-        <Waiting title="Wrapping up…" body="Your results are on the way." />
+        <Waiting title={t("Wrapping up…")} body={t("Your results are on the way.")} />
       )}
     </div>
   );
 }
 
 function MeBar({ view }: { view: ParticipantView }) {
+  const t = useT();
   return (
     <div className="flex items-center gap-3 rounded-2xl border border-border bg-card px-3 py-2.5">
       <PlayerAvatar token={view.me.avatarToken} name={view.me.name} size={36} />
@@ -69,10 +71,9 @@ function MeBar({ view }: { view: ParticipantView }) {
           <p className="flex items-center justify-end gap-1 text-[12px] text-muted-foreground">
             {view.me.streak > 1 ? (
               <>
-                <Flame className="size-3 text-[var(--play-coral)]" aria-hidden /> {view.me.streak} in a row
-              </>
+                <Flame className="size-3 text-[var(--play-coral)]" aria-hidden /> {t("{count} in a row", { count: view.me.streak })}</>
             ) : (
-              "points"
+              t("points")
             )}
           </p>
         </div>
@@ -86,6 +87,7 @@ function MeBar({ view }: { view: ParticipantView }) {
 // ---------------------------------------------------------------------------
 
 function WaitingRoom({ view }: { view: ParticipantView }) {
+  const t = useT();
   const router = useRouter();
   const [pending, start] = useTransition();
   return (
@@ -94,20 +96,21 @@ function WaitingRoom({ view }: { view: ParticipantView }) {
         <div className="mx-auto mb-4 w-fit">
           <PlayerAvatar token={view.me.avatarToken} name={view.me.name} size={76} />
         </div>
-        <h1 className="text-[28px] font-semibold">You&rsquo;re in!</h1>
+        <h1 className="text-[28px] font-semibold">{t("You’re in!")}</h1>
         <p className="mt-1 text-[15px] text-[var(--play-stage-muted)]">
           {view.settings.nameMode === "RANDOM" ? (
             <>
-              Your game name is <span className="font-semibold text-[var(--play-stage-foreground)]">{view.me.name}</span>.{" "}
+              {t("Your game name is")}{" "}<span className="font-semibold text-[var(--play-stage-foreground)]">{view.me.name}</span>.{" "}
             </>
           ) : null}
-          Waiting for {view.hostName} to start.
-        </p>
+          {t("Waiting for {host} to start.", { host: view.hostName })}</p>
         <p className="mt-5 inline-flex items-center gap-2 rounded-full bg-white/10 px-3 py-1.5 text-[13px]" aria-live="polite">
-          <Hourglass className="size-3.5" aria-hidden /> {view.playerCount} player{view.playerCount === 1 ? "" : "s"} in the room
-        </p>
+          <Hourglass className="size-3.5" aria-hidden />{" "}
+          {view.playerCount === 1
+            ? t("{count} player in the room", { count: view.playerCount })
+            : t("{count} players in the room", { count: view.playerCount })}</p>
       </StagePanel>
-      <ul className="grid gap-2 sm:grid-cols-2" aria-label="Players in the room">
+      <ul className="grid gap-2 sm:grid-cols-2" aria-label={t("Players in the room")}>
         {view.players.map((p) => (
           <PlayerChip key={p.participantId} player={p} />
         ))}
@@ -119,13 +122,12 @@ function WaitingRoom({ view }: { view: ParticipantView }) {
         onClick={() =>
           start(async () => {
             const result = await leaveGameSession({ sessionId: view.sessionId });
-            if (!result.ok) return void toast.error(result.error);
+            if (!result.ok) return void toast.error(t(result.error));
             router.replace("/games");
           })
         }
       >
-        <LogOut aria-hidden /> Leave game
-      </Button>
+        <LogOut aria-hidden /> {" "}{t("Leave game")}</Button>
     </>
   );
 }
@@ -143,6 +145,7 @@ function Question({
   clock: ReturnType<typeof useGameSession>["clock"];
   onSubmitted: () => Promise<void>;
 }) {
+  const t = useT();
   const q = view.question!;
   const countdown = useCountdown(view.timing.questionEndsAt, clock);
   const imageUrl = useQuestionImage(view);
@@ -167,7 +170,7 @@ function Question({
       const result = await submitGameAnswer({ sessionId: view.sessionId, sessionQuestionId: q.sessionQuestionId, optionIds });
       if (!result.ok) {
         setSent(null);
-        toast.error(result.error);
+        toast.error(t(result.error));
       } else playCue("submit", view.settings.sound);
       await onSubmitted();
     });
@@ -178,13 +181,12 @@ function Question({
       <div className="flex items-start gap-4">
         <div className="min-w-0 flex-1">
           <p className="text-[13px] text-muted-foreground">
-            Question {q.index + 1} of {q.total}
+            {t("Question {number} of {total}", { number: q.index + 1, total: q.total })}
           </p>
           <h2 className="mt-1 text-[21px] font-semibold leading-snug sm:text-[24px]">{q.prompt}</h2>
           {multi ? (
             <p className="mt-2 inline-flex rounded-full bg-[var(--play-blue-soft)] px-3 py-1 text-[12.5px] font-medium text-[var(--play-blue)]">
-              Select all that apply
-            </p>
+              {t("Select all that apply")}</p>
           ) : null}
         </div>
         {countdown ? <RingTimer msLeft={countdown.msLeft} totalMs={totalMs} size={64} /> : null}
@@ -200,16 +202,14 @@ function Question({
           <span className="flex size-14 items-center justify-center rounded-full bg-[var(--play-teal-soft)] text-[var(--play-teal)]">
             <Check className="size-7" aria-hidden />
           </span>
-          <p className="text-[19px] font-semibold">Answer submitted</p>
+          <p className="text-[19px] font-semibold">{t("Answer submitted")}</p>
           <p className="text-[14px] text-muted-foreground">
-            You chose {q.options.filter((o) => locked.includes(o.id)).map((o) => o.label).join(", ")}. Waiting for everyone else…
-          </p>
+            {t("You chose {answers}. Waiting for everyone else…", { answers: q.options.filter((o) => locked.includes(o.id)).map((o) => o.label).join(", ") })}</p>
           <p className="text-[13px] text-muted-foreground" aria-live="polite">
-            {view.answeredCount} of {view.playerCount} answered
-          </p>
+            {t("{answered} of {total} answered", { answered: view.answeredCount, total: view.playerCount })}</p>
         </div>
       ) : timeUp ? (
-        <Waiting title="Time's up" body="Waiting for the answer…" icon={Clock3} />
+        <Waiting title={t("Time's up")} body={t("Waiting for the answer…")} icon={Clock3} />
       ) : (
         <>
           <div className={cn("grid flex-1 gap-3", q.options.length > 2 && "sm:grid-cols-2")}>
@@ -237,7 +237,12 @@ function Question({
           </div>
           {multi ? (
             <Button size="lg" className="w-full" disabled={!picked.length} loading={pending} onClick={() => submit(picked)}>
-              {pending ? null : <Send aria-hidden />} Submit {picked.length ? `${picked.length} answer${picked.length === 1 ? "" : "s"}` : "answers"}
+              {pending ? null : <Send aria-hidden />} {" "}{t("Submit")}{" "}
+              {picked.length
+                ? picked.length === 1
+                  ? t("1 answer")
+                  : t("{count} answers", { count: picked.length })
+                : t("answers")}
             </Button>
           ) : null}
         </>
@@ -251,10 +256,12 @@ function Question({
 // ---------------------------------------------------------------------------
 
 function Reveal({ view }: { view: ParticipantView }) {
+  const t = useT();
   const q = view.question;
   const result = view.me.lastResult;
   const mine = view.me.submittedOptionIds ?? [];
-  if (!q || !view.reveal || !result) return <Waiting title="Checking answers…" body="Hang tight." />;
+  if (!q || !view.reveal || !result)
+    return <Waiting title={t("Checking answers…")} body={t("Hang tight.")} />;
   const correct = result.status === "CORRECT";
   return (
     <div className="flex flex-col gap-4">
@@ -268,15 +275,16 @@ function Reveal({ view }: { view: ParticipantView }) {
           {correct ? <Check className="size-8" aria-hidden /> : result.status === "UNANSWERED" ? <Clock3 className="size-8" aria-hidden /> : <X className="size-8" aria-hidden />}
         </span>
         <h2 className="mt-4 text-[26px] font-semibold" aria-live="assertive">
-          {correct ? "Correct!" : result.status === "UNANSWERED" ? "No answer this time" : "Not quite"}
+          {correct ? t("Correct!") : result.status === "UNANSWERED" ? t("No answer this time") : t("Not quite")}
         </h2>
         <p className="mt-1 text-[15px] text-[var(--play-stage-muted)]">
-          {correct ? `+${result.points.toLocaleString()} points` : "No points this round"} · {view.me.score.toLocaleString()} total
-        </p>
+          {correct
+            ? t("+{points} points", { points: result.points.toLocaleString() })
+            : t("No points this round")}{" "}
+          · {t("{score} total", { score: view.me.score.toLocaleString() })}</p>
         {view.timing.pausedAt ? (
           <p className="mt-4 inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 text-[13px]">
-            <Pause className="size-3.5" aria-hidden /> The host paused the game
-          </p>
+            <Pause className="size-3.5" aria-hidden /> {" "}{t("The host paused the game")}</p>
         ) : null}
       </StagePanel>
       <div className="grid gap-2">
@@ -288,7 +296,7 @@ function Reveal({ view }: { view: ParticipantView }) {
               key={o.id}
               index={i}
               label={o.label}
-              text={picked ? `${o.text} — your answer` : o.text}
+              text={picked ? t("{text} — your answer", { text: o.text }) : o.text}
               state={isCorrect ? "correct" : picked ? "incorrect" : "dimmed"}
             />
           );
@@ -296,7 +304,7 @@ function Reveal({ view }: { view: ParticipantView }) {
       </div>
       {view.reveal.explanation ? (
         <p className="rounded-2xl border border-border bg-card p-4 text-[14.5px] leading-relaxed">
-          <span className="font-semibold">Why: </span>
+          <span className="font-semibold">{t("Why:")}</span>
           {view.reveal.explanation}
         </p>
       ) : null}
@@ -305,6 +313,7 @@ function Reveal({ view }: { view: ParticipantView }) {
 }
 
 function Standings({ view }: { view: ParticipantView }) {
+  const t = useT();
   const rows = view.standings ?? [];
   const mine = rows.find((r) => r.isYou);
   const top = rows.slice(0, 5);
@@ -313,11 +322,13 @@ function Standings({ view }: { view: ParticipantView }) {
     <div className="flex flex-col gap-4">
       <StagePanel className="px-6 py-7 text-center">
         <Trophy className="mx-auto size-8 text-[var(--play-amber)]" aria-hidden />
-        <h2 className="mt-2 text-[24px] font-semibold">{isLast ? "Final standings" : "Leaderboard"}</h2>
+        <h2 className="mt-2 text-[24px] font-semibold">{isLast ? t("Final standings") : t("Leaderboard")}</h2>
         {mine ? (
           <p className="mt-1 text-[15px] text-[var(--play-stage-muted)]" aria-live="polite">
-            You&rsquo;re <span className="font-semibold text-[var(--play-stage-foreground)]">#{mine.rank}</span> of {rows.length}
-            {mine.change && mine.change > 0 ? ` · up ${mine.change}` : ""}
+            {t("You’re #{rank} of {count}", { rank: mine.rank, count: rows.length })}
+            {mine.change && mine.change > 0
+              ? ` · ${t("up {count}", { count: mine.change })}`
+              : ""}
           </p>
         ) : null}
       </StagePanel>
@@ -329,7 +340,7 @@ function Standings({ view }: { view: ParticipantView }) {
         </>
       ) : null}
       {view.timing.pausedAt ? (
-        <p className="text-center text-[13px] text-muted-foreground">The host paused the game.</p>
+        <p className="text-center text-[13px] text-muted-foreground">{t("The host paused the game.")}</p>
       ) : null}
     </div>
   );
@@ -346,12 +357,12 @@ function Waiting({ title, body, icon: Icon = Hourglass }: { title: string; body:
 }
 
 function TakeOver({ view, onDone }: { view: ParticipantView; onDone: () => void }) {
+  const t = useT();
   const [pending, start] = useTransition();
   return (
     <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border bg-muted/60 px-4 py-2.5 text-[13.5px]">
       <span className="flex items-center gap-2">
-        <ShieldCheck className="size-4" aria-hidden /> {view.hostName} seems to be away.
-      </span>
+        <ShieldCheck className="size-4" aria-hidden /> {t("{name} seems to be away.", { name: view.hostName })}</span>
       <Button
         size="sm"
         variant="outline"
@@ -359,13 +370,12 @@ function TakeOver({ view, onDone }: { view: ParticipantView; onDone: () => void 
         onClick={() =>
           start(async () => {
             const result = await takeOverGameHost({ sessionId: view.sessionId });
-            if (!result.ok) return void toast.error(result.error);
+            if (!result.ok) return void toast.error(t(result.error));
             onDone();
           })
         }
       >
-        Take over hosting
-      </Button>
+        {t("Take over hosting")}</Button>
     </div>
   );
 }

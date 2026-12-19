@@ -1,8 +1,12 @@
 import { JoinForm } from "@/components/games/live/join-form";
 import { PlayroomUnavailable } from "@/components/games/playroom-unavailable";
 import { GameError, requireGameAccess } from "@/server/games/access";
+import { getT } from "@/lib/i18n/server";
 
-export const metadata = { title: "Join a game · Quizora" };
+export async function generateMetadata() {
+  const t = await getT();
+  return { title: t("Join a game · Quizora") };
+}
 
 export default async function JoinPage({ searchParams }: { searchParams: Promise<{ code?: string | string[] }> }) {
   try {

@@ -32,6 +32,7 @@ import {
 import { finalizeChatMessage } from "@/server/actions/attachments";
 import type { ComposerSendPayload } from "@/components/chat/message-composer";
 import { toast } from "sonner";
+import { useT } from "@/lib/i18n/client";
 
 type ChatRoomProps = {
   enterToSend?: boolean;
@@ -67,6 +68,7 @@ export function ChatRoom({
   initialMessages,
   permissions,
 }: ChatRoomProps) {
+  const t = useT();
   const [messages, setMessages] =
     React.useState<ChatMessage[]>(initialMessages);
   const [replyingTo, setReplyingTo] = React.useState<ChatMessage | null>(null);
@@ -359,7 +361,7 @@ export function ChatRoom({
       voice: payload.voice,
     });
     if (!result.ok) {
-      toast.error(result.error);
+      toast.error(t(result.error));
       throw new Error(result.error);
     }
     upsertMessage(result.data);
@@ -369,7 +371,7 @@ export function ChatRoom({
   async function handleEdit(messageId: string, body: string) {
     const result = await editFamilyMessage(messageId, body);
     if (!result.ok) {
-      toast.error(result.error);
+      toast.error(t(result.error));
       return;
     }
     const fresh = await fetchFamilyMessage(messageId);
@@ -379,7 +381,7 @@ export function ChatRoom({
   async function handleDelete(messageId: string) {
     const result = await deleteFamilyMessage(messageId);
     if (!result.ok) {
-      toast.error(result.error);
+      toast.error(t(result.error));
       return;
     }
     const fresh = await fetchFamilyMessage(messageId);
@@ -389,7 +391,7 @@ export function ChatRoom({
   async function handleReact(messageId: string, emoji: string) {
     const result = await toggleMessageReaction(messageId, emoji);
     if (!result.ok) {
-      toast.error(result.error);
+      toast.error(t(result.error));
       return;
     }
     const fresh = await fetchFamilyMessage(messageId);
@@ -399,7 +401,7 @@ export function ChatRoom({
   async function handleTogglePin(messageId: string) {
     const result = await togglePinMessage(messageId);
     if (!result.ok) {
-      toast.error(result.error);
+      toast.error(t(result.error));
       return;
     }
     const fresh = await fetchFamilyMessage(messageId);
@@ -411,7 +413,7 @@ export function ChatRoom({
   async function handleToggleSave(messageId: string) {
     const result = await toggleSaveMessage(messageId);
     if (!result.ok) {
-      toast.error(result.error);
+      toast.error(t(result.error));
       return;
     }
     const fresh = await fetchFamilyMessage(messageId);
@@ -421,11 +423,14 @@ export function ChatRoom({
   const typerNames = Object.values(typers);
   const typingLabel =
     typerNames.length === 1
-      ? `${typerNames[0]} is typing…`
+      ? t("{name} is typing…", { name: typerNames[0] })
       : typerNames.length === 2
-        ? `${typerNames[0]} and ${typerNames[1]} are typing…`
+        ? t("{first} and {second} are typing…", {
+            first: typerNames[0],
+            second: typerNames[1],
+          })
         : typerNames.length > 2
-          ? "Several people are typing…"
+          ? t("Several people are typing…")
           : null;
 
   return (
@@ -439,8 +444,7 @@ export function ChatRoom({
       {!connected ? (
         <div className="flex items-center gap-2 border-b border-border bg-muted px-3 py-1.5 text-xs text-muted-foreground">
           <WifiOff className="h-3.5 w-3.5" aria-hidden />
-          Reconnecting…
-        </div>
+          {t("Reconnecting…")}</div>
       ) : null}
 
       {pinned.length > 0 ? (
@@ -453,7 +457,7 @@ export function ChatRoom({
           >
             <span className="flex items-center gap-1.5">
               <Pin className="h-3.5 w-3.5" aria-hidden />
-              Pinned ({pinned.length})
+              {t("Pinned (")}{pinned.length})
             </span>
             <ChevronRight
               className={cn(
@@ -471,11 +475,11 @@ export function ChatRoom({
                   className="flex items-center gap-2 rounded-md bg-muted/60 px-2 py-1 text-xs"
                 >
                   <span className="shrink-0 font-medium">
-                    {message.sender?.displayName ?? "Removed member"}
+                    {message.sender?.displayName ?? t("Removed member")}
                   </span>
                   <span className="min-w-0 flex-1 truncate text-muted-foreground">
                     {message.body ||
-                      (message.deletedAt ? "This message was deleted." : "")}
+                      (message.deletedAt ? t("This message was deleted.") : "")}
                   </span>
                   <span className="shrink-0 text-[11px] text-muted-foreground">
                     {new Date(message.createdAt).toLocaleDateString(undefined, {
@@ -488,7 +492,7 @@ export function ChatRoom({
                       type="button"
                       onClick={() => void handleTogglePin(message.id)}
                       className="shrink-0 rounded p-0.5 hover:bg-accent"
-                      aria-label="Unpin message"
+                      aria-label={t("Unpin message")}
                     >
                       <PinOff className="h-3.5 w-3.5" aria-hidden />
                     </button>
@@ -504,8 +508,8 @@ export function ChatRoom({
         {messages.length === 0 ? (
           <EmptyState
             icon={MessageSquare}
-            title="No messages yet"
-            description="Send the first message to start the family conversation."
+            title={t("No messages yet")}
+            description={t("Send the first message to start the family conversation.")}
           />
         ) : (
           <div className="space-y-0.5">
@@ -539,11 +543,11 @@ export function ChatRoom({
       <MessageComposer
         enterToSend={enterToSend}
         disabled={!permissions.canSend}
-        placeholder={kind === "dm" ? "Write a message…" : undefined}
+        placeholder={kind === "dm" ? t("Write a message…") : undefined}
         disabledReason={
           kind === "dm"
-            ? "You can't send messages in this conversation."
-            : "You don't have permission to send messages in Family Chat."
+            ? t("You can't send messages in this conversation.")
+            : t("You don't have permission to send messages in Family Chat.")
         }
         replyingTo={replyingTo}
         onCancelReply={() => setReplyingTo(null)}

@@ -30,6 +30,7 @@ import {
   radius,
 } from './ui';
 
+import { getLocale, t } from './i18n';
 type AgendaMeta = {
   categories: { id: string; name: string; color: string }[];
   members: { id: string; displayName: string }[];
@@ -83,9 +84,9 @@ export function AgendaScreen({
         }
       >
         <View style={[styles.row, { justifyContent: 'space-between' }]}>
-          <Label large>Family calendar</Label>
+          <Label large>{t('Family calendar')}</Label>
           {session?.permissions.includes('agenda.event.create') ? (
-            <Button onPress={() => setEditor('new')}>+ Event</Button>
+            <Button onPress={() => setEditor('new')}>{t('+ Event')}</Button>
           ) : null}
         </View>
         <View style={[styles.row, { justifyContent: 'space-between' }]}>
@@ -111,16 +112,16 @@ export function AgendaScreen({
               setSelected(dateKey(date));
             }}
           >
-            Today
+            {t('Today')}
           </Button>
           <Button secondary={mode !== 'month'} onPress={() => setMode('month')}>
-            Month
+            {t('Month')}
           </Button>
           <Button
             secondary={mode !== 'agenda'}
             onPress={() => setMode('agenda')}
           >
-            Agenda
+            {t('Agenda')}
           </Button>
         </View>
         <ErrorBanner
@@ -157,7 +158,10 @@ export function AgendaScreen({
                   <Pressable
                     key={key}
                     accessibilityRole="button"
-                    accessibilityLabel={`${day.toDateString()}, ${count} events`}
+                    accessibilityLabel={t(count === 1 ? '{date}, 1 event' : '{date}, {count} events', {
+                      date: day.toLocaleDateString(getLocale(), { weekday: 'long', month: 'long', day: 'numeric' }),
+                      count,
+                    })}
                     onPress={() => setSelected(key)}
                     style={{
                       width: '14.28%',
@@ -201,7 +205,7 @@ export function AgendaScreen({
         ) : null}
         <Label style={{ fontSize: 18, fontWeight: '500' }}>
           {mode === 'agenda'
-            ? 'Upcoming in this month'
+            ? t('Upcoming in this month')
             : new Date(`${selected}T12:00:00`).toLocaleDateString(undefined, {
                 weekday: 'long',
                 month: 'short',
@@ -211,8 +215,8 @@ export function AgendaScreen({
         {loading && !data ? <Busy /> : null}
         {!loading && !visible.length ? (
           <Empty
-            title="Room for something good"
-            body="No events for this day. Use + Event to plan something."
+            title={t('Room for something good')}
+            body={t('No events for this day. Use + Event to plan something.')}
           />
         ) : null}
         {visible.map(event => (
@@ -234,7 +238,7 @@ export function AgendaScreen({
               </Label>
               <Label muted>
                 {event.allDay
-                  ? 'All day'
+                  ? t('All day')
                   : new Date(event.startAt).toLocaleString(undefined, {
                       weekday: 'short',
                       month: 'short',
@@ -245,7 +249,7 @@ export function AgendaScreen({
               </Label>
               {event.location ? <Label>{event.location}</Label> : null}
               {event.recurrenceRule ? (
-                <Label muted>Repeating event</Label>
+                <Label muted>{t('Repeating event')}</Label>
               ) : null}
             </Card>
           </Pressable>
@@ -287,24 +291,24 @@ export function EventEditor({
     event?.endAt ||
     new Date(new Date(start).getTime() + 3600000).toISOString();
   const fields: Field[] = [
-    { name: 'title', label: 'Title', required: true },
-    { name: 'description', label: 'Description', type: 'textarea' },
+    { name: 'title', label: t('Title'), required: true },
+    { name: 'description', label: t('Description'), type: 'textarea' },
     {
       name: 'startAt',
-      label: 'Starts',
+      label: t('Starts'),
       type: 'datetime-local',
       required: true,
     },
-    { name: 'endAt', label: 'Ends', type: 'datetime-local', required: true },
-    { name: 'allDay', label: 'All-day event', type: 'checkbox' },
-    { name: 'location', label: 'Location' },
-    { name: 'videoCallLink', label: 'Video call link', type: 'url' },
-    { name: 'visibility', label: 'Visibility', options: ['FAMILY', 'PRIVATE'] },
+    { name: 'endAt', label: t('Ends'), type: 'datetime-local', required: true },
+    { name: 'allDay', label: t('All-day event'), type: 'checkbox' },
+    { name: 'location', label: t('Location') },
+    { name: 'videoCallLink', label: t('Video call link'), type: 'url' },
+    { name: 'visibility', label: t('Visibility'), options: ['FAMILY', 'PRIVATE'] },
     {
       name: 'categoryId',
-      label: 'Category',
+      label: t('Category'),
       choices: [
-        { value: '', label: 'No category' },
+        { value: '', label: t('No category') },
         ...(meta?.categories || []).map(category => ({
           value: category.id,
           label: category.name,
@@ -313,7 +317,7 @@ export function EventEditor({
     },
     {
       name: 'attendeeIds',
-      label: 'Invite family members',
+      label: t('Invite family members'),
       choices: (meta?.members || []).map(member => ({
         value: member.id,
         label: member.displayName,
@@ -322,13 +326,13 @@ export function EventEditor({
     },
     {
       name: 'recurrenceRule',
-      label: 'Repeat',
+      label: t('Repeat'),
       options: ['', 'FREQ=DAILY', 'FREQ=WEEKLY', 'FREQ=MONTHLY', 'FREQ=YEARLY'],
     },
-    { name: 'timeZone', label: 'Time zone', required: true },
+    { name: 'timeZone', label: t('Time zone'), required: true },
     {
       name: 'reminder',
-      label: 'Reminder minutes before (optional)',
+      label: t('Reminder minutes before (optional)'),
       type: 'number',
     },
   ];
@@ -359,7 +363,7 @@ export function EventEditor({
     fields[10].options = [...(fields[10].options || []), event.recurrenceRule];
   return (
     <FormModal
-      title={event ? 'Edit event' : 'New event'}
+      title={event ? t('Edit event') : t('New event')}
       fields={fields}
       values={values}
       editing={!!event}
@@ -368,7 +372,7 @@ export function EventEditor({
         const from = new Date(String(draft.startAt)),
           to = new Date(String(draft.endAt));
         if (!Number.isFinite(from.getTime()) || from >= to)
-          throw new Error('Choose an end time after the start time.');
+          throw new Error(t('Choose an end time after the start time.'));
         const payload = {
           title: String(draft.title),
           description: String(draft.description || '') || null,
@@ -457,7 +461,7 @@ export function EventScreen({
         {event.description ? <Label>{event.description}</Label> : null}
         {event.location ? (
           <Card>
-            <Label>Location</Label>
+            <Label>{t('Location')}</Label>
             <Label>{event.location}</Label>
             <Button
               quiet
@@ -467,7 +471,7 @@ export function EventScreen({
                 ).catch(notifyError);
               }}
             >
-              Open map
+              {t('Open map')}
             </Button>
           </Card>
         ) : null}
@@ -478,12 +482,12 @@ export function EventScreen({
               void Linking.openURL(event.videoCallLink!).catch(notifyError);
             }}
           >
-            Join video call
+            {t('Join video call')}
           </Button>
         ) : null}
         <Card>
           <Label style={{ fontSize: 18, fontWeight: '500' }}>
-            Your response
+            {t('Your response')}
           </Label>
           <View style={styles.wrap}>
             {['YES', 'MAYBE', 'NO', 'NONE'].map(value => (
@@ -492,17 +496,17 @@ export function EventScreen({
                 secondary
                 onPress={() => {
                   void action('rsvp', event.id, value)
-                    .then(() => Alert.alert('Response saved'))
+                    .then(() => Alert.alert(t('Response saved')))
                     .catch(notifyError);
                 }}
               >
                 {value === 'NONE'
-                  ? 'Clear'
+                  ? t('Clear')
                   : value === 'YES'
-                  ? 'Going'
+                  ? t('Going')
                   : value === 'NO'
-                  ? 'Not going'
-                  : 'Maybe'}
+                  ? t('Not going')
+                  : t('Maybe')}
               </Button>
             ))}
           </View>
@@ -515,7 +519,7 @@ export function EventScreen({
         <View style={styles.wrap}>
           {canEdit ? (
             <Button secondary onPress={() => setEditing(true)}>
-              Edit event
+              {t('Edit event')}
             </Button>
           ) : null}
           {canDelete ? (
@@ -529,7 +533,7 @@ export function EventScreen({
                 })
               }
             >
-              Delete event
+              {t('Delete event')}
             </Button>
           ) : null}
         </View>
@@ -541,7 +545,7 @@ export function EventScreen({
         />
         {loading && !data ? <Busy /> : null}
         <Card>
-          <Label style={{ fontSize: 18, fontWeight: '500' }}>Checklist</Label>
+          <Label style={{ fontSize: 18, fontWeight: '500' }}>{t('Checklist')}</Label>
           {data?.checklist.map(item => (
             <Toggle
               key={item.id}
@@ -559,7 +563,7 @@ export function EventScreen({
           {canEdit ? (
             <>
               <Input
-                label="New checklist item"
+                label={t('New checklist item')}
                 value={checklist}
                 onChangeText={setChecklist}
               />
@@ -570,13 +574,13 @@ export function EventScreen({
                   void change('checklist', { label: checklist });
                 }}
               >
-                Add checklist item
+                {t('Add checklist item')}
               </Button>
             </>
           ) : null}
         </Card>
         <Card>
-          <Label style={{ fontSize: 18, fontWeight: '500' }}>Files</Label>
+          <Label style={{ fontSize: 18, fontWeight: '500' }}>{t('Files')}</Label>
           {data?.attachments.map(attachment => (
             <View key={attachment.id} style={styles.row}>
               <View style={{ flex: 1 }}>
@@ -590,7 +594,7 @@ export function EventScreen({
                     void change('detach', { attachmentId: attachment.id });
                   }}
                 >
-                  Remove
+                  {t('Remove')}
                 </Button>
               ) : null}
             </View>
@@ -600,16 +604,16 @@ export function EventScreen({
               quiet
               onPress={() => navigate({ name: 'workspace', kind: 'files' })}
             >
-              Open family files
+              {t('Open family files')}
             </Button>
           ) : null}
           {canEdit && data?.files.length ? (
             <>
               <Choice
-                label="Attach a family file"
+                label={t('Attach a family file')}
                 value={file}
                 options={[
-                  { value: '', label: 'Choose file' },
+                  { value: '', label: t('Choose file') },
                   ...data.files.map(row => ({
                     value: row.id,
                     label: row.name,
@@ -624,13 +628,13 @@ export function EventScreen({
                   void change('attach', { fileId: file });
                 }}
               >
-                Attach file
+                {t('Attach file')}
               </Button>
             </>
           ) : null}
         </Card>
         <Card>
-          <Label style={{ fontSize: 18, fontWeight: '500' }}>Comments</Label>
+          <Label style={{ fontSize: 18, fontWeight: '500' }}>{t('Comments')}</Label>
           {data?.comments.map(item => (
             <View key={item.id} style={{ gap: 3, paddingVertical: 7 }}>
               <Label muted>
@@ -642,7 +646,7 @@ export function EventScreen({
           {session?.permissions.includes('agenda.event.comment') ? (
             <>
               <Input
-                label="Your comment"
+                label={t('Your comment')}
                 value={comment}
                 onChangeText={setComment}
                 multiline
@@ -653,7 +657,7 @@ export function EventScreen({
                   void change('comment', { body: comment });
                 }}
               >
-                Post comment
+                {t('Post comment')}
               </Button>
             </>
           ) : null}

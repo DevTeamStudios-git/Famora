@@ -1,6 +1,9 @@
-export default function Loading() {
+import { getT } from "@/lib/i18n/server";
+
+export default async function Loading() {
+  const t = await getT();
   return (
-    <div className="space-y-6" role="status" aria-label="Loading workspace">
+    <div className="space-y-6" role="status" aria-label={t("Loading workspace")}>
       <div className="space-y-2 border-b border-border pb-6">
         <div className="h-3.5 w-40 animate-pulse rounded bg-muted" />
         <div className="h-7 w-64 animate-pulse rounded-md bg-muted" />
@@ -13,7 +16,7 @@ export default function Loading() {
           />
         ))}
       </div>
-      <span className="sr-only">Loading your workspace…</span>
+      <span className="sr-only">{t("Loading your workspace…")}</span>
     </div>
   );
 }

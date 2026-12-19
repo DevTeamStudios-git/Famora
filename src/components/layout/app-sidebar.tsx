@@ -18,6 +18,7 @@ import {
 } from "@/components/layout/sidebar-nav-item";
 import { FamoraMark } from "@/components/layout/famora-mark";
 import type { ShellUser } from "@/components/layout/user-menu";
+import { useT } from "@/lib/i18n/client";
 
 type AppSidebarProps = {
   user: ShellUser;
@@ -49,6 +50,7 @@ export function AppSidebar({
   enabledFeatures,
   badges = {},
 }: AppSidebarProps) {
+  const t = useT();
   const collapsed = React.useSyncExternalStore(
     subscribeCollapsed,
     getCollapsedSnapshot,
@@ -93,8 +95,7 @@ export function AppSidebar({
                 {familyName}
               </span>
               <span className="block text-xs leading-tight text-muted-foreground">
-                Famora
-              </span>
+                {t("Famora")}</span>
             </span>
           ) : null}
         </Link>
@@ -104,8 +105,8 @@ export function AppSidebar({
       <div className={cn("px-3 pb-2", collapsed && "flex justify-center px-0")}>
         <button
           type="button"
-          aria-label={collapsed ? "Search" : undefined}
-          title={collapsed ? "Search (Ctrl K)" : undefined}
+          aria-label={collapsed ? t("Search") : undefined}
+          title={collapsed ? t("Search (Ctrl K)") : undefined}
           className={cn(
             "flex h-9 items-center gap-2.5 rounded-md border border-input bg-card px-2.5 text-sm text-muted-foreground transition-colors hover:border-foreground/25 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
             collapsed ? "w-9 justify-center px-0" : "w-full",
@@ -117,10 +118,9 @@ export function AppSidebar({
           <Search className="h-4 w-4 shrink-0" aria-hidden />
           {!collapsed ? (
             <>
-              <span className="flex-1 text-left">Search</span>
+              <span className="flex-1 text-left">{t("Search")}</span>
               <kbd className="pointer-events-none rounded border border-border bg-muted px-1 font-mono text-[11px] leading-4 text-muted-foreground">
-                Ctrl K
-              </kbd>
+                {t("Ctrl K")}</kbd>
             </>
           ) : null}
         </button>
@@ -132,7 +132,7 @@ export function AppSidebar({
           "flex-1 overflow-y-auto px-3 pb-4 pt-2",
           collapsed && "px-2.5",
         )}
-        aria-label="Main navigation"
+        aria-label={t("Main navigation")}
       >
         <div className="space-y-0.5">
           {visibleMain.map((item) => (
@@ -149,7 +149,7 @@ export function AppSidebar({
             {collapsed ? (
               <div className="mx-2 my-4 h-px bg-sidebar-border" />
             ) : (
-              <SidebarGroupLabel>Tools</SidebarGroupLabel>
+              <SidebarGroupLabel>{t("Tools")}</SidebarGroupLabel>
             )}
             <div className="space-y-0.5">
               {visibleTools.map((item) => (
@@ -167,7 +167,7 @@ export function AppSidebar({
             {collapsed ? (
               <div className="mx-2 my-4 h-px bg-sidebar-border" />
             ) : (
-              <SidebarGroupLabel>Administration</SidebarGroupLabel>
+              <SidebarGroupLabel>{t("Administration")}</SidebarGroupLabel>
             )}
             <SidebarNavItem
               item={{ title: "Admin Panel", href: "/admin", icon: ShieldCheck }}
@@ -183,26 +183,26 @@ export function AppSidebar({
           "flex items-center gap-2 border-t border-sidebar-border p-3",
           collapsed && "flex-col px-0",
         )}
-        aria-label={`Signed in as ${user.name}`}
+        aria-label={t("Signed in as {name}", { name: user.name })}
       >
         <Button
           size={collapsed ? "icon" : "default"}
           className={cn("flex-1", collapsed && "flex-none")}
-          aria-label={collapsed ? "Create" : undefined}
+          aria-label={collapsed ? t("Create") : undefined}
           onClick={() =>
             document.dispatchEvent(new CustomEvent("famora:open-create"))
           }
         >
           <Plus aria-hidden />
-          {!collapsed ? "Create" : null}
+          {!collapsed ? t("Create") : null}
         </Button>
         <Button
           variant="ghost"
           size="icon"
           className="text-muted-foreground"
           onClick={() => setCollapsed(!collapsed)}
-          aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-          title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+          aria-label={collapsed ? t("Expand sidebar") : t("Collapse sidebar")}
+          title={collapsed ? t("Expand sidebar") : t("Collapse sidebar")}
         >
           {collapsed ? (
             <PanelLeftOpen aria-hidden />

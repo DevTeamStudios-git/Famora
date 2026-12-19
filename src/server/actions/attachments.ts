@@ -17,6 +17,7 @@ import { conversationAccess, conversationPath } from "@/server/conversation-acce
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma/client";
 import { hasPermission } from "@/lib/authorization/authorization";
+import { getT } from "@/lib/i18n/server";
 import {
   getOrCreateFamilyChatConversation,
   getFamilyMessage,
@@ -205,22 +206,24 @@ async function verifyStagedObject(
   fileName: string,
   caption: string | undefined,
 ): Promise<VerifiedItem | { error: string }> {
+  const t = await getT();
   const stat = await statUploadedObject(STORAGE_BUCKET, path);
   if (!stat)
     return {
-      error: `"${fileName}" wasn't found in storage — upload may have failed.`,
+      error: t('"{fileName}" wasn\'t found in storage — upload may have failed.', { fileName }),
     };
 
   const mimeType = await sniffUploadedMimeType(STORAGE_BUCKET, path);
   if (!mimeType)
-    return { error: `Couldn't verify the content of "${fileName}".` };
+    return { error: t('Couldn\'t verify the content of "{fileName}".', { fileName }) };
 
   const category = categoryForMime(mimeType);
-  if (!category) return { error: `"${fileName}" isn't a supported file type.` };
+  if (!category)
+    return { error: t('"{fileName}" isn\'t a supported file type.', { fileName }) };
 
   const max = maxSizeForCategory(category);
   if (stat.size > max) {
-    return { error: `"${fileName}" is too large for its type.` };
+    return { error: t('"{fileName}" is too large for its type.', { fileName }) };
   }
 
   return {
@@ -237,6 +240,7 @@ export async function finalizeChatMessage(
   rawInput: unknown,
 ): Promise<ActionResult<ChatMessage>> {
   const access = await requireAuthorized();
+  const t = await getT();
 
   const parsed = inputSchema.safeParse(rawInput);
   if (!parsed.success) {
@@ -426,7 +430,7 @@ export async function finalizeChatMessage(
               familyId: access.familyId,
               userId: member.userId,
               type: "NEW_DM",
-              title: "New direct message",
+              title: t("New direct message"),
               link: `/dms?conversation=${conversationId}`,
             },
           });
@@ -440,7 +444,7 @@ export async function finalizeChatMessage(
     const fresh = await getFamilyMessage(created.id, access.memberId);
     return fresh
       ? { ok: true, data: fresh }
-      : { ok: false, error: "Message sent." };
+      : { ok: false, error: t("Message sent.") };
   } catch {
     await deleteUploadedObjects(STORAGE_BUCKET, allPaths);
     return {

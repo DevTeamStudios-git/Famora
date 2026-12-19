@@ -7,6 +7,8 @@ import { AppShell } from "@/components/layout/app-shell";
 import { prisma } from "@/lib/prisma/client";
 import { PreferencesEffects } from "@/components/core/preferences-effects";
 import { RealtimeSync } from "@/components/core/realtime-sync";
+import { LocaleSync } from "@/components/i18n/locale-sync";
+import { getT } from "@/lib/i18n/server";
 
 export default async function FamilyLayout({
   children,
@@ -27,6 +29,7 @@ export default async function FamilyLayout({
     redirect("/access-denied");
   }
 
+  const t = await getT();
   const { user, membership } = access;
   const [profile, family] = await Promise.all([
     prisma.user.findUnique({
@@ -48,7 +51,7 @@ export default async function FamilyLayout({
   return (
     <AppShell
       user={{
-        name: profile?.displayName ?? user.email ?? "Family member",
+        name: profile?.displayName ?? user.email ?? t("Family member"),
         email: user.email ?? "",
         avatarUrl:
           profile?.avatarUrl ??
@@ -63,6 +66,7 @@ export default async function FamilyLayout({
       enabledFeatures={[...family.features]}
     >
       <RealtimeSync familyId={membership.familyId} />
+      <LocaleSync language={profile?.language} />
       <PreferencesEffects
         theme={profile?.settings?.theme ?? "system"}
         density={profile?.settings?.density ?? "comfortable"}

@@ -9,8 +9,12 @@ import {
 } from "@/server/queries/agenda";
 import { AgendaTabs } from "@/components/agenda/agenda-tabs";
 import { FamilyTempo } from "@/components/agenda/family-tempo";
+import { getT } from "@/lib/i18n/server";
 
-export const metadata = { title: "Family Tempo" };
+export async function generateMetadata() {
+  const t = await getT();
+  return { title: t("Family Tempo") };
+}
 
 /** Thrown when someone outside the allowed audience opens Family Tempo. */
 class FamilyTempoAccessError extends Error {

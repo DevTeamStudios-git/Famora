@@ -7,6 +7,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { useT } from "@/lib/i18n/client";
 
 /** Emojis offered in the picker grid (composer insert + message reactions). */
 export const EMOJI_GRID = [
@@ -28,6 +29,7 @@ type EmojiPickerProps = {
 
 /** Dropdown picker grid of emojis; selecting one closes the menu. */
 export function EmojiPicker({ trigger, onSelect, align = "end" }: EmojiPickerProps) {
+  const t = useT();
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>{trigger}</DropdownMenuTrigger>
@@ -40,7 +42,7 @@ export function EmojiPicker({ trigger, onSelect, align = "end" }: EmojiPickerPro
               onSelect={() => onSelect(emoji)}
               className="justify-center p-1 text-lg leading-none"
             >
-              <button type="button" aria-label={`Emoji ${emoji}`}>
+              <button type="button" aria-label={t("Emoji {emoji}", { emoji })}>
                 {emoji}
               </button>
             </DropdownMenuItem>

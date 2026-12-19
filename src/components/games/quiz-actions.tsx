@@ -27,6 +27,7 @@ import {
 import { deleteQuiz, duplicateQuiz } from "@/server/actions/games";
 import { QuizSharingDialog } from "@/components/games/quiz-sharing";
 import { createGameSession } from "@/server/actions/game-session";
+import { useT } from "@/lib/i18n/client";
 
 /**
  * Quizora workspaces (builder, host and player screens) open in their own tab.
@@ -45,9 +46,10 @@ export function reserveQuizoraTab(): { go: (url: string) => void; cancel: () => 
 /** Creates a new live session for a published quiz and opens the host screen. */
 export function HostGameButton({
   quizId,
-  children = "Host a game",
+  children,
   ...props
 }: { quizId: string } & ButtonProps) {
+  const t = useT();
   const [pending, start] = useTransition();
   return (
     <Button
@@ -59,7 +61,7 @@ export function HostGameButton({
           const result = await createGameSession({ quizId });
           if (!result.ok) {
             tab.cancel();
-            toast.error(result.error);
+            toast.error(t(result.error));
             return;
           }
           tab.go(`/games/host/${result.data.sessionId}`);
@@ -67,7 +69,7 @@ export function HostGameButton({
       }}
     >
       {pending ? null : <Play aria-hidden />}
-      {children}
+      {children ?? t("Host a game")}
     </Button>
   );
 }
@@ -93,6 +95,7 @@ export function QuizMenu({
   canManage = false,
   afterDeleteHref,
 }: QuizMenuProps) {
+  const t = useT();
   const router = useRouter();
   const [confirming, setConfirming] = useState(false);
   const [sharing, setSharing] = useState(false);
@@ -104,9 +107,9 @@ export function QuizMenu({
       const result = await duplicateQuiz(quizId);
       if (!result.ok) {
         tab.cancel();
-        return void toast.error(result.error);
+        return void toast.error(t(result.error));
       }
-      toast.success("Copied to your drafts.");
+      toast.success(t("Copied to your drafts."));
       router.refresh();
       tab.go(`/games/${result.data.id}/edit`);
     });
@@ -116,8 +119,8 @@ export function QuizMenu({
     start(async () => {
       const result = await deleteQuiz(quizId);
       setConfirming(false);
-      if (!result.ok) return void toast.error(result.error);
-      toast.success(`"${title}" was deleted.`);
+      if (!result.ok) return void toast.error(t(result.error));
+      toast.success(t('"{title}" was deleted.', { title }));
       if (afterDeleteHref) router.push(afterDeleteHref);
       else router.refresh();
     });
@@ -126,32 +129,28 @@ export function QuizMenu({
     <>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="iconSm" aria-label={`More actions for ${title}`} disabled={pending}>
+          <Button variant="ghost" size="iconSm" aria-label={t("More actions for {title}", { title })} disabled={pending}>
             <MoreHorizontal aria-hidden />
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
           <DropdownMenuItem asChild>
             <Link href={`/games/${quizId}`}>
-              <Eye aria-hidden /> Preview
-            </Link>
+              <Eye aria-hidden /> {" "}{t("Preview")}</Link>
           </DropdownMenuItem>
           {canEdit ? (
             <DropdownMenuItem asChild>
               <Link href={`/games/${quizId}/edit`} target="_blank" rel="noopener">
-                <Pencil aria-hidden /> Edit
-              </Link>
+                <Pencil aria-hidden /> {" "}{t("Edit")}</Link>
             </DropdownMenuItem>
           ) : null}
           {canDuplicate ? (
             <DropdownMenuItem onSelect={duplicate}>
-              <Copy aria-hidden /> Duplicate
-            </DropdownMenuItem>
+              <Copy aria-hidden /> {" "}{t("Duplicate")}</DropdownMenuItem>
           ) : null}
           {canManage ? (
             <DropdownMenuItem onSelect={() => setSharing(true)}>
-              <Share2 aria-hidden /> Sharing &amp; permissions
-            </DropdownMenuItem>
+              <Share2 aria-hidden /> {" "}{t("Sharing & permissions")}</DropdownMenuItem>
           ) : null}
           {canDelete ? (
             <>
@@ -160,8 +159,7 @@ export function QuizMenu({
                 className="text-destructive focus:text-destructive"
                 onSelect={() => setConfirming(true)}
               >
-                <Trash2 aria-hidden /> Delete
-              </DropdownMenuItem>
+                <Trash2 aria-hidden /> {" "}{t("Delete")}</DropdownMenuItem>
             </>
           ) : null}
         </DropdownMenuContent>
@@ -172,13 +170,12 @@ export function QuizMenu({
       <AlertDialog open={confirming} onOpenChange={setConfirming}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete “{title}”?</AlertDialogTitle>
+            <AlertDialogTitle>{t("Delete “{title}”?", { title })}</AlertDialogTitle>
             <AlertDialogDescription>
-              The quiz leaves the library. Results of games already played stay in your family&apos;s history.
-            </AlertDialogDescription>
+              {t("The quiz leaves the library. Results of games already played stay in your family's history.")}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={pending}>Keep quiz</AlertDialogCancel>
+            <AlertDialogCancel disabled={pending}>{t("Keep quiz")}</AlertDialogCancel>
             <AlertDialogAction
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
               onClick={(event) => {
@@ -187,8 +184,7 @@ export function QuizMenu({
               }}
               disabled={pending}
             >
-              Delete quiz
-            </AlertDialogAction>
+              {t("Delete quiz")}</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

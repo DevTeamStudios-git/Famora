@@ -9,10 +9,12 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { createQuizCategory, deleteQuizCategory } from "@/server/actions/games";
+import { useT } from "@/lib/i18n/client";
 
 type Category = { key: string; label: string; customId?: string; canDelete?: boolean };
 
 export function LibraryFilters({ categories, canCreate }: { categories: Category[]; canCreate: boolean }) {
+  const t = useT();
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
@@ -44,8 +46,8 @@ export function LibraryFilters({ categories, canCreate }: { categories: Category
   const addCategory = () =>
     start(async () => {
       const result = await createQuizCategory(name);
-      if (!result.ok) return void toast.error(result.error);
-      toast.success(`Added "${result.data.name}".`);
+      if (!result.ok) return void toast.error(t(result.error));
+      toast.success(t('Added "{name}".', { name: result.data.name }));
       setName("");
       setAdding(false);
       router.refresh();
@@ -54,7 +56,7 @@ export function LibraryFilters({ categories, canCreate }: { categories: Category
   const removeCategory = (category: Category) =>
     start(async () => {
       const result = await deleteQuizCategory(category.customId!);
-      if (!result.ok) return void toast.error(result.error);
+      if (!result.ok) return void toast.error(t(result.error));
       if (active === category.key) update({ category: null });
       router.refresh();
     });
@@ -69,20 +71,19 @@ export function LibraryFilters({ categories, canCreate }: { categories: Category
           type="search"
           value={search}
           onChange={(event) => setSearch(event.target.value)}
-          placeholder="Search quizzes"
-          aria-label="Search quizzes"
+          placeholder={t("Search quizzes")}
+          aria-label={t("Search quizzes")}
           className="h-10 pl-9"
         />
       </div>
-      <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Filter by category">
+      <div className="flex flex-wrap items-center gap-2" role="group" aria-label={t("Filter by category")}>
         <button
           type="button"
           aria-pressed={!active}
           onClick={() => update({ category: null })}
           className={cn(chip, !active ? "border-primary bg-primary text-primary-foreground" : "border-border bg-card hover:bg-muted")}
         >
-          All
-        </button>
+          {t("All")}</button>
         {categories.map((category) => (
           <span key={category.key} className="inline-flex items-center">
             <button
@@ -95,14 +96,14 @@ export function LibraryFilters({ categories, canCreate }: { categories: Category
                 category.canDelete && "rounded-r-none pr-2",
               )}
             >
-              {category.label}
+              {t(category.label)}
             </button>
             {category.canDelete ? (
               <button
                 type="button"
                 onClick={() => removeCategory(category)}
                 disabled={pending}
-                aria-label={`Remove category ${category.label}`}
+                aria-label={t("Remove category {label}", { label: t(category.label) })}
                 className="inline-flex h-8 items-center rounded-r-full border border-l-0 border-border bg-card px-2 text-muted-foreground hover:bg-muted hover:text-foreground"
               >
                 <X className="size-3.5" aria-hidden />
@@ -124,21 +125,18 @@ export function LibraryFilters({ categories, canCreate }: { categories: Category
                 value={name}
                 onChange={(event) => setName(event.target.value)}
                 maxLength={40}
-                placeholder="Category name"
-                aria-label="New category name"
+                placeholder={t("Category name")}
+                aria-label={t("New category name")}
                 className="h-8 w-40"
               />
               <Button type="submit" size="sm" loading={pending} disabled={!name.trim()}>
-                Add
-              </Button>
+                {t("Add")}</Button>
               <Button type="button" size="sm" variant="ghost" onClick={() => setAdding(false)}>
-                Cancel
-              </Button>
+                {t("Cancel")}</Button>
             </form>
           ) : (
             <button type="button" onClick={() => setAdding(true)} className={cn(chip, "border-dashed border-border text-muted-foreground hover:text-foreground")}>
-              <Plus className="size-3.5" aria-hidden /> New category
-            </button>
+              <Plus className="size-3.5" aria-hidden /> {" "}{t("New category")}</button>
           )
         ) : null}
       </div>

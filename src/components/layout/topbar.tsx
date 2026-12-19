@@ -19,6 +19,8 @@ import {
 import { FamoraMark } from "@/components/layout/famora-mark";
 import { UserMenu, type ShellUser } from "@/components/layout/user-menu";
 import { mainNavItems, toolsNavItems, systemNavItems } from "@/lib/navigation";
+import { LanguageSwitcher } from "@/components/i18n/language-switcher";
+import { useT } from "@/lib/i18n/client";
 const subscribeHydration = () => () => {};
 const clientReady = () => true;
 const serverReady = () => false;
@@ -33,6 +35,7 @@ export function Topbar({
   isAdmin: boolean;
   enabledFeatures: string[];
 }) {
+  const t = useT();
   const [open, setOpen] = useState(false);
   const pathname = usePathname();
   const { resolvedTheme, setTheme } = useTheme();
@@ -53,7 +56,8 @@ export function Topbar({
         item.href === "/" ? pathname === "/" : pathname.startsWith(item.href),
       )
       .sort((a, b) => b.href.length - a.href.length)[0]?.title ??
-    "Family workspace";
+    t("Family workspace");
+  const titleLabel = t(title);
   const close = () => setOpen(false);
   return (
     <header className="app-topbar sticky top-0 z-30 flex items-center gap-2 px-3 sm:gap-3 sm:px-5 lg:px-8">
@@ -63,7 +67,7 @@ export function Topbar({
             variant="ghost"
             size="icon"
             className="-ml-1 lg:hidden"
-            aria-label="Open navigation"
+            aria-label={t("Open navigation")}
           >
             <Menu />
           </Button>
@@ -73,13 +77,13 @@ export function Topbar({
             <FamoraMark />
             <SheetTitle className="truncate text-base">{familyName}</SheetTitle>
           </SheetHeader>
-          <nav className="mt-6" aria-label="Mobile navigation">
+          <nav className="mt-6" aria-label={t("Mobile navigation")}>
             <div className="space-y-0.5">
               {main.map((item) => (
                 <SidebarNavItem key={item.href} item={item} onNavigate={close} touch />
               ))}
             </div>
-            {tools.length ? <SidebarGroupLabel>Tools</SidebarGroupLabel> : null}
+            {tools.length ? <SidebarGroupLabel>{t("Tools")}</SidebarGroupLabel> : null}
             <div className="space-y-0.5">
               {[...tools, ...system].map((item) => (
                 <SidebarNavItem key={item.href} item={item} onNavigate={close} touch />
@@ -87,9 +91,9 @@ export function Topbar({
             </div>
             {isAdmin && (
               <>
-                <SidebarGroupLabel>Administration</SidebarGroupLabel>
+                <SidebarGroupLabel>{t("Administration")}</SidebarGroupLabel>
                 <SidebarNavItem
-                  item={{ title: "Admin Panel", href: "/admin", icon: ShieldCheck }}
+                  item={{ title: t("Admin Panel"), href: "/admin", icon: ShieldCheck }}
                   onNavigate={close}
                   touch
                 />
@@ -101,7 +105,7 @@ export function Topbar({
       <div className="flex min-w-0 items-center gap-2.5 lg:hidden">
         <div className="min-w-0">
           <span className="block truncate text-[15px] font-medium leading-tight">
-            {title}
+            {titleLabel}
           </span>
           <p className="truncate text-xs leading-tight text-muted-foreground">
             {familyName}
@@ -109,17 +113,16 @@ export function Topbar({
         </div>
       </div>
       <div className="hidden min-w-44 truncate text-[15px] font-medium lg:block">
-        {title}
+        {titleLabel}
       </div>
       <Link
         href="/search"
         className="mx-auto hidden h-9 w-full max-w-md min-w-0 items-center gap-2.5 rounded-lg border border-input bg-card px-3 text-sm text-muted-foreground transition-colors hover:border-foreground/25 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:flex"
       >
         <Search className="h-4 w-4 shrink-0" aria-hidden />
-        <span className="truncate">Search your family workspace</span>
+        <span className="truncate">{t("Search your family workspace")}</span>
         <kbd className="ml-auto hidden shrink-0 rounded border border-border bg-muted px-1 font-mono text-[11px] leading-4 xl:block">
-          Ctrl K
-        </kbd>
+          {t("Ctrl K")}</kbd>
       </Link>
       <div className="ml-auto flex items-center gap-0.5 sm:ml-0 sm:gap-1">
         <Button
@@ -127,17 +130,18 @@ export function Topbar({
           size="icon"
           className="text-muted-foreground hover:text-foreground sm:hidden"
           asChild
-          aria-label="Search"
+          aria-label={t("Search")}
         >
           <Link href="/search">
             <Search />
           </Link>
         </Button>
+        <LanguageSwitcher compact className="hidden md:inline-flex" />
         <Button
           variant="ghost"
           size="icon"
           className="text-muted-foreground hover:text-foreground"
-          aria-label="Toggle color theme"
+          aria-label={t("Toggle color theme")}
           disabled={!hydrated}
           onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")}
         >
@@ -149,7 +153,7 @@ export function Topbar({
           size="icon"
           className="text-muted-foreground hover:text-foreground"
           asChild
-          aria-label="Notifications"
+          aria-label={t("Notifications")}
         >
           <Link href="/notifications">
             <Bell />

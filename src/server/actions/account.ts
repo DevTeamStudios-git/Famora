@@ -2,6 +2,8 @@
 import { z } from "zod";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { cookies } from "next/headers";
+import { isLocale, LOCALE_COOKIE } from "@/lib/i18n/config";
 import { requireAccess } from "@/server/workspace-access";
 import { prisma } from "@/lib/prisma/client";
 import { profileSchema } from "@/lib/validation/schemas";
@@ -19,6 +21,8 @@ export async function saveProfile(data: FormData): Promise<FormResult> {
   );
   if (!parsed.success) return { error: parsed.error.issues[0]?.message };
   const { birthday, timezone, language, ...profile } = parsed.data;
+  if (language && !isLocale(language))
+    return { error: "Choose a supported language." };
   try {
     if (timezone) new Intl.DateTimeFormat("en", { timeZone: timezone });
   } catch {
@@ -51,6 +55,14 @@ export async function saveProfile(data: FormData): Promise<FormResult> {
       language: language ?? undefined,
     },
   });
+  if (language && isLocale(language)) {
+    const store = await cookies();
+    store.set(LOCALE_COOKIE, language, {
+      path: "/",
+      maxAge: 60 * 60 * 24 * 365,
+      sameSite: "lax",
+    });
+  }
   revalidatePath("/", "layout");
   return { success: "Profile saved." };
 }
@@ -72,6 +84,12 @@ export async function savePreferences(
       return { error: "Invalid preference." };
     values[field.name] = value;
   }
+  const localeValue =
+    section === "language" && isLocale(values.locale)
+      ? values.locale
+      : null;
+  if (section === "language" && !localeValue)
+    return { error: "Choose a supported language." };
   await prisma.$transaction(
     async (tx) => {
       const current = await tx.userSettings.findUnique({
@@ -95,9 +113,22 @@ export async function savePreferences(
         create: { userId: access.user.id, ...data },
         update: data,
       });
+      if (localeValue)
+        await tx.user.update({
+          where: { id: access.user.id },
+          data: { language: localeValue },
+        });
     },
     { isolationLevel: "Serializable" },
   );
+  if (localeValue) {
+    const store = await cookies();
+    store.set(LOCALE_COOKIE, localeValue, {
+      path: "/",
+      maxAge: 60 * 60 * 24 * 365,
+      sameSite: "lax",
+    });
+  }
   if (section === "notifications") {
     for (const [category, enabled] of Object.entries(values))
       await prisma.userNotificationPreference.upsert({

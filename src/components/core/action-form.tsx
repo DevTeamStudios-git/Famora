@@ -2,6 +2,7 @@
 import { useActionState, useEffect, useRef } from "react";
 import { unstable_rethrow } from "next/navigation";
 import { Button } from "@/components/ui/button";
+import { useT } from "@/lib/i18n/client";
 
 export type FormResult = { error?: string; success?: string };
 export function ActionForm({
@@ -17,6 +18,7 @@ export function ActionForm({
   className?: string;
   onSuccess?: () => void;
 }) {
+  const t = useT();
   const formRef = useRef<HTMLFormElement>(null);
   const submitted = useRef<FormData | null>(null);
   const [state, dispatch, pending] = useActionState(
@@ -29,7 +31,7 @@ export function ActionForm({
       } catch (error) {
         // redirect()/notFound() work by throwing; let Next handle those.
         unstable_rethrow(error);
-        return { error: "Could not save. Please try again." };
+        return { error: t("Could not save. Please try again.") };
       }
     },
     {},
@@ -66,16 +68,16 @@ export function ActionForm({
       </fieldset>
       {state.error && (
         <p role="alert" className="text-sm text-destructive">
-          {state.error}
+          {t(state.error)}
         </p>
       )}
       {state.success && (
         <p role="status" className="text-sm text-muted-foreground">
-          {state.success}
+          {t(state.success)}
         </p>
       )}
       <Button type="submit" disabled={pending}>
-        {pending ? "Saving…" : submit}
+        {pending ? t("Saving…") : t(submit)}
       </Button>
     </form>
   );

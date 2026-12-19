@@ -9,6 +9,9 @@ import { ArrowDown, ArrowUp, Check, Flame, Minus, WifiOff, X } from "lucide-reac
 import type { AccentColor } from "@/lib/games/constants";
 import type { PlayerCard, StandingRow } from "@/lib/games/projections";
 import { cn } from "@/lib/utils";
+import { useT } from "@/lib/i18n/client";
+import { interpolate } from "@/lib/i18n/translate";
+import type { Translator } from "@/lib/i18n/types";
 
 export const ANSWER_ACCENTS: readonly AccentColor[] = ["coral", "teal", "amber", "blue", "violet", "green"];
 export const answerAccent = (index: number): AccentColor => ANSWER_ACCENTS[index % ANSWER_ACCENTS.length];
@@ -85,6 +88,7 @@ export function RingTimer({
   size?: number;
   className?: string;
 }) {
+  const t = useT();
   const seconds = Math.ceil(msLeft / 1000);
   const fraction = totalMs > 0 ? Math.min(1, Math.max(0, msLeft / totalMs)) : 0;
   const r = 44;
@@ -110,8 +114,7 @@ export function RingTimer({
         {seconds}
       </span>
       <span className="sr-only" aria-live={urgent ? "assertive" : "off"}>
-        {seconds} seconds left
-      </span>
+        {t("{seconds} seconds left", { seconds })}</span>
     </div>
   );
 }
@@ -143,6 +146,7 @@ export function AnswerTile({
   as?: "div" | "button";
   className?: string;
 } & React.ButtonHTMLAttributes<HTMLButtonElement>) {
+  const t = useT();
   const classes = cn(
         "group relative flex w-full items-center gap-3 rounded-2xl border-2 text-left transition-[transform,background-color,border-color,opacity] duration-150",
         large ? "min-h-[88px] p-4 sm:min-h-[104px] sm:p-5" : "min-h-14 p-3",
@@ -166,23 +170,22 @@ export function AnswerTile({
         {label}
       </span>
       <span className={cn("min-w-0 flex-1 font-medium", large ? "text-[17px] sm:text-[20px]" : "text-[15px]")}>
-        <span className="sr-only">Answer {label}: </span>
+        <span className="sr-only">{t("Answer {label}", { label })}: </span>
         {text}
       </span>
       {typeof count === "number" ? (
         <span className="shrink-0 rounded-full bg-background/70 px-2.5 py-0.5 text-[13px] font-semibold tabular-nums">
           {count}
-          <span className="sr-only"> {count === 1 ? "player" : "players"}</span>
+          <span className="sr-only"> {count === 1 ? t("player") : t("players")}</span>
         </span>
       ) : null}
       {state === "correct" ? (
         <span className="flex shrink-0 items-center gap-1 text-[13px] font-semibold text-[var(--play-green)]">
-          <Check className="size-4" aria-hidden /> Correct
-        </span>
+          <Check className="size-4" aria-hidden /> {" "}{t("Correct")}</span>
       ) : state === "incorrect" ? (
-        <X className="size-5 shrink-0 text-[var(--play-coral)]" aria-label="Incorrect" />
+        <X className="size-5 shrink-0 text-[var(--play-coral)]" aria-label={t("Incorrect")} />
       ) : state === "selected" ? (
-        <Check className="size-5 shrink-0 text-[var(--pa)]" aria-label="Selected" />
+        <Check className="size-5 shrink-0 text-[var(--pa)]" aria-label={t("Selected")} />
       ) : null}
     </>
   );
@@ -202,6 +205,7 @@ export function AnswerTile({
 // ---------------------------------------------------------------------------
 
 export function PlayerChip({ player, subtitle }: { player: PlayerCard; subtitle?: string }) {
+  const t = useT();
   const away = player.status === "DISCONNECTED";
   return (
     <li className={cn("flex items-center gap-3 rounded-2xl border border-border bg-card p-2.5 pr-3", away && "opacity-70")}>
@@ -218,15 +222,14 @@ export function PlayerChip({ player, subtitle }: { player: PlayerCard; subtitle?
       <span className="min-w-0 flex-1">
         <span className="block truncate text-[14px] font-medium">
           {player.name}
-          {player.isYou ? <span className="text-muted-foreground"> (you)</span> : null}
+          {player.isYou ? <span className="text-muted-foreground"> {t("(you)")}</span> : null}
         </span>
         <span className="flex items-center gap-1 text-[12px] text-muted-foreground">
           {away ? (
             <>
-              <WifiOff className="size-3" aria-hidden /> Reconnecting…
-            </>
+              <WifiOff className="size-3" aria-hidden /> {" "}{t("Reconnecting…")}</>
           ) : (
-            (subtitle ?? "Ready")
+            (subtitle ?? t("Ready"))
           )}
         </span>
       </span>
@@ -235,11 +238,12 @@ export function PlayerChip({ player, subtitle }: { player: PlayerCard; subtitle?
 }
 
 export function RankChange({ change }: { change: number | null }) {
+  const t = useT();
   if (change === null || change === 0)
     return (
-      <span className="inline-flex w-8 items-center justify-center text-muted-foreground" title="No change">
+      <span className="inline-flex w-8 items-center justify-center text-muted-foreground" title={t("No change")}>
         <Minus className="size-3.5" aria-hidden />
-        <span className="sr-only">No change</span>
+        <span className="sr-only">{t("No change")}</span>
       </span>
     );
   const up = change > 0;
@@ -249,16 +253,17 @@ export function RankChange({ change }: { change: number | null }) {
     >
       {up ? <ArrowUp className="size-3.5" aria-hidden /> : <ArrowDown className="size-3.5" aria-hidden />}
       {Math.abs(change)}
-      <span className="sr-only">{up ? "places up" : "places down"}</span>
+      <span className="sr-only">{up ? t("places up") : t("places down")}</span>
     </span>
   );
 }
 
 export function Leaderboard({ rows, limit, compact = false }: { rows: StandingRow[]; limit?: number; compact?: boolean }) {
+  const t = useT();
   const shown = limit ? rows.slice(0, limit) : rows;
-  if (!shown.length) return <p className="py-6 text-center text-sm text-muted-foreground">No scores yet.</p>;
+  if (!shown.length) return <p className="py-6 text-center text-sm text-muted-foreground">{t("No scores yet.")}</p>;
   return (
-    <ol className="space-y-2" aria-label="Leaderboard">
+    <ol className="space-y-2" aria-label={t("Leaderboard")}>
       {shown.map((row) => (
         <li
           key={row.participantId}
@@ -271,25 +276,25 @@ export function Leaderboard({ rows, limit, compact = false }: { rows: StandingRo
         >
           <span className={cn("w-8 text-center font-semibold tabular-nums", row.rank === 1 ? "text-[var(--play-amber)]" : "text-muted-foreground")}>
             {row.rank}
-            {row.tied ? <span className="sr-only"> (tied)</span> : null}
+            {row.tied ? <span className="sr-only"> {t("(tied)")}</span> : null}
           </span>
           <RankChange change={row.change} />
           <PlayerAvatar token={row.avatarToken} imageUrl={row.avatarPath} name={row.name} size={compact ? 30 : 36} />
           <span className="min-w-0 flex-1 truncate text-[14.5px] font-medium">
             {row.name}
-            {row.isYou ? <span className="text-muted-foreground"> (you)</span> : null}
+            {row.isYou ? <span className="text-muted-foreground"> {t("(you)")}</span> : null}
           </span>
           {!compact ? (
             <span className="hidden items-center gap-3 text-[12.5px] text-muted-foreground sm:flex">
-              <span title="Correct answers">
+              <span title={t("Correct answers")}>
                 <Check className="mr-0.5 inline size-3.5" aria-hidden />
                 {row.correctCount}
-                <span className="sr-only"> correct</span>
+                <span className="sr-only"> {t("correct")}</span>
               </span>
-              <span title="Current streak">
+              <span title={t("Current streak")}>
                 <Flame className="mr-0.5 inline size-3.5" aria-hidden />
                 {row.streak}
-                <span className="sr-only"> streak</span>
+                <span className="sr-only"> {t("streak")}</span>
               </span>
             </span>
           ) : null}
@@ -315,28 +320,37 @@ export function StagePanel({ className, children }: { className?: string; childr
  * replace whole panels between stages, which screen readers don't announce;
  * this region keeps existing and only its text changes.
  */
-export function stageAnnouncement(view: {
-  state: string;
-  questionCount: number;
-  question: { index: number; prompt: string } | null;
-  timing: { pausedAt: string | null };
-}): string {
-  if (view.timing.pausedAt) return "The game is paused.";
+const passthrough: Translator = (key, vars) => interpolate(key, vars);
+
+export function stageAnnouncement(
+  view: {
+    state: string;
+    questionCount: number;
+    question: { index: number; prompt: string } | null;
+    timing: { pausedAt: string | null };
+  },
+  t: Translator = passthrough,
+): string {
+  if (view.timing.pausedAt) return t("The game is paused.");
   switch (view.state) {
     case "LOBBY":
-      return "Waiting room. The game hasn't started yet.";
+      return t("Waiting room. The game hasn't started yet.");
     case "QUESTION_ACTIVE":
       return view.question
-        ? `Question ${view.question.index + 1} of ${view.questionCount}: ${view.question.prompt}`
+        ? t("Question {number} of {total}: {prompt}", {
+            number: view.question.index + 1,
+            total: view.questionCount,
+            prompt: view.question.prompt,
+          })
         : "";
     case "ANSWER_REVEAL":
-      return "Answer revealed.";
+      return t("Answer revealed.");
     case "LEADERBOARD":
-      return "Leaderboard.";
+      return t("Leaderboard.");
     case "COMPLETED":
-      return "The game is over. Opening the results.";
+      return t("The game is over. Opening the results.");
     case "CANCELLED":
-      return "The game was closed.";
+      return t("The game was closed.");
     default:
       return "";
   }

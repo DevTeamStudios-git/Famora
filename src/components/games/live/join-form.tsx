@@ -9,6 +9,7 @@ import { JOIN_CODE_LENGTH, sanitizeJoinCodeInput } from "@/lib/games/codes";
 import { cn } from "@/lib/utils";
 import { joinGameSession } from "@/server/actions/game-session";
 import { unlockAudio } from "@/components/games/live/sounds";
+import { useT } from "@/lib/i18n/client";
 
 /**
  * Six segmented boxes backed by one value: typing advances, Backspace goes
@@ -28,6 +29,7 @@ export function GameCodeInput({
   invalid?: boolean;
   disabled?: boolean;
 }) {
+  const t = useT();
   const refs = useRef<(HTMLInputElement | null)[]>([]);
   const focus = (i: number) => refs.current[Math.max(0, Math.min(JOIN_CODE_LENGTH - 1, i))]?.focus();
 
@@ -43,7 +45,7 @@ export function GameCodeInput({
   return (
     <div
       role="group"
-      aria-label="Game code"
+      aria-label={t("Game code")}
       className="flex justify-center gap-1.5 sm:gap-2.5"
       onPaste={(event) => {
         event.preventDefault();
@@ -66,7 +68,7 @@ export function GameCodeInput({
           autoComplete={i === 0 ? "one-time-code" : "off"}
           spellCheck={false}
           maxLength={JOIN_CODE_LENGTH}
-          aria-label={`Character ${i + 1} of ${JOIN_CODE_LENGTH}`}
+          aria-label={t("Character {number} of {total}", { number: i + 1, total: JOIN_CODE_LENGTH })}
           aria-invalid={invalid || undefined}
           onFocus={(event) => {
             // Always type into the first empty box.
@@ -97,6 +99,7 @@ export function GameCodeInput({
 }
 
 export function JoinForm({ initialCode = "" }: { initialCode?: string }) {
+  const t = useT();
   const router = useRouter();
   const [code, setCode] = useState(() => sanitizeJoinCodeInput(initialCode));
   const [error, setError] = useState<string | null>(null);
@@ -110,7 +113,7 @@ export function JoinForm({ initialCode = "" }: { initialCode?: string }) {
     start(async () => {
       const result = await joinGameSession({ code: value });
       if (!result.ok) {
-        setError(result.error);
+        setError(t(result.error));
         return;
       }
       const { sessionId, role } = result.data;
@@ -138,8 +141,8 @@ export function JoinForm({ initialCode = "" }: { initialCode?: string }) {
         <KeyRound className="size-7" aria-hidden />
       </span>
       <div className="space-y-1.5">
-        <h1 className="text-[26px] font-semibold tracking-[-0.01em]">Join a game</h1>
-        <p className="text-[14px] text-muted-foreground">Enter the six characters shown on the host&rsquo;s screen.</p>
+        <h1 className="text-[26px] font-semibold tracking-[-0.01em]">{t("Join a game")}</h1>
+        <p className="text-[14px] text-muted-foreground">{t("Enter the six characters shown on the host’s screen.")}</p>
       </div>
       <GameCodeInput
         value={code}
@@ -152,12 +155,12 @@ export function JoinForm({ initialCode = "" }: { initialCode?: string }) {
         disabled={pending}
       />
       <p role="alert" className={cn("min-h-5 text-[13.5px]", error ? "text-[var(--play-coral)]" : "text-muted-foreground")}>
-        {error ?? "Letters and numbers only — no 0, O, 1, I or L."}
+        {error || t("Letters and numbers only — no 0, O, 1, I or L.")}
       </p>
       <Button type="submit" size="lg" className="w-full" loading={pending} disabled={code.length !== JOIN_CODE_LENGTH}>
-        {pending ? "Joining…" : (
+        {pending ? t("Joining…") : (
           <>
-            Join game <ArrowRight aria-hidden />
+            {t("Join game")}{" "}<ArrowRight aria-hidden />
           </>
         )}
       </Button>

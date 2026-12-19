@@ -6,6 +6,7 @@ import { redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma/client";
 import { requireAccess } from "@/server/workspace-access";
 import type { FormResult } from "@/components/core/action-form";
+import { getT } from "@/lib/i18n/server";
 
 export async function startDirectMessage(form: FormData): Promise<FormResult> {
   const result = await createDirectConversation(String(form.get("memberId") ?? ""));
@@ -61,6 +62,7 @@ export async function sendDirectMessage(
   form: FormData,
 ): Promise<FormResult> {
   const access = await requireAccess("dms.send", "dms");
+  const t = await getT();
   const parsed = z
     .object({
       id: z.string().uuid(),
@@ -116,14 +118,14 @@ export async function sendDirectMessage(
             familyId: access.familyId,
             userId: recipient.member.userId,
             type: "NEW_DM",
-            title: "New direct message",
+            title: t("New direct message"),
             link: `/dms?conversation=${conversationId}`,
           },
         });
     }
   });
   revalidatePath("/dms");
-  return { success: "Message sent." };
+  return { success: t("Message sent.") };
 }
 
 // --- Groups ---------------------------------------------------------------

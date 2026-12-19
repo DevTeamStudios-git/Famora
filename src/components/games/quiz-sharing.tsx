@@ -25,6 +25,7 @@ import {
   type QuizScope,
 } from "@/lib/games/quiz-permissions";
 import { getQuizSharing, saveQuizSharing, type QuizSharing } from "@/server/actions/games";
+import { useT } from "@/lib/i18n/client";
 
 const SCOPE_LABELS: Record<QuizScope, string> = {
   EVERYONE: "Everyone",
@@ -52,6 +53,7 @@ export function QuizSharingDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
+  const t = useT();
   const router = useRouter();
   const [data, setData] = React.useState<QuizSharing | null>(null);
   const [rules, setRules] = React.useState<QuizRules | null>(null);
@@ -62,14 +64,14 @@ export function QuizSharingDialog({
     let live = true;
     void getQuizSharing(quizId).then((result) => {
       if (!live) return;
-      if (!result.ok) return setError(result.error);
+      if (!result.ok) return setError(t(result.error));
       setData(result.data);
       setRules(result.data.rules);
     });
     return () => {
       live = false;
     };
-  }, [quizId]);
+  }, [quizId, t]);
 
   const dirty = data && rules ? !sameRules(data.rules, rules) : false;
   const setRule = (action: QuizAction, next: Partial<QuizRules[QuizAction]>) =>
@@ -91,8 +93,8 @@ export function QuizSharingDialog({
     start(async () => {
       if (!rules) return;
       const result = await saveQuizSharing(quizId, rules);
-      if (!result.ok) return void toast.error(result.error);
-      toast.success("Sharing updated.");
+      if (!result.ok) return void toast.error(t(result.error));
+      toast.success(t("Sharing updated."));
       onOpenChange(false);
       router.refresh();
     });
@@ -101,11 +103,9 @@ export function QuizSharingDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[92dvh] gap-0 overflow-y-auto p-0 sm:max-w-2xl">
         <DialogHeader className="border-b border-border px-5 py-4 sm:px-6">
-          <DialogTitle>Sharing &amp; permissions</DialogTitle>
+          <DialogTitle>{t("Sharing & permissions")}</DialogTitle>
           <DialogDescription>
-            {data ? `${data.ownerName} owns “${title}”. ` : ""}Choose what other family members can do with it.
-            Deleting always stays with the owner.
-          </DialogDescription>
+            {data ? t("{name} owns “{title}”. ", { name: data.ownerName, title }) : ""}{t("Choose what other family members can do with it. Deleting always stays with the owner.")}</DialogDescription>
         </DialogHeader>
 
         {error ? (
@@ -114,8 +114,7 @@ export function QuizSharingDialog({
           </p>
         ) : !data || !rules ? (
           <p className="flex items-center gap-2 px-6 py-8 text-sm text-muted-foreground" role="status">
-            <Loader2 className="size-4 animate-spin" aria-hidden /> Loading…
-          </p>
+            <Loader2 className="size-4 animate-spin" aria-hidden /> {" "}{t("Loading…")}</p>
         ) : (
           <ul className="divide-y divide-border">
             {QUIZ_ACTIONS.map((action) => {
@@ -126,9 +125,9 @@ export function QuizSharingDialog({
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="min-w-0">
                       <p id={labelId} className="text-[14.5px] font-medium">
-                        {QUIZ_ACTION_LABELS[action].label}
+                        {t(QUIZ_ACTION_LABELS[action].label)}
                       </p>
-                      <p className="text-[12.5px] text-muted-foreground">{QUIZ_ACTION_LABELS[action].hint}</p>
+                      <p className="text-[12.5px] text-muted-foreground">{t(QUIZ_ACTION_LABELS[action].hint)}</p>
                     </div>
                     <div role="radiogroup" aria-labelledby={labelId} className="flex rounded-xl border border-border p-0.5">
                       {(["EVERYONE", "OWNER", "CUSTOM"] as const).map((scope) => (
@@ -145,14 +144,14 @@ export function QuizSharingDialog({
                               : "text-muted-foreground hover:bg-muted hover:text-foreground",
                           )}
                         >
-                          {SCOPE_LABELS[scope]}
+                          {t(SCOPE_LABELS[scope])}
                         </button>
                       ))}
                     </div>
                   </div>
                   {rule.scope === "CUSTOM" ? (
                     data.members.length ? (
-                      <div className="flex flex-wrap gap-2" aria-label={`People who can: ${QUIZ_ACTION_LABELS[action].label}`}>
+                      <div className="flex flex-wrap gap-2" aria-label={t("People who can: {action}", { action: t(QUIZ_ACTION_LABELS[action].label) })}>
                         {data.members.map((member) => {
                           const on = rule.memberIds.includes(member.id);
                           return (
@@ -179,12 +178,11 @@ export function QuizSharingDialog({
                       </div>
                     ) : (
                       <p className="flex items-center gap-2 text-[12.5px] text-muted-foreground">
-                        <Users className="size-4" aria-hidden /> No other active family members yet.
-                      </p>
+                        <Users className="size-4" aria-hidden /> {" "}{t("No other active family members yet.")}</p>
                     )
                   ) : null}
                   {rule.scope === "CUSTOM" && data.members.length && !rule.memberIds.length ? (
-                    <p className="text-[12.5px] text-muted-foreground">Nobody picked yet, so only the owner can.</p>
+                    <p className="text-[12.5px] text-muted-foreground">{t("Nobody picked yet, so only the owner can.")}</p>
                   ) : null}
                 </li>
               );
@@ -194,10 +192,9 @@ export function QuizSharingDialog({
 
         <DialogFooter className="border-t border-border px-5 py-4 sm:px-6">
           <Button variant="outline" onClick={() => onOpenChange(false)}>
-            Cancel
-          </Button>
+            {t("Cancel")}</Button>
           <Button onClick={save} disabled={!dirty || pending}>
-            {pending ? "Saving…" : "Save sharing"}
+            {pending ? t("Saving…") : t("Save sharing")}
           </Button>
         </DialogFooter>
       </DialogContent>

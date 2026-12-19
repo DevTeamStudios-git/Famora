@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { uploadQuizImage } from "@/server/actions/games";
+import { useT } from "@/lib/i18n/client";
 
 /** Accessible single-choice segmented control (role="radiogroup"). */
 export function Segmented<T extends string | number>({
@@ -98,6 +99,7 @@ export function ImageField({
   onChange: (value: { path: string; url: string } | null) => void;
   aspect?: string;
 }) {
+  const t = useT();
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
   const [pending, start] = useTransition();
@@ -106,12 +108,12 @@ export function ImageField({
       const form = new FormData();
       form.set("file", file);
       const result = await uploadQuizImage(form);
-      if (!result.ok) return void toast.error(result.error);
+      if (!result.ok) return void toast.error(t(result.error));
       onChange(result.data);
     });
   return (
     <div className="space-y-2">
-      <FieldLabel htmlFor={id} hint="Optional · up to 4 MB">
+      <FieldLabel htmlFor={id} hint={t("Optional · up to 4 MB")}>
         {label}
       </FieldLabel>
       <input
@@ -132,11 +134,9 @@ export function ImageField({
           <img src={imageUrl} alt="" className={cn("w-full rounded-xl border border-border object-cover", aspect)} />
           <div className="flex gap-2">
             <Button type="button" size="sm" variant="outline" loading={pending} onClick={() => input.current?.click()}>
-              Replace
-            </Button>
+              {t("Replace")}</Button>
             <Button type="button" size="sm" variant="ghost" onClick={() => onChange(null)}>
-              <Trash2 aria-hidden /> Remove
-            </Button>
+              <Trash2 aria-hidden /> {" "}{t("Remove")}</Button>
           </div>
         </div>
       ) : (
@@ -150,7 +150,7 @@ export function ImageField({
           )}
         >
           <ImagePlus className="size-5" aria-hidden />
-          {pending ? "Uploading…" : "Add an image"}
+          {pending ? t("Uploading…") : t("Add an image")}
         </button>
       )}
     </div>

@@ -45,6 +45,7 @@ import type { ChatMessage } from "@/server/queries/chat";
 import { toast } from "sonner";
 import { AttachmentList } from "@/components/chat/attachment-list";
 import { VoiceMessagePlayer } from "@/components/chat/voice-message-player";
+import { useT } from "@/lib/i18n/client";
 
 type MessageItemProps = {
   message: ChatMessage;
@@ -73,6 +74,7 @@ export function MessageItem({
   onTogglePin,
   onToggleSave,
 }: MessageItemProps) {
+  const t = useT();
   const [menuOpen, setMenuOpen] = React.useState(false);
   const [editing, setEditing] = React.useState(false);
   const [draft, setDraft] = React.useState(message.body);
@@ -124,7 +126,7 @@ export function MessageItem({
       <div className="min-w-0 flex-1">
         <div className="flex items-baseline gap-2">
           <span className="text-sm font-medium">
-            {message.sender?.displayName ?? "Removed member"}
+            {message.sender?.displayName ?? t("Removed member")}
           </span>
           <span className="text-xs tabular-nums text-muted-foreground">
             {new Date(message.createdAt).toLocaleTimeString(undefined, {
@@ -133,17 +135,17 @@ export function MessageItem({
             })}
           </span>
           {message.editedAt && !isDeleted ? (
-            <span className="text-[11px] text-muted-foreground">(edited)</span>
+            <span className="text-[11px] text-muted-foreground">{t("(edited)")}</span>
           ) : null}
           {message.isPinned ? (
-            <Pin className="h-3 w-3 text-primary" aria-label="Pinned" />
+            <Pin className="h-3 w-3 text-primary" aria-label={t("Pinned")} />
           ) : null}
         </div>
 
         {message.replyTo ? (
           <div className="mt-0.5 truncate rounded border-l-2 border-border pl-2 text-xs text-muted-foreground">
-            {message.replyTo.sender?.displayName ?? "Removed member"}:{" "}
-            {message.replyTo.body || "(message removed)"}
+            {message.replyTo.sender?.displayName ?? t("Removed member")}:{" "}
+            {message.replyTo.body || t("(message removed)")}
           </div>
         ) : null}
 
@@ -167,8 +169,7 @@ export function MessageItem({
             />
             <div className="flex gap-2">
               <Button size="sm" onClick={() => void saveEdit()}>
-                Save
-              </Button>
+                {t("Save")}</Button>
               <Button
                 size="sm"
                 variant="ghost"
@@ -177,8 +178,7 @@ export function MessageItem({
                   setDraft(message.body);
                 }}
               >
-                Cancel
-              </Button>
+                {t("Cancel")}</Button>
             </div>
           </div>
         ) : (
@@ -190,7 +190,7 @@ export function MessageItem({
                   isDeleted && "italic text-muted-foreground",
                 )}
               >
-                {isDeleted ? "This message was deleted." : message.body}
+                {isDeleted ? t("This message was deleted.") : message.body}
               </p>
             ) : null}
 
@@ -221,7 +221,10 @@ export function MessageItem({
                       "cursor-default rounded-full border border-border px-1.5 py-0.5 text-xs",
                       r.reactedByMe ? "bg-primary/10 border-primary/40" : "bg-muted",
                     )}
-                    aria-label={`${r.emoji} reacted by ${r.members.map((m) => m.displayName).join(", ")}`}
+                    aria-label={t("{emoji} reacted by {names}", {
+                      emoji: r.emoji,
+                      names: r.members.map((m) => m.displayName).join(", "),
+                    })}
                   >
                     {r.emoji} {r.count}
                   </button>
@@ -244,7 +247,7 @@ export function MessageItem({
                   type="button"
                   onClick={() => void onReact(message.id, emoji)}
                   className="hidden rounded-md p-1 text-sm hover:bg-accent sm:inline-flex"
-                  aria-label={`React with ${emoji}`}
+                  aria-label={t("React with {emoji}", { emoji })}
                 >
                   {emoji}
                 </button>
@@ -258,7 +261,7 @@ export function MessageItem({
                 <button
                   type="button"
                   className="hidden rounded-md p-1 text-sm hover:bg-accent sm:inline-flex"
-                  aria-label="React with another emoji"
+                  aria-label={t("React with another emoji")}
                 >
                   <SmilePlus className="h-4 w-4" aria-hidden />
                 </button>
@@ -270,7 +273,7 @@ export function MessageItem({
               <Button
                 variant="ghost"
                 size="iconSm"
-                aria-label="Message actions"
+                aria-label={t("Message actions")}
                 onClick={() => setMenuOpen(true)}
               >
                 <MoreHorizontal className="h-4 w-4" aria-hidden />
@@ -278,48 +281,44 @@ export function MessageItem({
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
               <DropdownMenuItem onSelect={() => onReply(message)}>
-                <Reply /> Reply
-              </DropdownMenuItem>
+                <Reply /> {" "}{t("Reply")}</DropdownMenuItem>
               <DropdownMenuItem
                 onSelect={() => {
                   void navigator.clipboard.writeText(message.body);
-                  toast.success("Message copied");
+                  toast.success(t("Message copied"));
                 }}
               >
-                <Copy /> Copy text
-              </DropdownMenuItem>
+                <Copy /> {" "}{t("Copy text")}</DropdownMenuItem>
               <DropdownMenuItem
                 onSelect={() => void onToggleSave(message.id)}
               >
                 {message.isSavedByMe ? <BookmarkCheck /> : <Bookmark />}
-                {message.isSavedByMe ? "Unsave" : "Save"}
+                {message.isSavedByMe ? t("Unsave") : t("Save")}
               </DropdownMenuItem>
               {canPin ? (
                 <DropdownMenuItem onSelect={() => void onTogglePin(message.id)}>
                   {message.isPinned ? <PinOff /> : <Pin />}
-                  {message.isPinned ? "Unpin" : "Pin message"}
+                  {message.isPinned ? t("Unpin") : t("Pin message")}
                 </DropdownMenuItem>
               ) : null}
               {message.sender ? (
                 <DropdownMenuItem asChild>
                   <a href={`/dms?with=${message.sender.memberId}`}>
-                    <MessagesSquare /> Message {message.sender.displayName.split(" ")[0]}
+                    <MessagesSquare /> {" "}{t("Message {name}", { name: message.sender.displayName.split(" ")[0] })}
                   </a>
                 </DropdownMenuItem>
               ) : null}
               {canEditThis || canDeleteThis ? <DropdownMenuSeparator /> : null}
               {canEditThis ? (
                 <DropdownMenuItem onSelect={() => setEditing(true)}>
-                  <Pencil /> Edit
-                </DropdownMenuItem>
+                  <Pencil /> {" "}{t("Edit")}</DropdownMenuItem>
               ) : null}
               {canDeleteThis ? (
                 <DropdownMenuItem
                   className="text-destructive focus:text-destructive"
                   onSelect={() => setConfirmDelete(true)}
                 >
-                  <Trash2 /> Delete
-                </DropdownMenuItem>
+                  <Trash2 /> {" "}{t("Delete")}</DropdownMenuItem>
               ) : null}
             </DropdownMenuContent>
           </DropdownMenu>
@@ -329,19 +328,17 @@ export function MessageItem({
       <AlertDialog open={confirmDelete} onOpenChange={setConfirmDelete}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete this message?</AlertDialogTitle>
+            <AlertDialogTitle>{t("Delete this message?")}</AlertDialogTitle>
             <AlertDialogDescription>
-              This action cannot be undone.
-            </AlertDialogDescription>
+              {t("This action cannot be undone.")}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogCancel>{t("Cancel")}</AlertDialogCancel>
             <AlertDialogAction
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
               onClick={() => void onDelete(message.id)}
             >
-              Delete
-            </AlertDialogAction>
+              {t("Delete")}</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

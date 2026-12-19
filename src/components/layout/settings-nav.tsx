@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
+import { useT } from "@/lib/i18n/client";
 
 const settingsSections = [
   { href: "/settings", label: "Overview" },
@@ -25,13 +26,14 @@ const settingsSections = [
 ] as const;
 
 export function SettingsNav({ className }: { className?: string }) {
+  const t = useT();
   const pathname = usePathname();
 
   return (
     <nav className={cn(
         "-mx-4 flex gap-1 overflow-x-auto px-4 pb-1 md:mx-0 md:flex-col md:gap-0.5 md:px-0",
         className,
-      )} aria-label="Settings">
+      )} aria-label={t("Settings")}>
       {settingsSections.map((section) => {
         const active =
           section.href === "/settings"
@@ -48,7 +50,7 @@ export function SettingsNav({ className }: { className?: string }) {
                 : "text-muted-foreground hover:bg-secondary hover:text-foreground",
             )}
           >
-            {section.label}
+            {t(section.label)}
           </Link>
         );
       })}

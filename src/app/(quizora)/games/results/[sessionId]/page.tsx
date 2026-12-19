@@ -5,8 +5,12 @@ import { PlayroomUnavailable } from "@/components/games/playroom-unavailable";
 import { hasPermission } from "@/lib/authorization/authorization";
 import { GameError, requireGameAccess } from "@/server/games/access";
 import { getResults } from "@/server/queries/games";
+import { getT } from "@/lib/i18n/server";
 
-export const metadata = { title: "Results · Quizora" };
+export async function generateMetadata() {
+  const t = await getT();
+  return { title: t("Results · Quizora") };
+}
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 

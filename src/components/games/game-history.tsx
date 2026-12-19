@@ -3,13 +3,14 @@ import { ArrowRight, Crown, Radio, Users } from "lucide-react";
 
 import { formatPoints, formatRelativeDay } from "@/components/games/format";
 import type { ActiveGame, RecentGame } from "@/server/queries/games";
+import { getT } from "@/lib/i18n/server";
 
-export function RecentGamesList({ games }: { games: RecentGame[] }) {
+export async function RecentGamesList({ games }: { games: RecentGame[] }) {
+  const t = await getT();
   if (!games.length)
     return (
       <p className="rounded-2xl border border-dashed border-border px-5 py-8 text-center text-sm text-muted-foreground">
-        Finished games appear here, with the winner and final scores.
-      </p>
+        {t("Finished games appear here, with the winner and final scores.")}</p>
     );
   return (
     <ul className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-card">
@@ -18,22 +19,24 @@ export function RecentGamesList({ games }: { games: RecentGame[] }) {
           <div className="min-w-0 flex-1 space-y-1">
             <p className="truncate text-[14.5px] font-medium">{game.quizTitle}</p>
             <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12.5px] text-muted-foreground">
-              <span>{formatRelativeDay(game.completedAt)}</span>
+              <span>{formatRelativeDay(game.completedAt, new Date(), t)}</span>
               <span className="inline-flex items-center gap-1">
                 <Users className="size-3.5" aria-hidden />
-                {game.playerCount} player{game.playerCount === 1 ? "" : "s"}
+                {game.playerCount === 1
+                  ? t("{count} player", { count: game.playerCount })
+                  : t("{count} players", { count: game.playerCount })}
               </span>
               {game.winnerNames.length ? (
                 <span className="inline-flex items-center gap-1 text-foreground">
                   <Crown className="size-3.5 text-[var(--play-amber)]" aria-hidden />
-                  <span className="sr-only">Winner:</span>
+                  <span className="sr-only">{t("Winner:")}</span>
                   {game.winnerNames.join(" & ")}
                 </span>
               ) : null}
             </p>
           </div>
           {game.topScores.length ? (
-            <ol className="flex gap-1.5" aria-label="Final scores">
+            <ol className="flex gap-1.5" aria-label={t("Final scores")}>
               {game.topScores.slice(0, 3).map((row) => (
                 <li
                   key={`${row.rank}-${row.name}`}
@@ -50,7 +53,7 @@ export function RecentGamesList({ games }: { games: RecentGame[] }) {
             href={`/games/results/${game.sessionId}`}
             className="inline-flex items-center gap-1 text-[13px] font-medium text-primary hover:underline"
           >
-            View results <ArrowRight className="size-3.5" aria-hidden />
+            {t("View results")}{" "}<ArrowRight className="size-3.5" aria-hidden />
           </Link>
         </li>
       ))}
@@ -58,14 +61,22 @@ export function RecentGamesList({ games }: { games: RecentGame[] }) {
   );
 }
 
-const stateLabel: Record<string, string> = {
-  LOBBY: "Waiting room",
-  QUESTION_ACTIVE: "Question running",
-  ANSWER_REVEAL: "Answer revealed",
-  LEADERBOARD: "Leaderboard",
-};
-
-export function ActiveGamesList({ games }: { games: ActiveGame[] }) {
+export async function ActiveGamesList({ games }: { games: ActiveGame[] }) {
+  const t = await getT();
+  const stateLabel = (state: string): string => {
+    switch (state) {
+      case "LOBBY":
+        return t("Waiting room");
+      case "QUESTION_ACTIVE":
+        return t("Question running");
+      case "ANSWER_REVEAL":
+        return t("Answer revealed");
+      case "LEADERBOARD":
+        return t("Leaderboard");
+      default:
+        return t("In progress");
+    }
+  };
   return (
     <ul className="grid gap-3 sm:grid-cols-2">
       {games.map((game) => (
@@ -82,7 +93,7 @@ export function ActiveGamesList({ games }: { games: ActiveGame[] }) {
             <span className="min-w-0 flex-1">
               <span className="block truncate text-[14px] font-medium">{game.quizTitle}</span>
               <span className="block text-[12.5px] text-muted-foreground">
-                {stateLabel[game.state] ?? "In progress"} · {game.role === "HOST" ? "You're hosting" : "You're playing"} · {game.code}
+                {stateLabel(game.state)} · {game.role === "HOST" ? t("You're hosting") : t("You're playing")} · {game.code}
               </span>
             </span>
             <ArrowRight className="size-4 text-muted-foreground" aria-hidden />
