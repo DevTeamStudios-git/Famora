@@ -45,6 +45,8 @@ export async function GET(request: NextRequest) {
     );
     const { error } = await supabase.auth.exchangeCodeForSession(code);
     if (error) {
+      // Visible in the server logs (e.g. a wrong anon key shows "Invalid API key").
+      console.error("[auth/callback] code exchange failed:", error.status, error.message);
       response = NextResponse.redirect(`${origin}/login?error=auth`);
     }
   }
