@@ -80,7 +80,7 @@ export default async function PlayroomPage() {
               ) : null}
             </div>
           </div>
-          <HeroIllustration className="mx-auto shrink-0 max-sm:scale-90 lg:mx-0 lg:mr-6" />
+          <HeroIllustration className="mx-auto shrink-0 max-sm:hidden lg:mx-0 lg:mr-6" />
         </div>
       </section>
 

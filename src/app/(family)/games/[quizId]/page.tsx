@@ -12,6 +12,8 @@ import { QUIZ_LANGUAGES } from "@/lib/games/constants";
 import { GameError } from "@/server/games/access";
 import { getQuiz, signQuizImages, type QuizDetail } from "@/server/queries/games";
 
+export const metadata = { title: "Quiz · Playroom" };
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export default async function QuizDetailsPage({ params }: { params: Promise<{ quizId: string }> }) {

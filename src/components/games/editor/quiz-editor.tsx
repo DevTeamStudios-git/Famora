@@ -189,30 +189,32 @@ export function QuizEditor({
         <QuizoraMark compact className="max-sm:hidden" />
         <div className="min-w-0 flex-1">
           <p className="truncate text-[14.5px] font-semibold">{quiz.meta.title || "Untitled quiz"}</p>
-          <p className="text-[12px] text-muted-foreground" aria-live="polite">
+          <p className="truncate text-[12px] text-muted-foreground" aria-live="polite">
             {saveLabel}
           </p>
         </div>
-        <Badge variant={status === "PUBLISHED" ? "success" : "warning"}>{status === "PUBLISHED" ? "Published" : "Draft"}</Badge>
-        {status === "PUBLISHED" ? (
-          <>
-            <Button variant="ghost" size="sm" onClick={() => void persist("draft")} disabled={pending}>
-              Move to drafts
-            </Button>
-            <Button size="sm" onClick={() => void persist("save")} loading={pending} disabled={!dirty}>
-              {pending ? null : <Save aria-hidden />} Save changes
-            </Button>
-          </>
-        ) : (
-          <>
-            <Button variant="outline" size="sm" onClick={() => void persist("draft")} loading={pending && save.kind === "saving"}>
-              {pending ? null : <Save aria-hidden />} Save draft
-            </Button>
-            <Button size="sm" onClick={() => void publish()} disabled={pending}>
-              <Rocket aria-hidden /> Publish
-            </Button>
-          </>
-        )}
+        <div className="flex items-center gap-2 max-sm:w-full max-sm:justify-end sm:gap-3">
+          <Badge variant={status === "PUBLISHED" ? "success" : "warning"}>{status === "PUBLISHED" ? "Published" : "Draft"}</Badge>
+          {status === "PUBLISHED" ? (
+            <>
+              <Button variant="ghost" size="sm" onClick={() => void persist("draft")} disabled={pending}>
+                Move to drafts
+              </Button>
+              <Button size="sm" onClick={() => void persist("save")} loading={pending} disabled={!dirty}>
+                {pending ? null : <Save aria-hidden />} Save changes
+              </Button>
+            </>
+          ) : (
+            <>
+              <Button variant="outline" size="sm" onClick={() => void persist("draft")} loading={pending && save.kind === "saving"}>
+                {pending ? null : <Save aria-hidden />} Save draft
+              </Button>
+              <Button size="sm" onClick={() => void publish()} disabled={pending}>
+                <Rocket aria-hidden /> Publish
+              </Button>
+            </>
+          )}
+        </div>
       </header>
 
       {showIssues && issues.length ? (
