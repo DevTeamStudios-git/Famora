@@ -2,15 +2,35 @@ import { DISPLAY_ROLE_LABELS } from "@/lib/authorization/roles";
 import { listFamilyMembers } from "@/server/queries/members";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { initialsOf } from "@/lib/initials";
+import { getT } from "@/lib/i18n/server";
 export default async function Page() {
+  const t = await getT();
   const members = await listFamilyMembers();
+  const invitedCount = members.filter((m) => m.invited).length;
   return (
     <div className="space-y-5">
-      <h1 className="text-2xl font-semibold">Family Members</h1>
+      <div>
+        <h1 className="text-[26px] font-medium leading-tight">{t("Family Members")}</h1>
+        {invitedCount > 0 ? (
+          <p className="mt-1 text-sm text-muted-foreground">
+            {invitedCount === 1
+              ? t("{count} invited person hasn’t signed in yet.", {
+                  count: invitedCount,
+                })
+              : t("{count} invited people haven’t signed in yet.", {
+                  count: invitedCount,
+                })}
+          </p>
+        ) : null}
+      </div>
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {members.map((m) => (
           <article
-            className="space-y-2 rounded-xl border bg-card p-5"
+            className={
+              m.invited
+                ? "space-y-2 rounded-xl border border-dashed bg-card/60 p-5"
+                : "space-y-2 rounded-xl border bg-card p-5"
+            }
             key={m.id}
           >
             <div className="flex items-center gap-3">
@@ -22,23 +42,25 @@ export default async function Page() {
                   {initialsOf(m.user.displayName)}
                 </AvatarFallback>
               </Avatar>
-              <div>
-                <h2 className="font-semibold">{m.user.displayName}</h2>
+              <div className="min-w-0">
+                <h2 className="truncate font-semibold">
+                  {m.user.displayName}
+                </h2>
                 <p className="text-xs text-muted-foreground">
-                  {DISPLAY_ROLE_LABELS[m.displayRole]}
+                  {t(DISPLAY_ROLE_LABELS[m.displayRole])}
+                  {m.invited ? t("· Invited, not signed in yet") : null}
                 </p>
               </div>
             </div>
-            <p className="text-sm">{m.user.bio}</p>
+            {m.user.bio ? <p className="text-sm">{m.user.bio}</p> : null}
           </article>
         ))}
       </div>
       {members.length === 0 ? (
         <div className="rounded-xl border bg-card p-6">
-          <h2 className="font-medium">No members to show yet</h2>
+          <h2 className="font-medium">{t("No members to show yet")}</h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            Family members appear here after their first sign-in.
-          </p>
+            {t("Approved family accounts appear here as invited until they sign in.")}</p>
         </div>
       ) : null}
     </div>

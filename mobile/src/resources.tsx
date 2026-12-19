@@ -324,7 +324,8 @@ export function MembersScreen() {
     {
       id: string;
       displayRole: string;
-      user: { displayName: string; avatarUrl?: string };
+      invited?: boolean;
+      user: { displayName: string; avatarUrl?: string | null };
     }[]
   >('members');
   const c = usePalette();
@@ -349,11 +350,14 @@ export function MembersScreen() {
           <View style={styles.row}>
             <Avatar
               name={member.user.displayName}
-              url={member.user.avatarUrl}
+              url={member.user.avatarUrl ?? undefined}
             />
             <View style={{ flex: 1 }}>
               <Label>{member.user.displayName}</Label>
-              <Label muted>{t(member.displayRole.replaceAll('_', ' '))}</Label>
+              <Label muted>
+                {t(member.displayRole.replaceAll('_', ' '))}
+                {member.invited ? ` ${t('· Invited, not signed in yet')}` : ''}
+              </Label>
             </View>
           </View>
         </Card>
@@ -361,7 +365,7 @@ export function MembersScreen() {
       {!loading && !error && data?.length === 0 ? (
         <Empty
           title={t('No members to show yet')}
-          body={t('Family members appear here after their first sign-in.')}
+          body={t('Approved family accounts appear here as invited until they sign in.')}
         />
       ) : null}
     </ScrollView>
