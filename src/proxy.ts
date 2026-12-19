@@ -17,6 +17,21 @@ export async function proxy(request: NextRequest) {
   // Native API routes validate bearer tokens themselves and return JSON 401s.
   if (request.nextUrl.pathname.startsWith("/api/mobile")) return response;
 
+  // When the callback URL isn't in Supabase's redirect allow list, Supabase
+  // sends the sign-in code to the Site URL ("/", which then becomes /login)
+  // instead. Hand that code to the callback so sign-in still completes.
+  // (Only these two pages: /games/join?code=… is a game code.)
+  const stray = request.nextUrl;
+  if ((stray.pathname === "/" || stray.pathname === "/login") && stray.searchParams.has("code")) {
+    const url = stray.clone();
+    url.pathname = "/auth/callback";
+    url.search = "";
+    url.searchParams.set("code", stray.searchParams.get("code")!);
+    const next = stray.searchParams.get("next");
+    if (next) url.searchParams.set("next", next);
+    return NextResponse.redirect(url);
+  }
+
   const supabase = createServerClient(
     env.NEXT_PUBLIC_SUPABASE_URL,
     env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
