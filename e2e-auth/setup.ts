@@ -29,13 +29,18 @@ export default async function setup() {
       null;
     let memberSession: { access_token: string; refresh_token: string } | null =
       null;
-    for (let index = 0; index < 2; index++) {
+    // A third person (another Member) for tests that need someone outside
+    // a game, e.g. being turned away by a locked lobby.
+    let guestSession: { access_token: string; refresh_token: string } | null =
+      null;
+    const people = ["Test Chief", "Test Member", "Test Guest"];
+    for (let index = 0; index < people.length; index++) {
       const email = `famora-e2e-${randomUUID()}@example.test`;
       const { data, error } = await admin.auth.admin.createUser({
         email,
         email_confirm: true,
         user_metadata: {
-          full_name: index === 0 ? "Test Chief" : "Test Member",
+          full_name: people[index],
         },
       });
       if (error || !data.user)
@@ -49,7 +54,7 @@ export default async function setup() {
       );
       await database.query(
         'INSERT INTO users (id, email, "displayName") VALUES ($1,$2,$3)',
-        [data.user.id, email, index === 0 ? "Test Chief" : "Test Member"],
+        [data.user.id, email, people[index]],
       );
       await database.query(
         'INSERT INTO family_members (id,"familyId","userId","internalRole","displayRole") VALUES ($1,$2,$3,$4::text::internal_role,$4::text::display_role)',
@@ -70,7 +75,8 @@ export default async function setup() {
             `Cannot sign in test identity: ${signed.error?.message}`,
           );
         if (index === 0) primarySession = signed.data.session;
-        else memberSession = signed.data.session;
+        else if (index === 1) memberSession = signed.data.session;
+        else guestSession = signed.data.session;
       }
     }
     if (!primarySession) throw new Error("Test session missing.");
@@ -80,6 +86,7 @@ export default async function setup() {
         storageKey: `sb-${new URL(url).hostname.split(".")[0]}-auth-token`,
         session: primarySession,
         memberSession,
+        guestSession,
         apiBase: "http://10.0.2.2:3100",
       }),
     );
@@ -140,6 +147,8 @@ export default async function setup() {
     await browserState(primarySession, "e2e/.auth/state.json");
     if (memberSession)
       await browserState(memberSession, "e2e/.auth/member-state.json");
+    if (guestSession)
+      await browserState(guestSession, "e2e/.auth/guest-state.json");
   } finally {
     await database.end();
   }

@@ -1,14 +1,42 @@
-import { expect, test, type Browser, type Page } from "@playwright/test";
+import { readFile } from "node:fs/promises";
+import { expect, test, type APIRequestContext, type Browser, type Page } from "@playwright/test";
 
 // Two people in the automated test family: the Chief (default session) owns
 // and hosts a quiz; the Member checks sharing rules, then joins and plays.
 
 const MEMBER_STATE = "e2e/.auth/member-state.json";
+const GUEST_STATE = "e2e/.auth/guest-state.json";
 const LIVE = { timeout: 30_000 };
 
-async function memberPage(browser: Browser): Promise<Page> {
-  const context = await browser.newContext({ storageState: MEMBER_STATE, baseURL: "http://localhost:3100" });
+async function memberPage(browser: Browser, state = MEMBER_STATE): Promise<Page> {
+  const context = await browser.newContext({ storageState: state, baseURL: "http://localhost:3100" });
   return context.newPage();
+}
+
+/** Bearer tokens from setup, for the app's API (/api/mobile). */
+async function tokens() {
+  const saved = JSON.parse(await readFile("e2e/.auth/native-session.json", "utf8"));
+  return { member: saved.memberSession.access_token as string, guest: saved.guestSession.access_token as string };
+}
+function api(request: APIRequestContext, token: string) {
+  const headers = { Authorization: `Bearer ${token}` };
+  return {
+    get: (path: string) => request.get(`/api/mobile/${path}`, { headers }),
+    action: (action: string, data: Record<string, unknown>) =>
+      request.post("/api/mobile/action", { headers, data: { action, data } }),
+  };
+}
+
+/** Opens the host screen for the quiz and reads its join code. */
+async function hostGame(page: Page, quizId: string) {
+  await page.goto(`/games/${quizId}`);
+  const [host] = await Promise.all([
+    page.context().waitForEvent("page"),
+    page.getByRole("button", { name: /host a game/i }).click(),
+  ]);
+  await host.waitForURL(/\/games\/host\/[0-9a-f-]{36}$/, LIVE);
+  const codeLabel = await host.getByLabel(/^Game code /).getAttribute("aria-label");
+  return { host, code: codeLabel!.replace("Game code", "").replace(/\s+/g, "") };
 }
 
 async function createPublishedQuiz(page: Page, title: string): Promise<string> {
@@ -85,6 +113,8 @@ test.describe.serial("Famora Play with two family members", () => {
 
     const member = await memberPage(browser);
     await member.goto(`/games/join?code=${code}`);
+    // Characters are on by default: keep the saved one, or take the suggestion.
+    await member.getByRole("button", { name: /^(Use my avatar|Save & join)$/ }).first().click(LIVE);
     await member.waitForURL(/\/games\/play\/[0-9a-f-]{36}$/, LIVE);
     await expect(member.getByRole("heading", { name: /You.re in!/ })).toBeVisible();
 
@@ -107,6 +137,84 @@ test.describe.serial("Famora Play with two family members", () => {
     await expect(host.getByRole("heading", { name: /wins!/ })).toBeVisible(LIVE);
     await member.waitForURL(/\/games\/results\//, LIVE);
     await expect(member.getByText(/Final rankings/i)).toBeVisible(LIVE);
+    await member.context().close();
+  });
+
+  test("players bring their own characters and the host can lock the lobby", async ({ page, browser, request }) => {
+    test.skip(!quizId, "needs the quiz from the first test");
+    const { host, code } = await hostGame(page, quizId);
+    const { member: memberToken, guest: guestToken } = await tokens();
+
+    // The member builds a character on the way in, and keeps it for later.
+    const member = await memberPage(browser);
+    await member.goto(`/games/join?code=${code}`);
+    await expect(member.getByRole("heading", { name: "Create your character" })).toBeVisible(LIVE);
+    await member.getByRole("tab", { name: "Accessories" }).click();
+    await member.getByRole("button", { name: "Glasses", exact: true }).click();
+    await expect(member.getByRole("button", { name: "Glasses", exact: true })).toHaveAttribute("aria-pressed", "true");
+    // Saving is off by default when a character is already saved: turn it on.
+    await member.getByRole("switch", { name: /save as my avatar/i }).check();
+    await member.getByRole("button", { name: "Save & join" }).click();
+    await member.waitForURL(/\/games\/play\/[0-9a-f-]{36}$/, LIVE);
+    await expect(member.getByRole("img", { name: "Your character" })).toBeVisible();
+    const saved = await (await api(request, memberToken).get("games/avatar")).json();
+    expect(saved.avatar).toMatchObject({ accessory: "glasses" });
+
+    // The host sees them and locks the lobby.
+    await expect(host.getByText("Test Member")).toBeVisible(LIVE);
+    await host.getByRole("button", { name: /lock the lobby/i }).click();
+    await expect(host.getByText("Locked: new players can't join.")).toBeVisible(LIVE);
+
+    // Someone new is turned away, on the web and through the app's API,
+    // without learning anything about the game.
+    const guest = await memberPage(browser, GUEST_STATE);
+    await guest.goto(`/games/join?code=${code}`);
+    await expect(guest.getByRole("heading", { name: "This lobby is locked" })).toBeVisible(LIVE);
+    await expect(guest.getByText(title)).toHaveCount(0);
+    await expect(guest.getByText("Test Member")).toHaveCount(0);
+    const guestApi = api(request, guestToken);
+    expect(await (await guestApi.get(`games/check/${code}`)).json()).toEqual({ status: "locked", game: null });
+    const refused = await guestApi.action("game-session-join", { code });
+    expect(refused.status()).toBe(400);
+    expect(await refused.json()).toMatchObject({
+      error: "Sorry, this game is no longer accepting players.",
+      reason: "LOCKED",
+    });
+
+    // The member is already in, so a reload keeps them in; they can still
+    // change their character while the game hasn't started.
+    await member.reload();
+    await expect(member.getByRole("heading", { name: /You.re in!/ })).toBeVisible(LIVE);
+    await member.getByRole("button", { name: "Change my character" }).click();
+    const editor = member.getByRole("dialog", { name: "Change my character" });
+    await editor.getByRole("tab", { name: "Hair" }).click();
+    await editor.getByRole("button", { name: "Afro", exact: true }).click();
+    await editor.getByRole("button", { name: "Save character" }).click();
+    await expect(editor).toBeHidden(LIVE);
+
+    // Unlocked, the guest gets as far as the character step.
+    await host.getByRole("button", { name: /unlock the lobby/i }).click();
+    await expect(host.getByText("Open: anyone in your family can join with the code.")).toBeVisible(LIVE);
+    await guest.getByRole("button", { name: "Try again" }).click();
+    await expect(guest.getByRole("heading", { name: "Create your character" })).toBeVisible(LIVE);
+    await guest.context().close();
+
+    // Starting the game locks the lobby again (on by default).
+    await host.getByRole("button", { name: /start game/i }).click();
+    await member.getByRole("button", { name: /Mercury/ }).click(LIVE);
+    await expect(member.getByText("Correct!")).toBeVisible(LIVE);
+    expect(await (await guestApi.action("game-session-join", { code })).json()).toMatchObject({ reason: "LOCKED" });
+    const late = await api(request, memberToken).action("game-session-avatar", {
+      sessionId: member.url().split("/").at(-1),
+      avatar: saved.avatar,
+    });
+    expect(await late.json()).toMatchObject({ error: "Characters are locked once the game starts." });
+
+    // The winner's character stands on the results podium.
+    await host.getByRole("button", { name: "Final standings" }).click();
+    await host.getByRole("button", { name: "Finish game" }).click(LIVE);
+    await member.waitForURL(/\/games\/results\//, LIVE);
+    await expect(member.getByRole("img", { name: "Test Member" })).toBeVisible(LIVE);
     await member.context().close();
   });
 });
