@@ -17,15 +17,19 @@ import type { PublishIssue } from "@/lib/validation/games";
 
 export type GameAccess = Extract<AccessState, { status: "authorized" }>;
 
+/** Stable codes for failures an app shows its own screen for. */
+export type GameErrorReason = "LOCKED" | "FULL" | "STARTED" | "FINISHED" | "NOT_FOUND";
+
 export type GameResult<T = void> =
   | { ok: true; data: T }
-  | { ok: false; error: string; issues?: PublishIssue[] };
+  | { ok: false; error: string; issues?: PublishIssue[]; reason?: GameErrorReason };
 
 /** An expected, user-facing failure. Anything else becomes a generic error. */
 export class GameError extends Error {
   constructor(
     message: string,
     readonly issues?: PublishIssue[],
+    readonly reason?: GameErrorReason,
   ) {
     super(message);
     this.name = "GameError";
@@ -79,7 +83,12 @@ export async function runGameAction<T>(
     return { ok: true, data: await body() };
   } catch (error) {
     if (error instanceof GameError)
-      return { ok: false, error: error.message, ...(error.issues ? { issues: error.issues } : {}) };
+      return {
+        ok: false,
+        error: error.message,
+        ...(error.issues ? { issues: error.issues } : {}),
+        ...(error.reason ? { reason: error.reason } : {}),
+      };
     if (isRedirect(error)) throw error;
     if (error instanceof ZodError)
       return { ok: false, error: error.issues[0]?.message ?? "Check what you entered." };

@@ -41,6 +41,10 @@ const settingsShape = {
   version: z.literal(GAME_SETTINGS_VERSION),
   // Player identity
   nameMode: z.enum(NAME_MODES),
+  // Custom avatars: players design a character before joining. Saved
+  // avatars are never used in random-name games (they'd give people away).
+  avatarsEnabled: z.boolean(),
+  useSavedAvatars: z.boolean(),
   // Language
   language: z.enum(QUIZ_LANGUAGE_CODES),
   // Gameplay
@@ -61,6 +65,8 @@ const settingsShape = {
   minPlayers: int(MIN_PLAYERS_LIMIT, MAX_PLAYERS_LIMIT),
   maxPlayers: int(MIN_PLAYERS_LIMIT, MAX_PLAYERS_LIMIT),
   allowReconnect: z.boolean(),
+  // Closes the lobby to new players as the game starts.
+  autoLockOnStart: z.boolean(),
   autoAdvance: z.boolean(),
   autoAdvanceSeconds: int(3, 30),
   allowPause: z.boolean(),
@@ -96,6 +102,8 @@ export type GameSettingsPatch = z.infer<typeof gameSettingsPatchSchema>;
 export const DEFAULT_GAME_SETTINGS: GameSettings = Object.freeze({
   version: GAME_SETTINGS_VERSION,
   nameMode: "FAMILY",
+  avatarsEnabled: true,
+  useSavedAvatars: true,
   language: "en",
   timerMode: "PER_QUESTION",
   timerSeconds: 20,
@@ -112,6 +120,7 @@ export const DEFAULT_GAME_SETTINGS: GameSettings = Object.freeze({
   minPlayers: 1,
   maxPlayers: 20,
   allowReconnect: true,
+  autoLockOnStart: true,
   autoAdvance: false,
   autoAdvanceSeconds: 8,
   allowPause: true,
@@ -124,6 +133,9 @@ export const DEFAULT_GAME_SETTINGS: GameSettings = Object.freeze({
 
 export const SETTING_LOCK_CLASSES = {
   nameMode: "LOBBY_ONLY",
+  avatarsEnabled: "LOBBY_ONLY",
+  useSavedAvatars: "LOBBY_ONLY",
+  autoLockOnStart: "LOBBY_ONLY",
   language: "LOBBY_ONLY",
   timerMode: "LOBBY_ONLY",
   timerSeconds: "LOBBY_ONLY",
@@ -161,7 +173,7 @@ export const LOCK_EXPLANATIONS: Record<SettingLockClass, string> = {
 
 /** Settings sections, in display order, for the settings panel. */
 export const SETTINGS_SECTIONS = {
-  identity: ["nameMode"],
+  identity: ["nameMode", "avatarsEnabled", "useSavedAvatars"],
   language: ["language"],
   gameplay: [
     "timerMode",
@@ -183,6 +195,7 @@ export const SETTINGS_SECTIONS = {
     "minPlayers",
     "maxPlayers",
     "allowReconnect",
+    "autoLockOnStart",
     "autoAdvance",
     "autoAdvanceSeconds",
     "allowPause",

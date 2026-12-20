@@ -25,7 +25,7 @@ import {
   type GameSettings,
 } from "@/lib/games/settings";
 import { cn } from "@/lib/utils";
-import { rerollGameNamesAction, updateGameSettings } from "@/server/actions/game-session";
+import { rerollGameNamesAction, setLobbyLock, updateGameSettings } from "@/server/actions/game-session";
 import { useT } from "@/lib/i18n/client";
 import type { SettingLockClass, ScoringMode } from "@/lib/games/settings";
 
@@ -134,7 +134,7 @@ export function SettingsPanel({
         </DialogHeader>
 
         <div className="space-y-7 px-5 py-5 sm:px-6">
-          <Section title={t("Player identity")}>
+          <Section title={t("Players")}>
             <Row label={t("Player names")} setting="nameMode" {...field}>
               <Segmented
                 label={t("Player names")}
@@ -165,6 +165,29 @@ export function SettingsPanel({
                 </span>
               </div>
             ) : null}
+            <Toggle label={t("Custom player characters")} setting="avatarsEnabled" {...field} />
+            <p className="text-[12.5px] text-muted-foreground">
+              {draft.avatarsEnabled
+                ? t("Players design a cartoon character before joining.")
+                : t("Players get a simple badge instead of a character.")}
+            </p>
+            {draft.avatarsEnabled ? (
+              <>
+                <Toggle
+                  label={t("Use players' saved characters")}
+                  setting="useSavedAvatars"
+                  {...field}
+                  disabled={draft.nameMode === "RANDOM"}
+                />
+                {draft.nameMode === "RANDOM" ? (
+                  <p className="text-[12.5px] text-muted-foreground">
+                    {t("Off with random names: a familiar character would give players away.")}
+                  </p>
+                ) : null}
+              </>
+            ) : null}
+            <LobbyLockRow view={view} onSaved={onSaved} />
+            <Toggle label={t("Lock the lobby automatically when the game starts")} setting="autoLockOnStart" {...field} />
           </Section>
 
           <Section title={t("Language")}>
@@ -358,9 +381,47 @@ function Row({ label, setting, state, children }: { label: string; setting: Game
   );
 }
 
-function Toggle({ label, setting, state, draft, set }: { label: string; setting: GameSettingKey } & FieldProps) {
+/** The live lock: applies at once (it is not part of the saved draft). */
+function LobbyLockRow({ view, onSaved }: { view: HostView; onSaved: (view: HostView) => void }) {
+  const t = useT();
+  const [pending, start] = useTransition();
+  const finished = view.state === "COMPLETED" || view.state === "CANCELLED";
+  return (
+    <div className="space-y-1">
+      <div className="flex items-center justify-between gap-4">
+        <label htmlFor="lobby-lock" className="text-[13.5px]">
+          {t("Lock lobby")}
+        </label>
+        <Switch
+          id="lobby-lock"
+          checked={view.lobby.locked}
+          disabled={pending || finished}
+          onCheckedChange={(locked) =>
+            start(async () => {
+              const result = await setLobbyLock({ sessionId: view.sessionId, locked });
+              if (!result.ok) return void toast.error(t(result.error));
+              if (result.data.role === "HOST") onSaved(result.data);
+            })
+          }
+        />
+      </div>
+      <p className="text-[12px] text-muted-foreground">
+        {t("Applies right away. Players already in the game can always rejoin.")}
+      </p>
+    </div>
+  );
+}
+
+function Toggle({
+  label,
+  setting,
+  state,
+  draft,
+  set,
+  disabled,
+}: { label: string; setting: GameSettingKey; disabled?: boolean } & FieldProps) {
   const id = `setting-${setting}`;
-  const locked = !isSettingEditable(setting, state);
+  const locked = !isSettingEditable(setting, state) || !!disabled;
   return (
     <div className="space-y-1">
       <div className="flex items-center justify-between gap-4">

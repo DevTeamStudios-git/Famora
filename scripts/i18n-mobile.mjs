@@ -40,13 +40,20 @@ function literals(node, found) {
 }
 
 const keys = new Map();
-for (const name of fs.readdirSync(mobileDir)) {
-  if (!/\.tsx?$/.test(name) || name === path.basename(out)) continue;
-  const file = path.join(mobileDir, name);
+// Every .ts/.tsx under mobile/src except generated folders and this output.
+function sources(dir) {
+  return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) return entry.name === "generated" ? [] : sources(full);
+    return /\.tsx?$/.test(entry.name) && full !== out ? [full] : [];
+  });
+}
+for (const file of sources(mobileDir)) {
+  const name = path.relative(mobileDir, file).replaceAll("\\", "/");
   const text = fs.readFileSync(file, "utf8");
   const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, name.endsWith("x") ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
   (function visit(node) {
-    if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === "t" && node.arguments[0]) {
+    if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && ["t", "tKey"].includes(node.expression.text) && node.arguments[0]) {
       const found = [];
       literals(node.arguments[0], found);
       for (const key of found) if (key.trim()) keys.set(key, `mobile/src/${name}:${sf.getLineAndCharacterOfPosition(node.getStart()).line + 1}`);

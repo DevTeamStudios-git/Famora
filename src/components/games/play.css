@@ -109,3 +109,20 @@ html[data-larger-text="true"] .famora-play.quizora-workspace {
 @media (prefers-reduced-motion: reduce) {
   .play-card-tilt { transition: none; }
 }
+
+/* Quizora characters: a gentle idle bob, and a pop when a player joins. */
+@keyframes quizora-avatar-idle {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-4px); }
+}
+@keyframes quizora-avatar-pop {
+  0% { transform: scale(0.6) translateY(8px); opacity: 0; }
+  70% { transform: scale(1.06); opacity: 1; }
+  100% { transform: scale(1); }
+}
+.quizora-avatar-idle { animation: quizora-avatar-idle 3.2s ease-in-out infinite; }
+.quizora-avatar-pop { animation: quizora-avatar-pop 0.45s var(--ease-out-quiet, ease-out) both; }
+
+@media (prefers-reduced-motion: reduce) {
+  .quizora-avatar-idle, .quizora-avatar-pop { animation: none; }
+}

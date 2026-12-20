@@ -104,6 +104,11 @@ import {
   takeOverGameHost,
   submitGameAnswer,
   leaveGameSession,
+  checkGameCode,
+  getMyAvatar,
+  saveMyAvatar,
+  updateMyGameAvatar,
+  setLobbyLock,
 } from "@/server/actions/game-session";
 import { GameError, type GameResult } from "@/server/games/access";
 
@@ -256,6 +261,16 @@ async function handle(request: NextRequest, context: Context) {
           if (target === "results" && path[2]) {
             const result = await getResults(path[2]);
             if (!result.ok) return json({ error: result.error }, 400);
+            return json(result.data);
+          }
+          if (target === "avatar") {
+            const result = await getMyAvatar();
+            if (!result.ok) return json({ error: result.error }, 400);
+            return json(result.data);
+          }
+          if (target === "check" && path[2]) {
+            const result = await checkGameCode({ code: path[2] });
+            if (!result.ok) return json({ error: t(result.error) }, 400);
             return json(result.data);
           }
         }
@@ -525,6 +540,24 @@ async function handle(request: NextRequest, context: Context) {
             case "game-session-leave":
               result = await leaveGameSession({ sessionId: target || data.sessionId });
               break;
+            case "game-avatar-save":
+              result = await saveMyAvatar({ avatar: data.avatar });
+              break;
+            case "game-session-avatar":
+              result = await updateMyGameAvatar({
+                sessionId: target || data.sessionId,
+                avatar: data.avatar,
+                saveAvatar: data.saveAvatar === true,
+              });
+              break;
+            case "game-lobby-lock":
+            case "game-lobby-unlock":
+              result = await setLobbyLock({
+                sessionId: target || data.sessionId,
+                locked: action === "game-lobby-lock",
+                ...(typeof data.expectedVersion === "number" ? { expectedVersion: data.expectedVersion } : {}),
+              });
+              break;
             case "vote":
               result = await voteInPoll(target, value);
               break;
@@ -593,7 +626,7 @@ async function handle(request: NextRequest, context: Context) {
             const game = result as GameResult<unknown>;
             return game.ok
               ? json(game.data ?? { success: true })
-              : json({ error: game.error, issues: game.issues }, 400);
+              : json({ error: t(game.error), issues: game.issues, reason: game.reason }, 400);
           }
           return json(result ?? { success: true });
         }
@@ -606,7 +639,7 @@ async function handle(request: NextRequest, context: Context) {
         return json({ error: t("Invalid JSON request.") }, 400);
       // Quiz and game errors carry a message meant for the player.
       if (error instanceof GameError)
-        return json({ error: error.message, issues: error.issues }, 400);
+        return json({ error: t(error.message), issues: error.issues, reason: error.reason }, 400);
       if (error instanceof z.ZodError)
         return json(
           { error: t(error.issues[0]?.message ?? "Invalid request.") },

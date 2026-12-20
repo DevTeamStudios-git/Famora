@@ -26,6 +26,7 @@ import type {
 import { personalStats } from "@/lib/games/scoring";
 import { parseGameSettings, participantSettings, type GameSettings } from "@/lib/games/settings";
 import { isTerminal } from "@/lib/games/state-machine";
+import { parseAvatar } from "@/lib/games/avatar";
 
 export type LoadedParticipant = {
   id: string;
@@ -34,6 +35,8 @@ export type LoadedParticipant = {
   avatarPathSnapshot: string | null;
   gameName: string | null;
   avatarToken: string;
+  /** Raw stored snapshot; parsed (and dropped if invalid) in the views. */
+  avatarConfig: unknown;
   score: number;
   correctCount: number;
   incorrectCount: number;
@@ -87,6 +90,7 @@ export type LoadedSession = {
   phaseEndsAt: Date | null;
   pausedAt: Date | null;
   completedAt: Date | null;
+  lobbyLocked: boolean;
   participants: LoadedParticipant[];
 };
 
@@ -114,6 +118,7 @@ function card(p: LoadedParticipant, settings: GameSettings, viewer: Viewer, now:
     participantId: p.id,
     name: playerName(p, settings),
     avatarToken: p.avatarToken,
+    avatar: parseAvatar(p.avatarConfig),
     avatarPath: settings.nameMode === "RANDOM" ? null : p.avatarPathSnapshot,
     status: playerStatus(p, now),
     isYou: p.memberId === viewer.memberId,
@@ -242,6 +247,11 @@ export function buildSessionView(
     question: live ? questionView(question!, session.questionCount) : null,
     reveal: revealed ? revealView(question!, settings) : null,
     standings: showStandings ? standings : null,
+    lobby: {
+      locked: session.lobbyLocked,
+      maxPlayers: settings.maxPlayers,
+      avatarsEnabled: settings.avatarsEnabled,
+    },
   };
 
   if (isHost || !me) {
@@ -274,6 +284,8 @@ export function buildSessionView(
       participantId: me.id,
       name: playerName(me, settings),
       avatarToken: me.avatarToken,
+      avatar: parseAvatar(me.avatarConfig),
+      avatarEditable: session.state === "LOBBY" && settings.avatarsEnabled,
       // Own totals only ever include revealed questions.
       score: me.score,
       streak: me.streak,

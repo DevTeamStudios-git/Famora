@@ -410,6 +410,7 @@ model FamilyMember {
   quizzesCreated          Quiz[]                  @relation("QuizCreator")
   quizSessionsHosted      QuizSession[]           @relation("QuizSessionHost")
   quizParticipations      QuizParticipant[]       @relation("QuizParticipantMember")
+  playerAvatar            PlayerAvatar?
   quizSharesGranted       QuizShareMember[]       @relation("QuizShareGrantee")
 
   @@unique([familyId, userId])
@@ -1633,6 +1634,10 @@ model QuizSession {
   questionEndsAt    DateTime?        @db.Timestamptz(6)
   phaseEndsAt       DateTime?        @db.Timestamptz(6)
   pausedAt          DateTime?        @db.Timestamptz(6)
+  // Host lobby lock: when set, new players can't join; existing
+  // participants can still reconnect. Changed under the session row lock.
+  lobbyLocked       Boolean          @default(false)
+  lobbyLockedAt     DateTime?        @db.Timestamptz(6)
   hostLastSeenAt    DateTime         @default(now()) @db.Timestamptz(6)
   startedAt         DateTime?        @db.Timestamptz(6)
   completedAt       DateTime?        @db.Timestamptz(6)
@@ -1702,6 +1707,10 @@ model QuizParticipant {
   // Randomized game identity; null when family display names are used.
   gameName            String?               @db.VarChar(40)
   avatarToken         String                @db.VarChar(32)
+  // Session avatar snapshot (src/lib/games/avatar): option IDs only, never
+  // URLs. Frozen once the game starts; null for players who joined before
+  // custom avatars, who keep the avatarToken badge.
+  avatarConfig        Json?
   score               Int                   @default(0)
   correctCount        Int                   @default(0)
   incorrectCount      Int                   @default(0)
@@ -1724,6 +1733,20 @@ model QuizParticipant {
   @@unique([sessionId, gameName])
   @@index([memberId])
   @@map("quiz_participants")
+}
+
+// A member's saved Quizora avatar, reused when they join family-name games.
+// Option IDs only (src/lib/games/avatar), validated by the server.
+model PlayerAvatar {
+  id        String   @id @default(uuid()) @db.Uuid
+  memberId  String   @unique @db.Uuid
+  config    Json
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+
+  member FamilyMember @relation(fields: [memberId], references: [id], onDelete: Cascade)
+
+  @@map("player_avatars")
 }
 
 model QuizAnswer {

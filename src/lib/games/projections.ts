@@ -6,11 +6,15 @@
 import type { ParticipantStatus, QuestionType, SessionState } from "@/lib/games/constants";
 import type { GameSettings, ParticipantSettings } from "@/lib/games/settings";
 
+import type { AvatarConfig } from "@/lib/games/avatar";
+
 export type PlayerCard = {
   participantId: string;
   /** Game name in RANDOM mode, otherwise the public Famora display name. */
   name: string;
   avatarToken: string;
+  /** The player's custom character for this game (a frozen snapshot). */
+  avatar: AvatarConfig | null;
   /** Real avatar only in FAMILY name mode. */
   avatarPath: string | null;
   /** DISCONNECTED is derived from inactivity; the player keeps their place. */
@@ -77,6 +81,8 @@ type SessionBase = {
   question: QuestionView | null;
   reveal: RevealView | null;
   standings: StandingRow[] | null;
+  /** Lobby state everyone may see: whether new players can still join. */
+  lobby: { locked: boolean; maxPlayers: number; avatarsEnabled: boolean };
 };
 
 export type ParticipantView = SessionBase & {
@@ -87,6 +93,9 @@ export type ParticipantView = SessionBase & {
     participantId: string;
     name: string;
     avatarToken: string;
+    avatar: AvatarConfig | null;
+    /** True while the player may still change their character (lobby only). */
+    avatarEditable: boolean;
     score: number;
     streak: number;
     rank: number | null;

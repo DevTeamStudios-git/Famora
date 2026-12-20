@@ -36,6 +36,7 @@ const m = vi.hoisted(() => {
     auditLog: { create: fn() },
     notification: { create: fn() },
     userNotificationPreference: { findFirst: fn() },
+    playerAvatar: { findUnique: fn(), upsert: fn() },
   };
   const access = {
     status: "authorized",
@@ -59,14 +60,18 @@ vi.mock("@/lib/auth/session", () => ({ getAccessState: m.session }));
 vi.mock("@/lib/prisma/client", () => ({ prisma: m.db }));
 
 import {
+  checkGameCode,
   hostGameAction,
   joinGameSession,
+  setLobbyLock,
+  updateMyGameAvatar,
   rerollGameNamesAction,
   submitGameAnswer,
   syncGameSession,
   updateGameSettings,
 } from "@/server/actions/game-session";
 import { DEFAULT_GAME_SETTINGS } from "@/lib/games/settings";
+import { DEFAULT_AVATAR, isValidAvatar, type AvatarConfig } from "@/lib/games/avatar";
 
 const participantRow = (id: string, memberId: string, patch: Record<string, unknown> = {}) => ({
   id,
@@ -109,6 +114,8 @@ function seed(patch: Record<string, unknown> = {}) {
     phaseEndsAt: null,
     pausedAt: null,
     completedAt: null,
+    lobbyLocked: false,
+    lobbyLockedAt: null,
     participants: [participantRow("pa", ALICE), participantRow("pb", BOB)],
     ...patch,
   };
@@ -165,6 +172,7 @@ beforeEach(() => {
   db.quizSessionQuestion.findMany.mockResolvedValue([{ position: 0, timeLimitSeconds: 20 }, { position: 1, timeLimitSeconds: 20 }]);
   db.familyMember.findFirst.mockResolvedValue({ user: { displayName: "Alice", avatarUrl: null } });
   db.familyMember.findMany.mockResolvedValue([]);
+  db.playerAvatar.findUnique.mockResolvedValue(null);
 });
 
 describe("access and family isolation", () => {
@@ -240,9 +248,13 @@ describe("joining", () => {
   it("enforces the maximum player count and closes late joining", async () => {
     seed({ state: "LOBBY", currentIndex: -1, settings: { ...DEFAULT_GAME_SETTINGS, maxPlayers: 2 } });
     as("00000000-0000-4000-8000-0000000000a4");
-    expect(await joinGameSession({ code: "7KQ9MP" })).toEqual({ ok: false, error: "This game is full." });
+    expect(await joinGameSession({ code: "7KQ9MP" })).toEqual({ ok: false, error: "This game is full.", reason: "FULL" });
     seed({ state: "QUESTION_ACTIVE" });
-    expect(await joinGameSession({ code: "7KQ9MP" })).toEqual({ ok: false, error: "This game has already started." });
+    expect(await joinGameSession({ code: "7KQ9MP" })).toEqual({
+      ok: false,
+      error: "This game has already started.",
+      reason: "STARTED",
+    });
   });
 
   it("sends the host to the host screen", async () => {
@@ -387,5 +399,234 @@ describe("sync", () => {
   it("does not reveal early while the question is running", async () => {
     await syncGameSession({ sessionId: SESSION });
     expect(m.state.session!.state).toBe("QUESTION_ACTIVE");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Prompt 7: custom avatars and the lobby lock
+// ---------------------------------------------------------------------------
+
+const CAROL = "00000000-0000-4000-8000-0000000000a5";
+const PIRATE: AvatarConfig = { ...DEFAULT_AVATAR, hair: "long", hairColor: "ginger", top: "jacket", accessory: "glasses" };
+const SAVED: AvatarConfig = { ...DEFAULT_AVATAR, body: "buddy", skin: "mint", hair: "none" };
+const lobby = (patch: Record<string, unknown> = {}) =>
+  seed({ state: "LOBBY", currentIndex: -1, questionStartedAt: null, questionEndsAt: null, ...patch });
+const created = () => m.db.quizParticipant.create.mock.calls[0]?.[0].data;
+
+describe("joining with a custom avatar", () => {
+  it("stores the chosen character as the session snapshot", async () => {
+    lobby();
+    as(CAROL);
+    const result = await joinGameSession({ code: "7KQ9MP", avatar: PIRATE });
+    expect(result.ok).toBe(true);
+    expect(created().avatarConfig).toEqual(PIRATE);
+    expect(m.db.playerAvatar.upsert).not.toHaveBeenCalled();
+  });
+
+  it("saves it for next time only when asked", async () => {
+    lobby();
+    as(CAROL);
+    await joinGameSession({ code: "7KQ9MP", avatar: PIRATE, saveAvatar: true });
+    expect(m.db.playerAvatar.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { memberId: CAROL }, create: { memberId: CAROL, config: PIRATE } }),
+    );
+  });
+
+  it("uses my saved avatar in family-name games when I don't pick one", async () => {
+    lobby();
+    as(CAROL);
+    m.db.playerAvatar.findUnique.mockResolvedValue({ config: SAVED });
+    await joinGameSession({ code: "7KQ9MP" });
+    expect(created().avatarConfig).toEqual(SAVED);
+  });
+
+  it("never uses the saved avatar in random-name games", async () => {
+    lobby({ settings: { ...DEFAULT_GAME_SETTINGS, nameMode: "RANDOM" } });
+    as(CAROL);
+    m.db.playerAvatar.findUnique.mockResolvedValue({ config: SAVED });
+    await joinGameSession({ code: "7KQ9MP" });
+    expect(m.db.playerAvatar.findUnique).not.toHaveBeenCalled();
+    expect(isValidAvatar(created().avatarConfig)).toBe(true);
+  });
+
+  it("gives no custom character when the host turned avatars off", async () => {
+    lobby({ settings: { ...DEFAULT_GAME_SETTINGS, avatarsEnabled: false } });
+    as(CAROL);
+    await joinGameSession({ code: "7KQ9MP", avatar: PIRATE });
+    expect(created().avatarConfig).toBeUndefined();
+  });
+
+  it("rejects unknown cosmetics and clashing combinations before touching the game", async () => {
+    lobby();
+    as(CAROL);
+    for (const avatar of [
+      { ...DEFAULT_AVATAR, hair: "mohawk" },
+      { ...DEFAULT_AVATAR, hair: "afro", headwear: "cap" },
+      { ...DEFAULT_AVATAR, imageUrl: "https://evil.example/x.png" },
+    ]) {
+      const result = await joinGameSession({ code: "7KQ9MP", avatar });
+      expect(result.ok).toBe(false);
+    }
+    expect(m.db.quizParticipant.create).not.toHaveBeenCalled();
+  });
+});
+
+describe("changing my character in the lobby", () => {
+  it("updates only my own participant row", async () => {
+    lobby();
+    const result = await updateMyGameAvatar({ sessionId: SESSION, avatar: PIRATE });
+    expect(result.ok).toBe(true);
+    expect(m.db.quizParticipant.update).toHaveBeenCalledTimes(1);
+    expect(m.db.quizParticipant.update).toHaveBeenCalledWith({ where: { id: "pa" }, data: { avatarConfig: PIRATE } });
+  });
+
+  it("is frozen once the game has started", async () => {
+    const result = await updateMyGameAvatar({ sessionId: SESSION, avatar: PIRATE });
+    expect(result).toEqual({ ok: false, error: "Characters are locked once the game starts." });
+    expect(m.db.quizParticipant.update).not.toHaveBeenCalled();
+  });
+
+  it("needs me to be in the game", async () => {
+    lobby();
+    as(CAROL);
+    expect((await updateMyGameAvatar({ sessionId: SESSION, avatar: PIRATE })).ok).toBe(false);
+    expect(m.db.quizParticipant.update).not.toHaveBeenCalled();
+  });
+});
+
+describe("lobby lock", () => {
+  it("only the host or a games moderator may lock", async () => {
+    lobby();
+    const refused = await setLobbyLock({ sessionId: SESSION, locked: true });
+    expect(refused).toEqual({ ok: false, error: "Only the host can lock or unlock the lobby." });
+    expect(m.state.session!.lobbyLocked).toBe(false);
+
+    as(HOST, { "games.host": true });
+    expect((await setLobbyLock({ sessionId: SESSION, locked: true })).ok).toBe(true);
+    expect(m.state.session!.lobbyLocked).toBe(true);
+    expect(m.state.session!.stateVersion).toBe(5);
+    expect(m.db.$executeRaw).toHaveBeenCalled();
+
+    as(ALICE, { "games.moderate": true });
+    expect((await setLobbyLock({ sessionId: SESSION, locked: false })).ok).toBe(true);
+    expect(m.state.session!.lobbyLocked).toBe(false);
+    expect(m.db.auditLog.create).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ action: "games.session.unlock" }) }),
+    );
+  });
+
+  it("is a no-op when repeated, so a retry after a dropped connection is safe", async () => {
+    lobby({ lobbyLocked: true });
+    as(HOST, { "games.host": true });
+    expect((await setLobbyLock({ sessionId: SESSION, locked: true })).ok).toBe(true);
+    expect(m.db.quizSession.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("can't be changed once the game has ended", async () => {
+    seed({ state: "COMPLETED", lobbyLocked: true });
+    as(HOST, { "games.host": true });
+    expect(await setLobbyLock({ sessionId: SESSION, locked: false })).toEqual({
+      ok: false,
+      error: "This game has already finished.",
+    });
+  });
+
+  it("keeps new players out but lets players who were already in come back", async () => {
+    lobby({
+      lobbyLocked: true,
+      participants: [
+        participantRow("pa", ALICE, { lastSeenAt: new Date("2026-12-18T11:00:00.000Z") }),
+        participantRow("pb", BOB, { status: "LEFT" }),
+      ],
+    });
+    as(CAROL);
+    expect(await joinGameSession({ code: "7KQ9MP", avatar: PIRATE })).toEqual({
+      ok: false,
+      error: "Sorry, this game is no longer accepting players.",
+      reason: "LOCKED",
+    });
+    expect(m.db.quizParticipant.create).not.toHaveBeenCalled();
+
+    as(ALICE);
+    expect(await joinGameSession({ code: "7KQ9MP" })).toEqual({
+      ok: true,
+      data: { sessionId: SESSION, role: "PARTICIPANT", reconnected: true },
+    });
+    as(BOB);
+    expect((await joinGameSession({ code: "7KQ9MP" })).ok).toBe(true);
+    expect(m.db.quizParticipant.create).not.toHaveBeenCalled();
+  });
+
+  it("still enforces the player limit after unlocking", async () => {
+    lobby({ settings: { ...DEFAULT_GAME_SETTINGS, maxPlayers: 2 } });
+    as(CAROL);
+    expect(await joinGameSession({ code: "7KQ9MP" })).toEqual({ ok: false, error: "This game is full.", reason: "FULL" });
+  });
+
+  it("locks automatically as the game starts, unless the host turned that off", async () => {
+    const quiz = {
+      id: "quiz-1",
+      questions: [
+        {
+          id: "q1",
+          type: "SINGLE_CHOICE",
+          prompt: "Q?",
+          explanation: null,
+          imagePath: null,
+          timeLimitSeconds: 20,
+          points: 1000,
+          position: 0,
+          options: [
+            { id: OPT_A, text: "A", isCorrect: false, position: 0 },
+            { id: OPT_B, text: "B", isCorrect: true, position: 1 },
+          ],
+        },
+      ],
+    };
+    m.db.quiz.findFirst.mockResolvedValue(quiz);
+    as(HOST, { "games.host": true });
+
+    lobby();
+    expect((await hostGameAction({ sessionId: SESSION, action: "START" })).ok).toBe(true);
+    expect(m.state.session!).toMatchObject({ state: "QUESTION_ACTIVE", lobbyLocked: true });
+
+    lobby({ settings: { ...DEFAULT_GAME_SETTINGS, autoLockOnStart: false } });
+    expect((await hostGameAction({ sessionId: SESSION, action: "START" })).ok).toBe(true);
+    expect(m.state.session!).toMatchObject({ state: "QUESTION_ACTIVE", lobbyLocked: false });
+  });
+});
+
+describe("checking a code before joining", () => {
+  it("describes an open game, and nothing about a locked one", async () => {
+    lobby();
+    as(CAROL);
+    const open = await checkGameCode({ code: "7kq 9mp" });
+    expect(open).toMatchObject({ ok: true, data: { status: "open", game: { sessionId: SESSION, playerCount: 2 } } });
+
+    lobby({ lobbyLocked: true });
+    expect(await checkGameCode({ code: "7KQ9MP" })).toEqual({ ok: true, data: { status: "locked", game: null } });
+    expect(m.db.quizParticipant.create).not.toHaveBeenCalled();
+  });
+
+  it("tells a player who is already in to go straight back", async () => {
+    lobby({ lobbyLocked: true });
+    expect(await checkGameCode({ code: "7KQ9MP" })).toMatchObject({ ok: true, data: { status: "joined" } });
+  });
+
+  it("does not offer saved avatars in random-name games", async () => {
+    lobby({ settings: { ...DEFAULT_GAME_SETTINGS, nameMode: "RANDOM" } });
+    as(CAROL);
+    expect(await checkGameCode({ code: "7KQ9MP" })).toMatchObject({
+      ok: true,
+      data: { game: { nameMode: "RANDOM", savedAvatarAllowed: false } },
+    });
+  });
+
+  it("reports started, finished and unknown games", async () => {
+    as(CAROL);
+    expect(await checkGameCode({ code: "7KQ9MP" })).toEqual({ ok: true, data: { status: "started", game: null } });
+    seed({ state: "CANCELLED" });
+    expect(await checkGameCode({ code: "7KQ9MP" })).toEqual({ ok: true, data: { status: "finished", game: null } });
+    expect(await checkGameCode({ code: "ZZZZZZ" })).toEqual({ ok: true, data: { status: "not_found", game: null } });
   });
 });

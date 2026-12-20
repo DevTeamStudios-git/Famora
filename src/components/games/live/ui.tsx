@@ -4,6 +4,8 @@
 // player lists and the leaderboard. Answers always carry a letter and states
 // always carry an icon or a word — colour is never the only signal.
 
+import { QuizAvatar } from "@/components/games/avatar/quiz-avatar";
+import type { AvatarConfig } from "@/lib/games/avatar";
 import { ArrowDown, ArrowUp, Check, Flame, Minus, WifiOff, X } from "lucide-react";
 
 import type { AccentColor } from "@/lib/games/constants";
@@ -33,18 +35,32 @@ const SHAPES: Record<string, React.ReactNode> = {
 
 export function PlayerAvatar({
   token,
+  avatar,
   imageUrl,
   name,
   size = 40,
   className,
 }: {
   token: string;
+  /** The player's Quizora character; wins over the photo and the badge. */
+  avatar?: AvatarConfig | null;
   imageUrl?: string | null;
   name: string;
   size?: number;
   className?: string;
 }) {
   const [shape, color] = token.split("-");
+  if (avatar)
+    return (
+      <span
+        data-accent={color ?? "teal"}
+        title={name}
+        className={cn("flex shrink-0 items-end justify-center overflow-hidden rounded-full bg-[var(--pa-soft)]", className)}
+        style={{ width: size, height: size }}
+      >
+        <QuizAvatar avatar={avatar} variant="bust" size={size} />
+      </span>
+    );
   if (imageUrl)
     return (
       // eslint-disable-next-line @next/next/no-img-element -- member avatars come from the auth provider
@@ -210,7 +226,7 @@ export function PlayerChip({ player, subtitle }: { player: PlayerCard; subtitle?
   return (
     <li className={cn("flex items-center gap-3 rounded-2xl border border-border bg-card p-2.5 pr-3", away && "opacity-70")}>
       <span className="relative">
-        <PlayerAvatar token={player.avatarToken} imageUrl={player.avatarPath} name={player.name} size={38} />
+        <PlayerAvatar token={player.avatarToken} avatar={player.avatar} imageUrl={player.avatarPath} name={player.name} size={38} />
         <span
           className={cn(
             "absolute -right-0.5 -bottom-0.5 size-3 rounded-full border-2 border-card",
@@ -279,7 +295,7 @@ export function Leaderboard({ rows, limit, compact = false }: { rows: StandingRo
             {row.tied ? <span className="sr-only"> {t("(tied)")}</span> : null}
           </span>
           <RankChange change={row.change} />
-          <PlayerAvatar token={row.avatarToken} imageUrl={row.avatarPath} name={row.name} size={compact ? 30 : 36} />
+          <PlayerAvatar token={row.avatarToken} avatar={row.avatar} imageUrl={row.avatarPath} name={row.name} size={compact ? 30 : 36} />
           <span className="min-w-0 flex-1 truncate text-[14.5px] font-medium">
             {row.name}
             {row.isYou ? <span className="text-muted-foreground"> {t("(you)")}</span> : null}

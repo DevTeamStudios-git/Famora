@@ -2,12 +2,17 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
-import { ArrowRight, KeyRound } from "lucide-react";
+import Link from "next/link";
+import { ArrowLeft, ArrowRight, KeyRound, Users } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { JOIN_CODE_LENGTH, sanitizeJoinCodeInput } from "@/lib/games/codes";
 import { cn } from "@/lib/utils";
-import { joinGameSession } from "@/server/actions/game-session";
+import { checkGameCode, getMyAvatar, joinGameSession, type CodeCheck } from "@/server/actions/game-session";
+import { AvatarEditor } from "@/components/games/avatar/avatar-editor";
+import { LobbyLockedCard } from "@/components/games/live/lobby-locked";
+import { QuizAvatar } from "@/components/games/avatar/quiz-avatar";
+import { randomAvatar, type AvatarConfig } from "@/lib/games/avatar";
 import { unlockAudio } from "@/components/games/live/sounds";
 import { useT } from "@/lib/i18n/client";
 
@@ -98,43 +103,148 @@ export function GameCodeInput({
   );
 }
 
+type Step =
+  | { kind: "code" }
+  | { kind: "avatar"; game: NonNullable<CodeCheck["game"]>; saved: AvatarConfig | null; start: AvatarConfig }
+  | { kind: "locked" };
+
+const STATUS_ERRORS: Partial<Record<CodeCheck["status"], string>> = {
+  not_found: "No open game uses that code in your family. Check the code and try again.",
+  started: "This game has already started.",
+  finished: "This game has already finished.",
+  full: "This game is full.",
+};
+
+/**
+ * Join in up to three steps: the code; then, for a new player in a game with
+ * characters on, the character builder; or the "lobby locked" screen. A
+ * player who is already in the game (or the host) goes straight back in.
+ */
 export function JoinForm({ initialCode = "" }: { initialCode?: string }) {
   const t = useT();
   const router = useRouter();
   const [code, setCode] = useState(() => sanitizeJoinCodeInput(initialCode));
   const [error, setError] = useState<string | null>(null);
+  const [step, setStep] = useState<Step>({ kind: "code" });
   const [pending, start] = useTransition();
   const autoTried = useRef(false);
 
-  const join = (value: string) => {
+  const enter = async (value: string, avatar?: AvatarConfig, saveAvatar?: boolean) => {
+    const result = await joinGameSession({ code: value, ...(avatar ? { avatar, saveAvatar } : {}) });
+    if (!result.ok) {
+      if (result.reason === "LOCKED") setStep({ kind: "locked" });
+      else {
+        setStep({ kind: "code" });
+        setError(t(result.error));
+      }
+      return;
+    }
+    const { sessionId, role } = result.data;
+    router.replace(role === "HOST" ? `/games/host/${sessionId}` : `/games/play/${sessionId}`);
+  };
+
+  const check = (value: string) => {
     if (value.length !== JOIN_CODE_LENGTH || pending) return;
     unlockAudio();
     setError(null);
     start(async () => {
-      const result = await joinGameSession({ code: value });
-      if (!result.ok) {
-        setError(t(result.error));
-        return;
-      }
-      const { sessionId, role } = result.data;
-      router.replace(role === "HOST" ? `/games/host/${sessionId}` : `/games/play/${sessionId}`);
+      const result = await checkGameCode({ code: value });
+      if (!result.ok) return void setError(t(result.error));
+      const { status, game } = result.data;
+      if (status === "locked") return void setStep({ kind: "locked" });
+      const message = STATUS_ERRORS[status];
+      if (message || !game) return void setError(t(message ?? STATUS_ERRORS.not_found!));
+      // Already in (or hosting), or no characters in this game: go in now.
+      if (status !== "open" || !game.avatarsEnabled) return enter(value);
+      const mine = game.savedAvatarAllowed ? await getMyAvatar() : null;
+      const saved = mine?.ok ? mine.data.avatar : null;
+      setStep({ kind: "avatar", game, saved, start: saved ?? randomAvatar() });
     });
   };
 
-  // A full code in the link (?code=…) joins straight away, once.
+  const join = (avatar: AvatarConfig, save: boolean) => {
+    if (pending) return;
+    start(() => enter(code, avatar, save));
+  };
+
+  // A full code in the link (?code=…) is checked straight away, once.
   useEffect(() => {
     if (autoTried.current || code.length !== JOIN_CODE_LENGTH) return;
     autoTried.current = true;
-    join(code);
+    check(code);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- run once for the linked code
   }, []);
+
+  if (step.kind === "locked")
+    return (
+      <LobbyLockedCard
+        onTryAgain={() => {
+          setStep({ kind: "code" });
+          check(code);
+        }}
+        pending={pending}
+      />
+    );
+
+  if (step.kind === "avatar") {
+    const { game, saved } = step;
+    return (
+      <div className="flex w-full max-w-5xl flex-col gap-5 rounded-3xl border border-border bg-card px-4 py-6 shadow-sm sm:px-8 sm:py-8">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0 space-y-1">
+            <p className="text-[12.5px] font-medium text-[var(--play-teal)]">{t("Step 2 of 2")}</p>
+            <h1 className="text-[24px] font-semibold tracking-[-0.01em] sm:text-[26px]">{t("Create your character")}</h1>
+            <p className="text-[14px] text-muted-foreground">
+              {t("{quiz} · hosted by {host}", { quiz: game.quizTitle, host: game.hostName })}
+            </p>
+          </div>
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-muted px-3 py-1 text-[13px] tabular-nums">
+            <Users className="size-3.5" aria-hidden />
+            {t("{count} / {max} players", { count: game.playerCount, max: game.maxPlayers })}
+          </span>
+        </div>
+        {saved ? (
+          <div className="flex flex-wrap items-center gap-3 rounded-2xl bg-[var(--play-teal-soft)] p-3">
+            <span className="flex size-12 items-end justify-center overflow-hidden rounded-full bg-card">
+              <QuizAvatar avatar={saved} size={48} />
+            </span>
+            <p className="min-w-0 flex-1 text-[13.5px]">{t("Play as your saved character, or change it for this game.")}</p>
+            <Button type="button" size="sm" loading={pending} onClick={() => join(saved, false)}>
+              {t("Use my avatar")}
+            </Button>
+          </div>
+        ) : null}
+        {error ? (
+          <p role="alert" className="text-[13.5px] text-[var(--play-coral)]">{error}</p>
+        ) : null}
+        <AvatarEditor
+          initial={step.start}
+          allowSave={game.savedAvatarAllowed}
+          defaultSave={!saved}
+          note={
+            game.nameMode === "RANDOM"
+              ? t("Names are random in this game, so this character is only used here and isn't saved.")
+              : undefined
+          }
+          submitLabel={t("Save & join")}
+          pending={pending}
+          onSubmit={join}
+          secondary={
+            <Button type="button" variant="ghost" size="lg" onClick={() => setStep({ kind: "code" })}>
+              <ArrowLeft aria-hidden /> {t("Back")}
+            </Button>
+          }
+        />
+      </div>
+    );
+  }
 
   return (
     <form
       className="flex w-full max-w-md flex-col items-center gap-6 rounded-3xl border border-border bg-card px-5 py-8 text-center shadow-sm sm:px-8 sm:py-10"
       onSubmit={(event) => {
         event.preventDefault();
-        join(code);
+        check(code);
       }}
     >
       <span className="flex size-14 items-center justify-center rounded-2xl bg-[var(--play-teal-soft)] text-[var(--play-teal)]">
@@ -150,7 +260,7 @@ export function JoinForm({ initialCode = "" }: { initialCode?: string }) {
           setCode(next);
           setError(null);
         }}
-        onComplete={join}
+        onComplete={check}
         invalid={!!error}
         disabled={pending}
       />
@@ -164,6 +274,9 @@ export function JoinForm({ initialCode = "" }: { initialCode?: string }) {
           </>
         )}
       </Button>
+      <Link href="/games" className="text-[13px] text-muted-foreground hover:text-foreground hover:underline">
+        {t("Back to Playroom")}
+      </Link>
     </form>
   );
 }

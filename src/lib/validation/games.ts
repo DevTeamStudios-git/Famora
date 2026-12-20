@@ -19,6 +19,7 @@ import {
 } from "@/lib/games/constants";
 import { isValidJoinCode, normalizeJoinCode } from "@/lib/games/codes";
 import { gameSettingsPatchSchema } from "@/lib/games/settings";
+import { validateAvatar, type AvatarConfig } from "@/lib/games/avatar";
 import { interpolate } from "@/lib/i18n/translate";
 import type { Translator } from "@/lib/i18n/types";
 
@@ -200,7 +201,40 @@ export const createSessionSchema = z.object({
   settings: gameSettingsPatchSchema.optional(),
 });
 
-export const joinSessionSchema = z.object({ code: joinCodeSchema });
+/**
+ * A custom avatar: option IDs only, checked against the catalog and its
+ * compatibility rules (src/lib/games/avatar). Anything else is rejected.
+ */
+export const avatarConfigSchema = z.unknown().transform((value, ctx): AvatarConfig => {
+  const issues = validateAvatar(value);
+  for (const issue of issues)
+    ctx.addIssue({ code: "custom", path: issue.field === "v" ? [] : [issue.field], message: issue.message });
+  return value as AvatarConfig;
+});
+
+export const checkCodeSchema = z.object({ code: joinCodeSchema });
+
+export const joinSessionSchema = z.object({
+  code: joinCodeSchema,
+  /** The character to play as; ignored when the host turned avatars off. */
+  avatar: avatarConfigSchema.optional(),
+  /** Also keep it as my saved avatar for future family-name games. */
+  saveAvatar: z.boolean().optional(),
+});
+
+export const updateMyGameAvatarSchema = z.object({
+  sessionId: uuid,
+  avatar: avatarConfigSchema,
+  saveAvatar: z.boolean().optional(),
+});
+
+export const saveAvatarSchema = z.object({ avatar: avatarConfigSchema });
+
+export const lobbyLockSchema = z.object({
+  sessionId: uuid,
+  locked: z.boolean(),
+  expectedVersion: z.number().int().min(0).optional(),
+});
 
 export const updateSessionSettingsSchema = z.object({
   sessionId: uuid,

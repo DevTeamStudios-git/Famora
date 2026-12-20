@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   BackHandler,
   Pressable,
@@ -37,6 +37,8 @@ import {
   SettingsScreen,
 } from './resources';
 import type { Route } from './types';
+import { GamesHome, JoinGame } from './games/screens';
+import { GameResults, GameScreen } from './games/live';
 
 import { t, useLocale } from './i18n';
 export default function Famora() {
@@ -60,9 +62,28 @@ export default function Famora() {
         return current;
       return [...current, next];
     });
-  const tab = (name: string) => setStack([{ name }]);
+  /** Swaps the current screen (e.g. join → game) so Back skips it. */
+  const replace = useCallback(
+    (next: Route) => setStack(current => [...current.slice(0, -1), next]),
+    [],
+  );
+  // A live game may ask before the user leaves it (see GameScreen).
+  const backGuard = useRef<((proceed: () => void) => boolean) | null>(null);
+  const setBackGuard = useCallback(
+    (guard: ((proceed: () => void) => boolean) | null) => {
+      backGuard.current = guard;
+    },
+    [],
+  );
+  const guarded = (go: () => void) => {
+    if (backGuard.current?.(go)) return;
+    go();
+  };
+  const tab = (name: string) => guarded(() => setStack([{ name }]));
   const back = () =>
-    setStack(current => (current.length > 1 ? current.slice(0, -1) : current));
+    guarded(() =>
+      setStack(current => (current.length > 1 ? current.slice(0, -1) : current)),
+    );
   useEffect(() => {
     setStack([{ name: 'home' }]);
   }, [session?.user.id]);
@@ -138,6 +159,35 @@ export default function Famora() {
         return permitted('members.read') ? <MembersScreen /> : <Unavailable />;
       case 'search':
         return <SearchScreen navigate={navigate} />;
+      case 'games':
+        return permitted('games.play', 'games') ? (
+          <GamesHome navigate={navigate} replace={replace} />
+        ) : (
+          <Unavailable />
+        );
+      case 'game-join':
+        return permitted('games.play', 'games') ? (
+          <JoinGame initialCode={route.id} replace={replace} back={back} />
+        ) : (
+          <Unavailable />
+        );
+      case 'game':
+        return route.id && permitted('games.play', 'games') ? (
+          <GameScreen
+            key={route.id}
+            id={route.id}
+            replace={replace}
+            setBackGuard={setBackGuard}
+          />
+        ) : (
+          <Unavailable />
+        );
+      case 'game-results':
+        return route.id && permitted('games.read', 'games') ? (
+          <GameResults key={route.id} id={route.id} navigate={navigate} />
+        ) : (
+          <Unavailable />
+        );
       case 'settings':
         return (
           <SettingsScreen
@@ -176,6 +226,14 @@ export default function Famora() {
               ))}
             </Card>
             <Card>
+              {permitted('games.play', 'games') ? (
+                <Row
+                  testID="tool-games"
+                  title={t('Playroom')}
+                  body={t('Live family quizzes')}
+                  onPress={() => navigate({ name: 'games' })}
+                />
+              ) : null}
               {permitted('dms.read', 'dms') ? (
                 <Row
                   title={t('Direct messages')}

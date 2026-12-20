@@ -12,6 +12,7 @@ import { cn } from "@/lib/utils";
 import { createGameSession } from "@/server/actions/game-session";
 import { playCue } from "@/components/games/live/sounds";
 import { Leaderboard, PlayerAvatar, StagePanel } from "@/components/games/live/ui";
+import { QuizAvatar } from "@/components/games/avatar/quiz-avatar";
 import { useT } from "@/lib/i18n/client";
 
 export function ResultsScreen({ results, canHost }: { results: ResultsView; canHost: boolean }) {
@@ -52,11 +53,18 @@ export function ResultsScreen({ results, canHost }: { results: ResultsView; canH
               <div className="mt-6 flex flex-wrap justify-center gap-6">
                 {winners.map((w) => (
                   <div key={w.participantId} className="flex flex-col items-center gap-3">
-                    <div className="relative">
-                      <span className="absolute -inset-2 rounded-full border-[3px] border-[var(--play-amber)]" aria-hidden />
-                      <span className="absolute -inset-4 rounded-full border border-dashed border-[var(--play-amber)]/50" aria-hidden />
-                      <PlayerAvatar token={w.avatarToken} imageUrl={w.avatarPath} name={w.name} size={92} />
-                    </div>
+                    {w.avatar ? (
+                      <div className="quizora-avatar-pop relative w-[112px] sm:w-[132px]">
+                        <span className="absolute inset-x-1 bottom-0 h-5 rounded-[50%] bg-[var(--play-amber)]/35 blur-[2px]" aria-hidden />
+                        <QuizAvatar avatar={w.avatar} variant="full" title={w.name} className="relative h-auto w-full" />
+                      </div>
+                    ) : (
+                      <div className="relative">
+                        <span className="absolute -inset-2 rounded-full border-[3px] border-[var(--play-amber)]" aria-hidden />
+                        <span className="absolute -inset-4 rounded-full border border-dashed border-[var(--play-amber)]/50" aria-hidden />
+                        <PlayerAvatar token={w.avatarToken} imageUrl={w.avatarPath} name={w.name} size={92} />
+                      </div>
+                    )}
                     <span className="mt-1 inline-flex items-center gap-1.5 rounded-full bg-[var(--play-amber)] px-3 py-1 text-[13px] font-semibold text-[#141c29]">
                       <Trophy className="size-3.5" aria-hidden /> {winners.length > 1 ? t("Joint winner") : t("Winner")}
                     </span>

@@ -53,11 +53,20 @@ type Client = {
     recent: () => Promise<{ items: unknown[]; active: unknown[] }>;
     session: (sessionId: string) => Promise<GameSessionView>;
     results: (sessionId: string) => Promise<GameResults>;
+    /** Looks a code up before joining (open, locked, full…). */
+    check: (code: string) => Promise<unknown>;
+    /** My saved Quizora character, or null. */
+    avatar: () => Promise<{ avatar: unknown }>;
   };
 };
 const ClientContext = createContext<Client | null>(null);
-class ApiError extends Error {
-  constructor(message: string, readonly status: number) {
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+    /** A stable code for failures with their own screen (e.g. LOCKED). */
+    readonly reason?: string,
+  ) {
     super(message);
   }
 }
@@ -140,6 +149,7 @@ export function ClientProvider({ children }: { children: React.ReactNode }) {
               ? result.error
               : 'Could not complete the request.',
             response.status,
+            typeof result.reason === 'string' ? result.reason : undefined,
           );
         }
         return result as T;
@@ -440,6 +450,9 @@ export function ClientProvider({ children }: { children: React.ReactNode }) {
       api<GameSessionView>(`games/session/${encodeURIComponent(sessionId)}`),
     results: (sessionId: string) =>
       api<GameResults>(`games/results/${encodeURIComponent(sessionId)}`),
+    check: (code: string) =>
+      api<unknown>(`games/check/${encodeURIComponent(code)}`),
+    avatar: () => api<{ avatar: unknown }>('games/avatar'),
   };
   const logout = async () => {
     await clientRef.current?.auth.signOut();

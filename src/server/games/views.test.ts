@@ -22,6 +22,7 @@ const participant = (id: string, memberId: string, patch: Partial<LoadedParticip
   avatarPathSnapshot: `avatars/${memberId}.png`,
   gameName: memberId === ALICE ? "Curious Panda" : "Cosmic Fox",
   avatarToken: "star-teal",
+  avatarConfig: null,
   score: 0,
   correctCount: 0,
   incorrectCount: 0,
@@ -38,6 +39,7 @@ const participant = (id: string, memberId: string, patch: Partial<LoadedParticip
 
 const session = (patch: Partial<LoadedSession> = {}): LoadedSession => ({
   id: "s1",
+  lobbyLocked: false,
   code: "7KQ9MP",
   quizId: "q1",
   quizTitle: "The Great Family Quiz",

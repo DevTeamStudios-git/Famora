@@ -162,13 +162,25 @@ prompt with: *"Continue Famora Play: Prompt N from docs/famora-play-plan.md"*.
 - `mobile/src/types.ts` / `model.ts`: game types, code validation, countdown-offset helper, question validation mirror (UX only; the server stays authoritative). `client.tsx`: game calls + private realtime subscription with the authenticated Supabase client (AppState foreground triggers a resync).
 - Extend `e2e-auth/mobile-api.spec.ts` with a bearer-API game flow. Add `mobile/__tests__/games-model.test.ts`.
 
-## Prompt 7: Native Android screens
+## Prompt 7: Custom avatars, lobby lock and native play/host  ✅ done 2026-12-20
 
-- `mobile/src/games/`: `GamesHome` (hero, quick actions, library, recent), `QuizEditor` (vertical builder with move up/down + long-press drag), `JoinGame` (code boxes, numeric/alpha keyboard), `Lobby` (host: code, share sheet, participants, settings sheet with re-roll; player: waiting state), `HostLive`, `PlayerQuestion` (large touch targets, haptics, locked state), `Reveal`, `Leaderboard`, `Results`.
-- Register the routes in `Famora.tsx`. Android back navigation: from a live game, back asks before leaving; host back never ends the game. Safe-area handling, loading and error states, background/foreground resync, and a visible reconnect state.
-- Add entries to the Home shortcuts and the tools list in `resources.tsx`, gated by the `games` feature and permissions.
+Redefined on 2026-12-19 (the Part 2 spec): custom player characters and a host lobby lock on web and Android, plus the native **play and host** screens. The native quiz builder and full library move to Prompt 8.
 
-## Prompt 8: Android verification, docs and final sweep
+> **Status (2026-12-20):**
+> - **Avatar core** (`src/lib/games/avatar/`): original flat-vector characters built from option IDs only (body, skin incl. "fantasy" colours for the Buddy creature, 11 hairstyles, hair colour, headwear, eyes, expression, top, outfit colour, accessory). `validateAvatar` rejects unknown IDs, extra keys (no URLs) and clashing pairs; `withChoice` repairs clashes as you edit; `randomAvatar` only draws valid combinations; `avatarLayers` returns SVG primitives that web and Android draw identically (`full` and `bust`). `scripts/avatar-mobile.mjs` copies it into `mobile/src/avatar/` (run by `android:apk`; `--check` mode).
+> - **Database:** migration `20261220120000_quizora_avatars_lobby_lock`: `player_avatars` (one saved character per member, JSON object check), `quiz_participants.avatarConfig` (the session snapshot), `quiz_sessions.lobbyLocked/lobbyLockedAt`. RLS: `20261220120100_quizora_avatars_rls.sql` (server-only, like the other game tables). **Not applied to production yet.**
+> - **Settings:** `avatarsEnabled`, `useSavedAvatars`, `autoLockOnStart` (all default on, lobby-only). Stored settings without them pick up the defaults key by key, so no version bump was needed.
+> - **Server:** `checkGameCode` (open / joined / host / locked / full / started / finished / not_found; a locked game reveals nothing), `joinGameSession({ code, avatar?, saveAvatar? })` with the lock checked under the session row lock (people already in the game always get back in; new players get "Sorry, this game is no longer accepting players." with `reason: "LOCKED"`), `updateMyGameAvatar` (own row, lobby only), `getMyAvatar` / `saveMyAvatar`, `setLobbyLock` (host or games moderator, until the game ends; idempotent; audited for moderators). START locks the lobby in the same write when `autoLockOnStart` is on. Random-name games never read or save the saved character. New realtime events `LOBBY_LOCKED`, `LOBBY_UNLOCKED`, `PARTICIPANT_AVATAR_UPDATED`. Projections gain `PlayerCard.avatar`, `lobby { locked, maxPlayers, avatarsEnabled }`, `me.avatar`, `me.avatarEditable`.
+> - **Mobile API:** `GET games/avatar`, `GET games/check/:code`; actions `game-avatar-save`, `game-session-avatar`, `game-lobby-lock`, `game-lobby-unlock`, and `avatar`/`saveAvatar` on `game-session-join`. Game errors now come back translated, with their `reason`.
+> - **Web:** `QuizAvatar` + `AvatarEditor` (`src/components/games/avatar/`); the join page is code → "Create your character" (one-tap "Use my avatar") → lobby, or the Lobby Locked screen; player lobby shows the full character with an edit button until the start; host lobby shows a character grid with a join animation, a Locked/Open pill and a status line; settings "Players" section; characters in chips, leaderboards and on the results podium. Checked at 375, 768 and 1440 px.
+> - **Android** (`mobile/src/games/`, adds `react-native-svg`): Playroom home (join, continue, host a published quiz, recent games), join (code boxes → character → lobby, or locked), player lobby/question/reveal/leaderboard, host lobby (code, share, lock, settings sheet, start/close) and host live controls, results. One column on phones, two on tablets and in landscape. Back asks before leaving a live game and never ends it. Playroom shortcut on Home and in More, gated by the `games` feature and `games.play`. Answer taps vibrate briefly (adds the VIBRATE permission).
+> - **Tests:** `avatar.test.ts` (10), new avatar/lock/code-check cases in `game-session.test.ts` (45 total), `join-form.test.tsx` (8), `mobile/__tests__/games-avatar.test.tsx` (9).
+> - **Deviation:** no three-quarter preview angle in the editor (front view only).
+> - **Not done here:** the E2E run for avatars and the lock needs the new migration on the database the tests use; no emulator smoke test of the native game yet.
+
+## Prompt 8: Native quiz builder and library, Android verification, docs
+
+- **From the old Prompt 7:** `mobile/src/games/` `QuizEditor` (vertical builder with move up/down + long-press drag) and the full native library.
 
 - Native unit and component tests. Extend `scripts/native-e2e.mts` with a game played between the bearer API and a web account. `pnpm test:android`, `pnpm android:apk`, plus a device or emulator smoke test of the full game.
 - Full matrix: `pnpm lint`, `typecheck`, `test`, `test:integration`, `db:validate`, `db:verify-migrations`, `build`, `test:e2e:auth`.
@@ -185,6 +197,6 @@ prompt with: *"Continue Famora Play: Prompt N from docs/famora-play-plan.md"*.
 ## Deviations from the mockups (intentional)
 
 - **Join code:** the spec requires 6 alphanumeric characters (`7KQ9MP`), not the 6-digit `827 461` in two of the mockups.
-- **Avatars:** the cartoon animal portraits become original flat SVG badges (no emoji, no third-party art). Real member avatars are used when randomized names are off.
+- **Avatars:** the cartoon animal portraits become original flat-vector characters players build themselves (no emoji, no third-party art). Players without a character (older games, or characters turned off) keep the SVG badge or their member photo.
 - **"Join at …":** shows the real deployment origin (`/games/join?code=…`), never `app.quizora.com`.
 - **Leaderboard and winner styling** stay original: no podium, and answer symbols are letters (A–F) rather than shape icons.

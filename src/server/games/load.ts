@@ -15,6 +15,7 @@ const participantSelect = {
   avatarPathSnapshot: true,
   gameName: true,
   avatarToken: true,
+  avatarConfig: true,
   score: true,
   correctCount: true,
   incorrectCount: true,

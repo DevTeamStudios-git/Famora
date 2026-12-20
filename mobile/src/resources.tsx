@@ -4,6 +4,7 @@ import {
   Pressable,
   RefreshControl,
   ScrollView,
+  Text,
   View,
 } from 'react-native';
 import { useAction, useClient, useResource } from './client';
@@ -173,6 +174,35 @@ export function HomeScreen({ navigate }: { navigate: Navigate }) {
             />
           ))}
         </Card>
+      ) : null}
+      {can('games.play') &&
+      session?.features.find(flag => flag.key === 'games')?.enabled !== false ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={t('Playroom')}
+          testID="home-playroom"
+          onPress={() => navigate({ name: 'games' })}
+          style={({ pressed }) => ({
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 12,
+            padding: 16,
+            borderRadius: 20,
+            backgroundColor: c.dark ? '#141c29' : '#1f2b3d',
+            opacity: pressed ? 0.8 : 1,
+          })}
+        >
+          <Icon name="play" color="#f0947d" />
+          <View style={{ flex: 1 }}>
+            <Text style={{ color: '#f4f1ea', fontSize: 16, fontWeight: '600' }}>
+              {t('Playroom')}
+            </Text>
+            <Text style={{ color: '#b9c2d0', fontSize: 13 }}>
+              {t('Join or host a family quiz')}
+            </Text>
+          </View>
+          <Icon name="chevron-right" color="#b9c2d0" size={16} />
+        </Pressable>
       ) : null}
       <Label style={styles.sectionTitle}>{t('Shortcuts')}</Label>
       <Card style={{ paddingVertical: 4, gap: 0 }}>

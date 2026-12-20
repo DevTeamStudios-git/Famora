@@ -49,13 +49,18 @@ import {
 import { ACTIVITY_TYPES, QUIZ_EVENTS, type QuizEvent } from "@/lib/realtime/channels";
 import { NOTIFICATION_TYPES } from "@/lib/realtime/registry";
 import {
+  checkCodeSchema,
   createSessionSchema,
   hostActionSchema,
   joinSessionSchema,
+  lobbyLockSchema,
+  saveAvatarSchema,
   sessionIdSchema,
   submitAnswerSchema,
+  updateMyGameAvatarSchema,
   updateSessionSettingsSchema,
 } from "@/lib/validation/games";
+import { parseAvatar, randomAvatar, type AvatarConfig } from "@/lib/games/avatar";
 import {
   GameError,
   canModerateGames,
@@ -72,6 +77,8 @@ import { viewerFor } from "@/server/queries/games";
 import { getT } from "@/lib/i18n/server";
 
 const NOT_FOUND = "This game could not be found.";
+const LOBBY_LOCKED = "Sorry, this game is no longer accepting players.";
+const NO_CODE_MATCH = "No open game uses that code in your family. Check the code and try again.";
 const MOVED_ON = "The game moved on. Your screen has been refreshed.";
 
 // ---------------------------------------------------------------------------
@@ -130,6 +137,39 @@ async function memberIdentity(tx: Tx, access: GameAccess) {
   });
   if (!member) throw new GameError("Your family membership is not active.");
   return member.user;
+}
+
+/** The member's saved avatar, or null. */
+async function savedAvatarOf(tx: Pick<Tx, "playerAvatar">, memberId: string): Promise<AvatarConfig | null> {
+  const row = await tx.playerAvatar.findUnique({ where: { memberId }, select: { config: true } });
+  return parseAvatar(row?.config);
+}
+
+async function saveAvatarFor(tx: Pick<Tx, "playerAvatar">, memberId: string, avatar: AvatarConfig) {
+  await tx.playerAvatar.upsert({
+    where: { memberId },
+    create: { memberId, config: avatar },
+    update: { config: avatar },
+  });
+}
+
+/**
+ * The character a joining player gets. Random-name games never fall back to
+ * the saved avatar: a familiar look would reveal who is behind the name.
+ */
+async function joiningAvatar(
+  tx: Pick<Tx, "playerAvatar">,
+  memberId: string,
+  settings: GameSettings,
+  chosen: AvatarConfig | undefined,
+): Promise<AvatarConfig | null> {
+  if (!settings.avatarsEnabled) return null;
+  if (chosen) return chosen;
+  if (settings.nameMode === "FAMILY" && settings.useSavedAvatars) {
+    const saved = await savedAvatarOf(tx, memberId);
+    if (saved) return saved;
+  }
+  return randomAvatar(secureRandomSource());
 }
 
 // Per-member limit on failed code lookups (process-local; codes are not
@@ -237,9 +277,17 @@ async function applyTransition(
     throw new GameError(result.error);
   }
 
+  // Closing the lobby as the game starts happens in the same write, so no
+  // one can slip in between the start and the lock.
+  const autoLock = event.type === "START" && settings.autoLockOnStart && !session.lobbyLocked;
   const updated = await tx.quizSession.updateMany({
     where: { id: session.id, state: session.state, stateVersion: session.stateVersion },
-    data: { ...result.patch, questionCount, stateVersion: { increment: 1 } },
+    data: {
+      ...result.patch,
+      questionCount,
+      stateVersion: { increment: 1 },
+      ...(autoLock ? { lobbyLocked: true, lobbyLockedAt: now } : {}),
+    },
   });
   if (updated.count === 0) {
     if (actor === "SYSTEM") return null;
@@ -407,6 +455,68 @@ export async function createGameSession(
   }, "Couldn't create the game. Please try again.");
 }
 
+export type CodeCheck = {
+  status: "open" | "joined" | "host" | "locked" | "full" | "started" | "finished" | "not_found";
+  /** Only for a game this member may enter (open, already joined, or theirs). */
+  game: {
+    sessionId: string;
+    quizTitle: string;
+    hostName: string;
+    nameMode: GameSettings["nameMode"];
+    avatarsEnabled: boolean;
+    /** False in random-name games: saved avatars would give players away. */
+    savedAvatarAllowed: boolean;
+    playerCount: number;
+    maxPlayers: number;
+  } | null;
+};
+
+/**
+ * Looks a code up before joining, so the app can show the avatar step, or a
+ * friendly "locked" / "full" / "started" screen, without registering anyone.
+ * A locked, full or finished game reveals nothing about its host or players.
+ */
+export async function checkGameCode(rawInput: unknown): Promise<GameResult<CodeCheck>> {
+  return runGameAction(async () => {
+    const access = await requireGameAccess("games.play");
+    const started = Date.now();
+    assertJoinAllowed(access.memberId, started);
+    const { code } = checkCodeSchema.parse(rawInput);
+    const found = await prisma.quizSession.findFirst({
+      where: { code, familyId: access.familyId },
+      select: { id: true },
+    });
+    if (!found) {
+      recordFailedJoin(access.memberId, started);
+      return { status: "not_found" as const, game: null };
+    }
+    const session = await loadSession(prisma, access.familyId, found.id);
+    if (!session) return { status: "not_found" as const, game: null };
+    const settings = parseGameSettings(session.settings);
+    const mine = session.participants.find((p) => p.memberId === access.memberId);
+    const active = activeParticipants(session);
+    const game = {
+      sessionId: session.id,
+      quizTitle: session.quizTitle,
+      hostName: session.hostName,
+      nameMode: settings.nameMode,
+      avatarsEnabled: settings.avatarsEnabled,
+      savedAvatarAllowed: settings.nameMode === "FAMILY" && settings.useSavedAvatars,
+      playerCount: active.length,
+      maxPlayers: settings.maxPlayers,
+    };
+    if (isTerminal(session.state)) return { status: "finished" as const, game: null };
+    if (session.hostMemberId === access.memberId) return { status: "host" as const, game };
+    // Someone already in the game is always let back in (lock or not).
+    if (mine && (mine.status !== "LEFT" || session.state === "LOBBY" || settings.allowReconnect))
+      return { status: "joined" as const, game };
+    if (session.lobbyLocked) return { status: "locked" as const, game: null };
+    if (session.state !== "LOBBY") return { status: "started" as const, game: null };
+    if (active.length >= settings.maxPlayers) return { status: "full" as const, game: null };
+    return { status: "open" as const, game };
+  }, "Couldn't check that code. Please try again.");
+}
+
 export async function joinGameSession(
   rawInput: unknown,
 ): Promise<GameResult<{ sessionId: string; role: "HOST" | "PARTICIPANT"; reconnected: boolean }>> {
@@ -414,48 +524,64 @@ export async function joinGameSession(
     const access = await requireGameAccess("games.play");
     const started = Date.now();
     assertJoinAllowed(access.memberId, started);
-    const { code } = joinSessionSchema.parse(rawInput);
+    const input = joinSessionSchema.parse(rawInput);
     // Codes resolve only inside the caller's family: another family's code
     // is indistinguishable from a code that does not exist.
     const found = await prisma.quizSession.findFirst({
-      where: { code, familyId: access.familyId },
+      where: { code: input.code, familyId: access.familyId },
       select: { id: true, hostMemberId: true, state: true },
     });
     if (!found) {
       recordFailedJoin(access.memberId, started);
-      throw new GameError("No open game uses that code in your family. Check the code and try again.");
+      throw new GameError(NO_CODE_MATCH, undefined, "NOT_FOUND");
     }
-    if (isTerminal(found.state)) throw new GameError("This game has already finished.");
+    if (isTerminal(found.state)) throw new GameError("This game has already finished.", undefined, "FINISHED");
     if (found.hostMemberId === access.memberId)
       return { sessionId: found.id, role: "HOST" as const, reconnected: true };
 
     return prisma.$transaction(async (tx) => {
+      // Joining, locking, starting and capacity all take this row lock, so
+      // they happen one at a time: the checks below can't race.
       const session = await lockedSession(tx, access, found.id);
-      if (isTerminal(session.state)) throw new GameError("This game has already finished.");
+      if (isTerminal(session.state)) throw new GameError("This game has already finished.", undefined, "FINISHED");
       const settings = parseGameSettings(session.settings);
       const now = await dbNow(tx);
       const existing = session.participants.find((p) => p.memberId === access.memberId);
       const active = activeParticipants(session);
+      // A player may re-pick their character while the lobby is open.
+      const restyle = session.state === "LOBBY" && settings.avatarsEnabled && input.avatar;
+      if (input.saveAvatar && input.avatar) await saveAvatarFor(tx, access.memberId, input.avatar);
 
       if (existing && existing.status !== "LEFT") {
         const wasAway = now.getTime() - existing.lastSeenAt.getTime() > DISCONNECTED_AFTER_MS;
-        await tx.quizParticipant.update({ where: { id: existing.id }, data: { lastSeenAt: now } });
+        await tx.quizParticipant.update({
+          where: { id: existing.id },
+          data: { lastSeenAt: now, ...(restyle ? { avatarConfig: input.avatar } : {}) },
+        });
+        if (restyle)
+          await publishQuizEvent(tx, session.id, QUIZ_EVENTS.PARTICIPANT_AVATAR_UPDATED, session.stateVersion);
         if (wasAway)
           await publishQuizEvent(tx, session.id, QUIZ_EVENTS.PARTICIPANT_RECONNECTED, session.stateVersion);
         return { sessionId: session.id, role: "PARTICIPANT" as const, reconnected: true };
       }
 
+      // A player who left may come back even when the lobby is locked: the
+      // lock only keeps out people who were never in the game.
       if (existing) {
         if (session.state !== "LOBBY" && !settings.allowReconnect)
-          throw new GameError("Rejoining is turned off for this game.");
-        if (active.length >= settings.maxPlayers) throw new GameError("This game is full.");
+          throw new GameError("Rejoining is turned off for this game.", undefined, "STARTED");
+        if (active.length >= settings.maxPlayers) throw new GameError("This game is full.", undefined, "FULL");
         const gameName =
           settings.nameMode === "RANDOM"
             ? (existing.gameName ?? drawGameName(active.flatMap((p) => p.gameName ?? []), secureRandomSource()))
             : existing.gameName;
+        const avatarConfig = restyle
+          ? input.avatar
+          : (parseAvatar(existing.avatarConfig) ??
+            (await joiningAvatar(tx, access.memberId, settings, undefined)));
         await tx.quizParticipant.update({
           where: { id: existing.id },
-          data: { status: "ACTIVE", leftAt: null, lastSeenAt: now, gameName },
+          data: { status: "ACTIVE", leftAt: null, lastSeenAt: now, gameName, avatarConfig: avatarConfig ?? undefined },
         });
         await publishQuizEvent(
           tx,
@@ -466,10 +592,12 @@ export async function joinGameSession(
         return { sessionId: session.id, role: "PARTICIPANT" as const, reconnected: true };
       }
 
-      if (session.state !== "LOBBY") throw new GameError("This game has already started.");
-      if (active.length >= settings.maxPlayers) throw new GameError("This game is full.");
+      if (session.lobbyLocked) throw new GameError(LOBBY_LOCKED, undefined, "LOCKED");
+      if (session.state !== "LOBBY") throw new GameError("This game has already started.", undefined, "STARTED");
+      if (active.length >= settings.maxPlayers) throw new GameError("This game is full.", undefined, "FULL");
       const me = await memberIdentity(tx, access);
       const random = secureRandomSource();
+      const avatarConfig = await joiningAvatar(tx, access.memberId, settings, input.avatar);
       await tx.quizParticipant.create({
         data: {
           sessionId: session.id,
@@ -482,6 +610,7 @@ export async function joinGameSession(
               ? drawGameName(session.participants.flatMap((p) => p.gameName ?? []), random)
               : null,
           avatarToken: drawAvatarToken(session.participants.map((p) => p.avatarToken), random),
+          avatarConfig: avatarConfig ?? undefined,
           lastSeenAt: now,
         },
       });
@@ -489,6 +618,52 @@ export async function joinGameSession(
       return { sessionId: session.id, role: "PARTICIPANT" as const, reconnected: false };
     });
   }, "Couldn't join the game. Please try again.");
+}
+
+// ---------------------------------------------------------------------------
+// Avatars
+// ---------------------------------------------------------------------------
+
+/** My saved avatar (null until I save one). */
+export async function getMyAvatar(): Promise<GameResult<{ avatar: AvatarConfig | null }>> {
+  return runGameAction(async () => {
+    const access = await requireGameAccess("games.play");
+    return { avatar: await savedAvatarOf(prisma, access.memberId) };
+  }, "Couldn't load your avatar.");
+}
+
+/** Saves my avatar for future games. Never changes the Famora profile. */
+export async function saveMyAvatar(rawInput: unknown): Promise<GameResult<{ avatar: AvatarConfig }>> {
+  return runGameAction(async () => {
+    const access = await requireGameAccess("games.play");
+    const { avatar } = saveAvatarSchema.parse(rawInput);
+    await saveAvatarFor(prisma, access.memberId, avatar);
+    return { avatar };
+  }, "Couldn't save your avatar.");
+}
+
+/**
+ * Changes my own character in a game, only while it is in the lobby. Once
+ * the game starts the snapshot is frozen. Only ever touches the caller's own
+ * participant row.
+ */
+export async function updateMyGameAvatar(rawInput: unknown): Promise<GameResult<SessionView>> {
+  return runGameAction(async () => {
+    const access = await requireGameAccess("games.play");
+    const input = updateMyGameAvatarSchema.parse(rawInput);
+    return prisma.$transaction(async (tx) => {
+      const session = await lockedSession(tx, access, input.sessionId);
+      const me = myParticipant(session, access);
+      if (!me) throw new GameError("Join this game with its code first.");
+      if (session.state !== "LOBBY") throw new GameError("Characters are locked once the game starts.");
+      if (!parseGameSettings(session.settings).avatarsEnabled)
+        throw new GameError("The host turned custom characters off for this game.");
+      await tx.quizParticipant.update({ where: { id: me.id }, data: { avatarConfig: input.avatar } });
+      if (input.saveAvatar) await saveAvatarFor(tx, access.memberId, input.avatar);
+      await publishQuizEvent(tx, session.id, QUIZ_EVENTS.PARTICIPANT_AVATAR_UPDATED, session.stateVersion);
+      return currentView(tx, access, session.id);
+    });
+  }, "Couldn't update your character.");
 }
 
 export async function leaveGameSession(rawInput: unknown): Promise<GameResult<{ sessionId: string }>> {
@@ -617,6 +792,56 @@ export async function rerollGameNamesAction(rawInput: unknown): Promise<GameResu
       return currentView(tx, access, sessionId);
     });
   }, "Couldn't re-roll the names.");
+}
+
+/**
+ * Opens or closes the lobby to new players. The host (or a games moderator)
+ * may do this at any time until the game ends, paused or not. Players who
+ * are already in the game are never affected. Repeating the current state
+ * is a no-op, so a retry after a dropped connection is safe.
+ */
+export async function setLobbyLock(rawInput: unknown): Promise<GameResult<SessionView>> {
+  return runGameAction(async () => {
+    const access = await requireGameAccess("games.play");
+    const input = lobbyLockSchema.parse(rawInput);
+    return prisma.$transaction(async (tx) => {
+      const session = await lockedSession(tx, access, input.sessionId);
+      const isHost = session.hostMemberId === access.memberId && hasPermission(access.membership, "games.host");
+      if (!isHost && !canModerateGames(access)) throw new GameError("Only the host can lock or unlock the lobby.");
+      if (isTerminal(session.state)) throw new GameError("This game has already finished.");
+      if (session.lobbyLocked === input.locked) return currentView(tx, access, session.id);
+      if (input.expectedVersion !== undefined && input.expectedVersion !== session.stateVersion)
+        throw new GameError(MOVED_ON);
+      const now = await dbNow(tx);
+      const updated = await tx.quizSession.updateMany({
+        where: { id: session.id, stateVersion: session.stateVersion },
+        data: {
+          lobbyLocked: input.locked,
+          lobbyLockedAt: input.locked ? now : null,
+          stateVersion: { increment: 1 },
+        },
+      });
+      if (updated.count === 0) throw new GameError(MOVED_ON);
+      if (!isHost)
+        await tx.auditLog.create({
+          data: {
+            familyId: access.familyId,
+            actorMemberId: access.memberId,
+            actorRole: access.internalRole,
+            action: input.locked ? "games.session.lock" : "games.session.unlock",
+            targetType: "quiz_session",
+            targetId: session.id,
+          },
+        });
+      await publishQuizEvent(
+        tx,
+        session.id,
+        input.locked ? QUIZ_EVENTS.LOBBY_LOCKED : QUIZ_EVENTS.LOBBY_UNLOCKED,
+        session.stateVersion + 1,
+      );
+      return currentView(tx, access, session.id, now);
+    });
+  }, "Couldn't change the lobby lock.");
 }
 
 /** START / REVEAL / NEXT / PAUSE / RESUME / END / CANCEL. */

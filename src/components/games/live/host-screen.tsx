@@ -22,6 +22,8 @@ import {
   Eye,
   Shrink,
   WifiOff,
+  Lock,
+  LockOpen,
 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -40,7 +42,9 @@ import { QUIZ_LANGUAGES } from "@/lib/games/constants";
 import type { HostView } from "@/lib/games/projections";
 import { leaderboardDue } from "@/lib/games/state-machine";
 import { cn } from "@/lib/utils";
-import { hostGameAction, rerollGameNamesAction, takeOverGameHost } from "@/server/actions/game-session";
+import { hostGameAction, rerollGameNamesAction, setLobbyLock, takeOverGameHost } from "@/server/actions/game-session";
+import { QuizAvatar } from "@/components/games/avatar/quiz-avatar";
+import type { PlayerCard } from "@/lib/games/projections";
 import { JoinQr } from "@/components/games/live/join-qr";
 import { SettingsPanel } from "@/components/games/live/settings-panel";
 import { playCue, unlockAudio } from "@/components/games/live/sounds";
@@ -86,6 +90,7 @@ export function HostScreen({ initial, origin }: { initial: HostView; origin: str
       {view.state === "LOBBY" ? (
         <Lobby
           view={view}
+          onLockChanged={accept}
           origin={origin}
           pending={pending}
           canControl={canControl}
@@ -114,6 +119,7 @@ export function HostScreen({ initial, origin }: { initial: HostView; origin: str
           onAction={act}
           onEnd={() => setConfirm("END")}
           onSettings={() => setSettingsOpen(true)}
+          onLockChanged={accept}
         />
       )}
 
@@ -155,6 +161,7 @@ export function HostScreen({ initial, origin }: { initial: HostView; origin: str
 
 function Lobby({
   view,
+  onLockChanged,
   origin,
   pending,
   canControl,
@@ -164,6 +171,7 @@ function Lobby({
   onReroll,
 }: {
   view: HostView;
+  onLockChanged: (view: HostView) => void;
   origin: string;
   pending: boolean;
   canControl: boolean;
@@ -202,10 +210,14 @@ function Lobby({
                 url: `${origin.replace(/^https?:\/\//, "")}/games/join`,
               })}</p>
             <p
-              className="font-mono text-[56px] font-semibold leading-none tracking-[0.12em] sm:text-[72px]"
+              className="font-mono text-[44px] font-semibold leading-none tracking-[0.1em] whitespace-nowrap min-[400px]:text-[52px] sm:text-[60px] lg:text-[52px] xl:text-[64px]"
               aria-label={t("Game code {code}", { code: view.code.split("").join(" ") })}
             >
               {formatJoinCode(view.code)}
+            </p>
+            <p className="flex items-center gap-1.5 text-[13px] text-[var(--play-stage-muted)]" aria-live="polite">
+              {view.lobby.locked ? <Lock className="size-3.5" aria-hidden /> : <LockOpen className="size-3.5" aria-hidden />}
+              {view.lobby.locked ? t("Locked: new players can't join.") : t("Open: anyone in your family can join with the code.")}
             </p>
             <div className="flex flex-wrap gap-2 pt-2">
               <button
@@ -240,7 +252,8 @@ function Lobby({
           <h2 id="players-heading" className="text-[17px] font-semibold">
             {t("Players")}{" "}<span className="text-muted-foreground">({view.playerCount})</span>
           </h2>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
+            <LobbyLockToggle view={view} onChanged={onLockChanged} />
             {random && canControl ? (
               <Button variant="outline" size="sm" onClick={onReroll} disabled={pending || view.playerCount === 0}>
                 <Dices aria-hidden /> {" "}{t("Re-roll names")}</Button>
@@ -259,11 +272,19 @@ function Lobby({
               : t("Players appear with their Famora names.")}
         </p>
         {view.players.length ? (
-          <ul className="grid gap-2 sm:grid-cols-2">
-            {view.players.map((p) => (
-              <PlayerChip key={p.participantId} player={p} subtitle={random ? identities.get(p.participantId) : t("Ready")} />
-            ))}
-          </ul>
+          view.lobby.avatarsEnabled ? (
+            <ul className="grid grid-cols-3 gap-2 min-[480px]:grid-cols-4 sm:grid-cols-5 lg:grid-cols-3 xl:grid-cols-4">
+              {view.players.map((p) => (
+                <AvatarTile key={p.participantId} player={p} subtitle={random ? identities.get(p.participantId) : undefined} />
+              ))}
+            </ul>
+          ) : (
+            <ul className="grid gap-2 sm:grid-cols-2">
+              {view.players.map((p) => (
+                <PlayerChip key={p.participantId} player={p} subtitle={random ? identities.get(p.participantId) : t("Ready")} />
+              ))}
+            </ul>
+          )
         ) : (
           <div className="flex flex-1 flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-border py-10 text-center">
             <Users className="size-7 text-muted-foreground" aria-hidden />
@@ -292,6 +313,66 @@ function Lobby({
   );
 }
 
+/**
+ * Opens or closes the game to new players (host or games moderator). Shown
+ * as a pill that says the current state, so it reads as status too.
+ */
+function LobbyLockToggle({ view, onChanged }: { view: HostView; onChanged: (view: HostView) => void }) {
+  const t = useT();
+  const [pending, start] = useTransition();
+  const locked = view.lobby.locked;
+  return (
+    <Button
+      type="button"
+      variant="outline"
+      size="sm"
+      aria-pressed={locked}
+      loading={pending}
+      className={cn(
+        "rounded-full",
+        locked && "border-[var(--play-amber)]/50 bg-[var(--play-amber-soft)] text-[var(--play-amber)] hover:bg-[var(--play-amber-soft)]/80",
+      )}
+      onClick={() =>
+        start(async () => {
+          const result = await setLobbyLock({ sessionId: view.sessionId, locked: !locked });
+          if (!result.ok) return void toast.error(t(result.error));
+          if (result.data.role === "HOST") onChanged(result.data);
+          toast.success(
+            locked ? t("Lobby open. New players can join.") : t("Lobby locked. New players can't join."),
+          );
+        })
+      }
+    >
+      {pending ? null : locked ? <Lock aria-hidden /> : <LockOpen aria-hidden />}
+      {locked ? t("Locked") : t("Open")}
+      <span className="sr-only">{locked ? t("Unlock the lobby") : t("Lock the lobby")}</span>
+    </Button>
+  );
+}
+
+/** A player's character in the host's waiting room, popping in on join. */
+function AvatarTile({ player, subtitle }: { player: PlayerCard; subtitle?: string }) {
+  const t = useT();
+  return (
+    <li className="quizora-avatar-pop flex min-w-0 flex-col items-center gap-1 rounded-2xl bg-muted/60 px-1.5 pt-2 pb-2 text-center">
+      <span className="flex h-[76px] items-end justify-center">
+        {player.avatar ? (
+          <QuizAvatar avatar={player.avatar} variant="full" className="h-full w-auto" />
+        ) : (
+          <PlayerAvatar token={player.avatarToken} imageUrl={player.avatarPath} name={player.name} size={56} />
+        )}
+      </span>
+      <span className="w-full truncate text-[13px] font-medium">{player.name}</span>
+      {subtitle ? <span className="w-full truncate text-[11px] text-muted-foreground">{subtitle}</span> : null}
+      {player.status === "DISCONNECTED" ? (
+        <span className="flex items-center gap-1 text-[11px] text-muted-foreground">
+          <WifiOff className="size-3" aria-hidden /> {t("Reconnecting")}
+        </span>
+      ) : null}
+    </li>
+  );
+}
+
 function Info({ icon: Icon, label, value }: { icon: typeof Users; label: string; value: string }) {
   return (
     <div className="space-y-0.5">
@@ -316,8 +397,10 @@ function Gameplay({
   onAction,
   onEnd,
   onSettings,
+  onLockChanged,
 }: {
   view: HostView;
+  onLockChanged: (view: HostView) => void;
   clock: ReturnType<typeof useGameSession>["clock"];
   pending: boolean;
   canControl: boolean;
@@ -467,7 +550,7 @@ function Gameplay({
         <ul className="flex flex-wrap justify-center gap-2" aria-label={t("Players")}>
           {view.players.map((p) => (
             <li key={p.participantId} className="flex items-center gap-1.5 rounded-full border border-border bg-card py-1 pr-3 pl-1 text-[12.5px]">
-              <PlayerAvatar token={p.avatarToken} imageUrl={p.avatarPath} name={p.name} size={22} />
+              <PlayerAvatar token={p.avatarToken} avatar={p.avatar} imageUrl={p.avatarPath} name={p.name} size={22} />
               {p.name}
               {p.status === "DISCONNECTED" ? <WifiOff className="size-3 text-muted-foreground" aria-label={t("Reconnecting")} /> : null}
             </li>
@@ -477,8 +560,11 @@ function Gameplay({
 
       {canControl ? (
         <div className="sticky bottom-0 z-10 -mx-3 mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-border bg-background/95 px-3 py-3 backdrop-blur sm:-mx-6 sm:px-6">
-          <Button variant="ghost" onClick={onEnd} disabled={pending}>
-            <Square aria-hidden /> {" "}{t("End game")}</Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="ghost" onClick={onEnd} disabled={pending}>
+              <Square aria-hidden /> {" "}{t("End game")}</Button>
+            <LobbyLockToggle view={view} onChanged={onLockChanged} />
+          </div>
           <div className="flex flex-wrap items-center gap-2">
             {autoNext && !view.timing.pausedAt && view.state !== "QUESTION_ACTIVE" ? (
               <span className="text-[13px] text-muted-foreground" aria-live="polite">

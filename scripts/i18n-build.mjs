@@ -65,7 +65,7 @@ for (const file of [
     if (
       ts.isCallExpression(node) &&
       ts.isIdentifier(node.expression) &&
-      node.expression.text === "t" &&
+      ["t", "tKey"].includes(node.expression.text) &&
       node.arguments.length >= 1
     ) {
       addLeaves(node.arguments[0]);
