@@ -87,12 +87,19 @@ import {
   listRecentGames,
   listMyActiveGames,
   getResults,
+  listQuizCategories,
+  signQuizImages,
 } from "@/server/queries/games";
 import {
   saveQuiz,
   setQuizPublished,
   duplicateQuiz,
   deleteQuiz,
+  createQuizCategory,
+  deleteQuizCategory,
+  getQuizSharing,
+  saveQuizSharing,
+  uploadQuizImage,
 } from "@/server/actions/games";
 import {
   createGameSession,
@@ -250,8 +257,31 @@ async function handle(request: NextRequest, context: Context) {
         }
         if (resource === "games") {
           const target = path[1];
-          if (target === "library") return json({ items: await listQuizLibrary() });
-          if (target === "quiz" && path[2]) return json(await getQuiz(path[2], "preview"));
+          if (target === "library") {
+            const params = request.nextUrl.searchParams;
+            return json({
+              items: await listQuizLibrary({
+                search: params.get("search") ?? undefined,
+                category: params.get("category") ?? undefined,
+              }),
+            });
+          }
+          // A quiz's page (preview) or the builder's copy with its answers
+          // (edit: creator or moderator only), with short-lived image links.
+          if ((target === "quiz" || target === "edit") && path[2]) {
+            const quiz = await getQuiz(path[2], target === "edit" ? "edit" : "preview");
+            const images = await signQuizImages([
+              quiz.coverImagePath,
+              ...quiz.questions.map((q) => q.imagePath),
+            ]);
+            return json({ ...quiz, images });
+          }
+          if (target === "categories") return json(await listQuizCategories());
+          if (target === "sharing" && path[2]) {
+            const result = await getQuizSharing(path[2]);
+            if (!result.ok) return json({ error: t(result.error) }, 400);
+            return json(result.data);
+          }
           if (target === "recent") return json({ items: await listRecentGames(), active: await listMyActiveGames() });
           if (target === "session" && path[2]) {
             const result = await syncGameSession({ sessionId: path[2] });
@@ -433,6 +463,12 @@ async function handle(request: NextRequest, context: Context) {
           return json(await saveProfile(await formBody(request)));
         if (resource === "preferences")
           return json(await savePreferences(id, await formBody(request)));
+        // A quiz cover or question image (PNG, JPEG, WebP or GIF, 4 MB).
+        if (resource === "games-image") {
+          const result = await uploadQuizImage(await formBody(request));
+          if (!result.ok) return json({ error: t(result.error) }, 400);
+          return json(result.data);
+        }
         if (resource === "chat-upload") {
           const form = await formBody(request);
           const file = form.get("file");
@@ -469,11 +505,22 @@ async function handle(request: NextRequest, context: Context) {
           const target = input.id ?? "";
           let result: unknown;
           switch (action) {
+            // value: "draft" (keep as a draft), "publish" (check every rule,
+            // then publish) or "save" (keep the current status; the default).
             case "game-quiz-create":
-              result = await saveQuiz(null, data, "save");
+            case "game-quiz-update": {
+              const intent = z.enum(["draft", "publish", "save"]).catch("save").parse(value || "save");
+              result = await saveQuiz(action === "game-quiz-create" ? null : target, data, intent);
               break;
-            case "game-quiz-update":
-              result = await saveQuiz(target, data, "save");
+            }
+            case "game-quiz-sharing-save":
+              result = await saveQuizSharing(target, data.rules ?? data);
+              break;
+            case "game-category-create":
+              result = await createQuizCategory(typeof data.name === "string" ? data.name : value);
+              break;
+            case "game-category-delete":
+              result = await deleteQuizCategory(target);
               break;
             case "game-quiz-publish":
               result = await setQuizPublished(target, data.published === true);

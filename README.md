@@ -160,8 +160,11 @@ npm run android:apk
 The standalone APK is written to `artifacts/Famora.apk`; Metro is not required
 to open it. Android Studio's SDK and Java runtime must be installed. See
 [mobile/README.md](mobile/README.md) for prerequisites, server configuration,
-device tests and release signing. The default APK uses a development signing
-key and is suitable for installation/testing, not Play Store distribution.
+device tests and release signing. Release APKs must be signed with Famora's
+private key: set `FAMORA_RELEASE_STORE_FILE`, `FAMORA_RELEASE_STORE_PASSWORD`,
+`FAMORA_RELEASE_KEY_ALIAS` and `FAMORA_RELEASE_KEY_PASSWORD` first. Test
+builds (`npm run android:apk:debug`, `artifacts/Famora-debug.apk`) use the
+public development key and must not be distributed.
 
 ## Testing & CI
 

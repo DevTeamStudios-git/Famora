@@ -15,7 +15,10 @@ import { serverAddress } from './model';
 import type {
   AppSession,
   GameRealtimeSignal,
+  GameCategories,
   GameQuiz,
+  GameQuizDetail,
+  QuizSharing,
   GameSessionView,
   GameResults,
 } from './types';
@@ -37,6 +40,7 @@ type Client = {
     action: string,
     id?: string,
     data?: Record<string, unknown>,
+    value?: string,
   ) => Promise<T>;
   /**
    * Listens for a game's payload-light signals on its private channel, and
@@ -48,8 +52,21 @@ type Client = {
     onSignal: (signal: GameRealtimeSignal) => void,
   ) => () => void;
   games: {
-    library: () => Promise<{ items: GameQuiz[] }>;
-    quiz: (quizId: string) => Promise<GameQuiz & { questions: unknown[] }>;
+    library: (filter?: {
+      search?: string;
+      category?: string;
+    }) => Promise<{ items: GameQuiz[] }>;
+    quiz: (quizId: string) => Promise<GameQuizDetail>;
+    /** The builder's copy, with the answers (creator or moderator only). */
+    edit: (quizId: string) => Promise<GameQuizDetail>;
+    categories: () => Promise<GameCategories>;
+    sharing: (quizId: string) => Promise<QuizSharing>;
+    /** Uploads a cover or question image; resolves with its path and a link. */
+    uploadImage: (file: {
+      uri: string;
+      name: string;
+      type: string;
+    }) => Promise<{ path: string; url: string }>;
     recent: () => Promise<{ items: unknown[]; active: unknown[] }>;
     session: (sessionId: string) => Promise<GameSessionView>;
     results: (sessionId: string) => Promise<GameResults>;
@@ -66,6 +83,8 @@ export class ApiError extends Error {
     readonly status: number,
     /** A stable code for failures with their own screen (e.g. LOCKED). */
     readonly reason?: string,
+    /** Publish problems a quiz still has (questionIndex, field, message…). */
+    readonly issues?: unknown[],
   ) {
     super(message);
   }
@@ -150,6 +169,7 @@ export function ClientProvider({ children }: { children: React.ReactNode }) {
               : 'Could not complete the request.',
             response.status,
             typeof result.reason === 'string' ? result.reason : undefined,
+            Array.isArray(result.issues) ? result.issues : undefined,
           );
         }
         return result as T;
@@ -399,11 +419,16 @@ export function ClientProvider({ children }: { children: React.ReactNode }) {
     );
   };
   const gameAction = useCallback(
-    <T,>(action: string, id?: string, data?: Record<string, unknown>) =>
+    <T,>(
+      action: string,
+      id?: string,
+      data?: Record<string, unknown>,
+      value?: string,
+    ) =>
       api<T>('action', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action, id, data }),
+        body: JSON.stringify({ action, id, data, value }),
       }),
     [api],
   );
@@ -440,11 +465,30 @@ export function ClientProvider({ children }: { children: React.ReactNode }) {
     [],
   );
   const games = {
-    library: () => api<{ items: GameQuiz[] }>('games/library'),
+    library: (filter: { search?: string; category?: string } = {}) => {
+      const query = new URLSearchParams();
+      if (filter.search?.trim()) query.set('search', filter.search.trim());
+      if (filter.category) query.set('category', filter.category);
+      const suffix = query.toString();
+      return api<{ items: GameQuiz[] }>(
+        `games/library${suffix ? `?${suffix}` : ''}`,
+      );
+    },
     quiz: (quizId: string) =>
-      api<GameQuiz & { questions: unknown[] }>(
-        `games/quiz/${encodeURIComponent(quizId)}`,
-      ),
+      api<GameQuizDetail>(`games/quiz/${encodeURIComponent(quizId)}`),
+    edit: (quizId: string) =>
+      api<GameQuizDetail>(`games/edit/${encodeURIComponent(quizId)}`),
+    categories: () => api<GameCategories>('games/categories'),
+    sharing: (quizId: string) =>
+      api<QuizSharing>(`games/sharing/${encodeURIComponent(quizId)}`),
+    uploadImage: (file: { uri: string; name: string; type: string }) => {
+      const form = new FormData();
+      form.append('file', file as unknown as Blob);
+      return api<{ path: string; url: string }>('games-image', {
+        method: 'POST',
+        body: form,
+      });
+    },
     recent: () => api<{ items: unknown[]; active: unknown[] }>('games/recent'),
     session: (sessionId: string) =>
       api<GameSessionView>(`games/session/${encodeURIComponent(sessionId)}`),

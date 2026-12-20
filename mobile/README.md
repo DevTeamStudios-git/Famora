@@ -23,7 +23,7 @@ For the local Android emulator, use `http://10.0.2.2:3100`. HTTP is allowed only
 
 The APK contains arm64 and x86_64 native libraries by default. Override `FAMORA_ANDROID_ARCHS` with a comma-separated subset of `arm64-v8a,x86_64,armeabi-v7a,x86` when needed.
 
-This development APK is signed with the repository's development key. Before Play Store distribution, configure a private release signing key and update the application version. Keep that key and its passwords outside source control.
+`npm run android:apk` builds a release APK and refuses to run without Famora's private signing key, given as environment variables: `FAMORA_RELEASE_STORE_FILE` (path to the keystore), `FAMORA_RELEASE_STORE_PASSWORD`, `FAMORA_RELEASE_KEY_ALIAS` and `FAMORA_RELEASE_KEY_PASSWORD`. Keep the keystore and its passwords outside source control and back the keystore up: updates must be signed with the same key. `npm run android:apk:debug` builds a test APK signed with the public development key; never distribute it.
 
 The Android bridge stores authentication sessions encrypted using an AES/GCM key held by Android Keystore. File selection uses Android's document picker, downloads use DownloadManager, voice messages use MediaRecorder, and date/time selection uses Android dialogs. Google sign-in uses PKCE and the `famora://auth/callback` deep link; authorization remains enforced by the server.
 
@@ -33,7 +33,7 @@ For a standalone debug build suitable for instrumentation:
 npm run android:apk:debug
 ```
 
-Native device tests require a running emulator or connected Android development device:
+Native device tests require a running emulator or connected Android development device (on an emulator with little free storage, build only its architecture: `FAMORA_ANDROID_ARCHS=x86_64`; the signed-in tests expect portrait orientation):
 
 ```powershell
 node scripts/android-apk.mjs --debug --instrumentation

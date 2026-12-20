@@ -46,6 +46,7 @@ These checks do not imply that every planned feature below has been implemented.
 | Search         | Permission-aware search across tasks, family/private notes, recipes, files, contacts and events                                                                                                                     |
 | Agenda         | Day/week/month/year/agenda views, range loading, CRUD, categories, recurrence, RSVP, checklist, comments, file references, overlap layout, dragging/resizing one-off events, optimistic moves and version conflicts |
 | Settings       | Profile/avatar, persisted appearance/accessibility, chat behavior, privacy, date formats, sorting, starting page, calendar default, account information, global sign-out                                            |
+| Playroom      | Quizora family quizzes on web and Android: library, builder (single choice, true/false, multiple select, images, timers, points, reordering, previews, publish checks, sharing), live games with characters, a lobby lock, leaderboards and results |
 | Administration | Whitelist, member access, roles, permission overrides, tool flags, family settings, chat restrictions, audit history and aggregate counts                                                                           |
 
 Every new server mutation validates inputs and resolves current membership and

@@ -133,6 +133,33 @@ export function GamesHome({
       ))}
     </Card>
   ) : null;
+  const quizzes = (
+    <Card>
+      <Label style={styles.sectionTitle}>{t('Quizzes')}</Label>
+      <Label muted>
+        {t('Browse your family’s quizzes, or build a new one.')}
+      </Label>
+      <View style={{ flexDirection: 'row', gap: 10, flexWrap: 'wrap' }}>
+        <Button
+          secondary
+          testID="games-library"
+          style={{ flexGrow: 1 }}
+          onPress={() => navigate({ name: 'game-library' })}
+        >
+          {t('Quiz library')}
+        </Button>
+        {can('games.create') ? (
+          <Button
+            testID="games-create"
+            style={{ flexGrow: 1 }}
+            onPress={() => navigate({ name: 'game-quiz-edit' })}
+          >
+            {t('Create quiz')}
+          </Button>
+        ) : null}
+      </View>
+    </Card>
+  );
   const hosting = can('games.host') ? (
     <Card>
       <Label style={styles.sectionTitle}>{t('Host a quiz')}</Label>
@@ -149,7 +176,7 @@ export function GamesHome({
         />
       ))}
       {!library.length && !loading ? (
-        <Label muted>{t('Publish a quiz on the web to host it here.')}</Label>
+        <Label muted>{t('Publish a quiz to host it here.')}</Label>
       ) : null}
     </Card>
   ) : null;
@@ -192,6 +219,7 @@ export function GamesHome({
           <View style={{ flex: 1, gap: 16 }}>
             {joinCard}
             {continuing}
+            {quizzes}
           </View>
           <View style={{ flex: 1, gap: 16 }}>
             {hosting}
@@ -202,6 +230,7 @@ export function GamesHome({
         <>
           {joinCard}
           {continuing}
+          {quizzes}
           {hosting}
           {history}
         </>

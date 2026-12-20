@@ -39,6 +39,8 @@ import {
 import type { Route } from './types';
 import { GamesHome, JoinGame } from './games/screens';
 import { GameResults, GameScreen } from './games/live';
+import { QuizLibrary, QuizPage } from './games/library';
+import { QuizBuilder } from './games/builder';
 
 import { t, useLocale } from './i18n';
 export default function Famora() {
@@ -177,6 +179,34 @@ export default function Famora() {
             key={route.id}
             id={route.id}
             replace={replace}
+            setBackGuard={setBackGuard}
+          />
+        ) : (
+          <Unavailable />
+        );
+      case 'game-library':
+        return permitted('games.read', 'games') ? (
+          <QuizLibrary navigate={navigate} />
+        ) : (
+          <Unavailable />
+        );
+      case 'game-quiz':
+        return route.id && permitted('games.read', 'games') ? (
+          <QuizPage
+            key={route.id}
+            id={route.id}
+            navigate={navigate}
+            replace={replace}
+            back={back}
+          />
+        ) : (
+          <Unavailable />
+        );
+      case 'game-quiz-edit':
+        return permitted('games.create', 'games') ? (
+          <QuizBuilder
+            key={route.id ?? 'new'}
+            id={route.id}
             setBackGuard={setBackGuard}
           />
         ) : (

@@ -1,7 +1,7 @@
 // Quizora avatar catalog: every option a player can pick, as data.
 //
 // This folder is pure TypeScript with no imports outside it, so the Android
-// app can use an exact copy (scripts/avatar-mobile.mjs writes
+// app can use an exact copy (scripts/shared-mobile.mjs writes
 // mobile/src/avatar/). Adding a cosmetic means adding an entry here and its
 // drawing in render.ts; validation, randomizing and the editors pick it up.
 //

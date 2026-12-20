@@ -338,4 +338,126 @@ test.describe.serial("native bearer API", () => {
       await action(host, "game-quiz-delete", quizId);
     }
   });
+
+  test("builds a quiz through the bearer API: draft, image, category, publish checks, sharing", async ({
+    request,
+  }) => {
+    const { session, memberSession } = await fixture();
+    const owner = session.access_token,
+      member = memberSession.access_token;
+    const action = (token: string, name: string, id?: string, data?: object, value?: string) =>
+      request.post("/api/mobile/action", {
+        headers: headersFor(token),
+        data: { action: name, id, data, value },
+      });
+    // A 1×1 PNG, uploaded the way the app does (multipart, field "file").
+    const png = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==",
+      "base64",
+    );
+    const upload = await request.post("/api/mobile/games-image", {
+      headers: headersFor(owner),
+      multipart: { file: { name: "cover.png", mimeType: "image/png", buffer: png } },
+    });
+    expect(upload.ok()).toBeTruthy();
+    const image = await upload.json();
+    expect(image.path).toMatch(/\/quizzes\/[0-9a-f-]{36}\.png$/);
+    // A file that only claims to be an image is refused.
+    const fake = await request.post("/api/mobile/games-image", {
+      headers: headersFor(owner),
+      multipart: { file: { name: "x.png", mimeType: "image/png", buffer: Buffer.from("not an image") } },
+    });
+    expect(fake.status()).toBe(400);
+
+    const categoryName = `Cousins ${randomUUID().slice(0, 8)}`;
+    let response = await action(owner, "game-category-create", undefined, { name: categoryName });
+    expect(response.ok()).toBeTruthy();
+    const categories = await body(request, "games/categories", owner);
+    const custom = categories.custom.find((c: { name: string }) => c.name === categoryName);
+    expect(custom).toMatchObject({ canDelete: true });
+
+    const title = `Native builder ${randomUUID()}`;
+    const draft = {
+      title,
+      description: null,
+      category: categoryName,
+      language: "en",
+      coverImagePath: image.path,
+      accentColor: "teal",
+      questions: [
+        {
+          type: "MULTIPLE_SELECT",
+          prompt: "Which are planets?",
+          explanation: "Pluto was reclassified in 2006.",
+          imagePath: null,
+          timeLimitSeconds: 45,
+          points: 500,
+          options: [
+            { text: "Mars", isCorrect: true },
+            { text: "Pluto", isCorrect: false },
+            { text: "", isCorrect: true },
+          ],
+        },
+      ],
+    };
+    // An incomplete quiz saves as a draft but can't be published.
+    response = await action(owner, "game-quiz-create", undefined, draft, "draft");
+    expect(response.ok()).toBeTruthy();
+    const created = await response.json();
+    expect(created.status).toBe("DRAFT");
+    const quizId = created.id as string;
+    try {
+      response = await action(owner, "game-quiz-update", quizId, draft, "publish");
+      expect(response.status()).toBe(400);
+      const refused = await response.json();
+      expect(refused.issues).toEqual([
+        expect.objectContaining({ questionIndex: 0, field: "options" }),
+      ]);
+
+      // The builder's copy has the answers and a link for the cover.
+      const editing = await body(request, `games/edit/${quizId}`, owner);
+      expect(editing.includesAnswers).toBe(true);
+      expect(editing.questions[0].options[0]).toMatchObject({ text: "Mars", isCorrect: true });
+      expect(editing.images[image.path]).toMatch(/^https:\/\//);
+      // Someone else can't open it for editing, and doesn't see the draft.
+      response = await request.get(`/api/mobile/games/edit/${quizId}`, { headers: headersFor(member) });
+      expect(response.status()).toBe(400);
+      const theirs = await body(request, "games/library", member);
+      expect(theirs.items.some((q: { id: string }) => q.id === quizId)).toBe(false);
+
+      const fixed = {
+        ...draft,
+        questions: [
+          {
+            ...draft.questions[0],
+            id: editing.questions[0].id,
+            options: [...draft.questions[0].options.slice(0, 2), { text: "Venus", isCorrect: true }],
+          },
+        ],
+      };
+      response = await action(owner, "game-quiz-update", quizId, fixed, "publish");
+      expect(response.ok()).toBeTruthy();
+      expect((await response.json()).status).toBe("PUBLISHED");
+      const found = await body(request, `games/library?search=${encodeURIComponent(title)}`, member);
+      expect(found.items).toEqual([expect.objectContaining({ id: quizId, accentColor: "teal" })]);
+      // Members see the questions but never the answers on the quiz page.
+      const page = await body(request, `games/quiz/${quizId}`, member);
+      expect(page.includesAnswers).toBe(false);
+      expect(page.questions[0].options[0].isCorrect).toBeUndefined();
+
+      // Sharing: keep hosting to the owner.
+      const sharing = await body(request, `games/sharing/${quizId}`, owner);
+      response = await action(owner, "game-quiz-sharing-save", quizId, {
+        rules: { ...sharing.rules, HOST: { scope: "OWNER", memberIds: [] } },
+      });
+      expect(response.ok()).toBeTruthy();
+      const hidden = await body(request, `games/quiz/${quizId}`, member);
+      expect(hidden.canHost).toBe(false);
+      response = await request.get(`/api/mobile/games/sharing/${quizId}`, { headers: headersFor(member) });
+      expect(response.status()).toBe(400);
+    } finally {
+      await action(owner, "game-quiz-delete", quizId);
+      await action(owner, "game-category-delete", custom.id);
+    }
+  });
 });

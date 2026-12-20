@@ -10,6 +10,8 @@
 | `src/lib/realtime/`       | Channel naming (`family:{id}:...`), activity types, typing payloads.                                                                                |
 | `src/lib/validation/`     | Zod schemas — runtime validation, never trust types.                                                                                                |
 | `src/server/queries/`     | Server-only data access (family + features).                                                                                                        |
+| `src/lib/games/`          | Quizora (Famora Play): settings, scoring, state machine, quiz permissions; `avatar/` and `builder/` are framework-free and copied into the Android app by `scripts/shared-mobile.mjs`. |
+| `src/server/games/`       | Game access checks, session loading and per-viewer projections (host, player, results).                                                         |
 | `src/components/ui/`      | Radix + Tailwind primitives (shadcn-style kit).                                                                                                     |
 | `src/app/(family)/`       | Authenticated family shell + access gate.                                                                                                           |
 | `src/app/admin/`          | Admin Panel, guarded by `admin_panel.access` (server-side).                                                                                         |

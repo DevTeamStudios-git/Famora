@@ -178,14 +178,62 @@ export type GameQuiz = {
   category: string;
   categoryLabel: string;
   language: string;
+  accentColor?: string | null;
+  coverImagePath?: string | null;
   status: 'DRAFT' | 'PUBLISHED' | 'ARCHIVED';
+  creatorName?: string;
+  isMine?: boolean;
   questionCount: number;
   estimatedSeconds: number;
+  completedSessions?: number;
+  lastPlayedAt?: string | null;
   updatedAt: string;
   canEdit: boolean;
   canDelete: boolean;
   canHost: boolean;
   canPreview: boolean;
+  canDuplicate?: boolean;
+  canManage?: boolean;
+};
+/** A quiz's questions as its page (or the builder) sees them. */
+export type GameQuizQuestion = {
+  id: string;
+  type: 'SINGLE_CHOICE' | 'TRUE_FALSE' | 'MULTIPLE_SELECT';
+  prompt: string;
+  explanation: string | null;
+  imagePath: string | null;
+  timeLimitSeconds: number;
+  points: number;
+  position: number;
+  options: { id: string; text: string; position: number; isCorrect?: boolean }[];
+};
+export type GameQuizDetail = GameQuiz & {
+  includesAnswers: boolean;
+  questions: GameQuizQuestion[];
+  /** Short-lived links for the cover and question images, by storage path. */
+  images: Record<string, string>;
+};
+export type GameCategories = {
+  builtIn: { key: string; label: string }[];
+  custom: { id: string; name: string; canDelete: boolean }[];
+};
+export type QuizScope = 'EVERYONE' | 'OWNER' | 'CUSTOM';
+export type QuizSharingAction =
+  | 'VIEW'
+  | 'PREVIEW'
+  | 'HOST'
+  | 'DUPLICATE'
+  | 'EDIT'
+  | 'MANAGE';
+export type QuizSharingRules = Record<
+  QuizSharingAction,
+  { scope: QuizScope; memberIds: string[] }
+>;
+export type QuizSharing = {
+  quizId: string;
+  ownerName: string;
+  rules: QuizSharingRules;
+  members: { id: string; name: string; avatarUrl: string | null }[];
 };
 export type GameLibrary = { items: GameQuiz[] };
 export type GameSettings = {

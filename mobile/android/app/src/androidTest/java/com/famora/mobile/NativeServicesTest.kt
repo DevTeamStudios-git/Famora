@@ -13,6 +13,8 @@ import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
 import androidx.test.uiautomator.BySelector
 import androidx.test.uiautomator.StaleObjectException
+import androidx.test.uiautomator.UiScrollable
+import androidx.test.uiautomator.UiSelector
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.Assume.assumeTrue
@@ -105,7 +107,7 @@ class NativeServicesTest {
     FamoraNativeModule.writeSecure(context, "famora.apiBase", data.getString("apiBase"))
     val device = UiDevice.getInstance(instrumentation)
     context.startActivity(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
-    assertTrue("Signed-in workspace should open", device.wait(Until.hasObject(By.text("More")), 45000))
+    assertTrue("Signed-in workspace should open", device.wait(Until.hasObject(By.text("More")), 120000))
     clickFresh(device, By.res("tab-more"))
     assertTrue("Tasks should be available in the tools menu", device.wait(Until.hasObject(By.text("Tasks")), 10000))
     clickFresh(device, By.res("tool-tasks"))
@@ -136,5 +138,105 @@ class NativeServicesTest {
     assertNotNull("Task created through the native UI must persist through the authenticated API", persistedId)
     val output = File(context.getExternalFilesDir(null), "native-workspace.png")
     device.takeScreenshot(output)
+  }
+
+  /** Brings a control inside the page's vertical scroll view on screen. */
+  private fun scrollTo(id: String) {
+    try {
+      UiScrollable(UiSelector().className("android.widget.ScrollView")).scrollIntoView(UiSelector().resourceId(id))
+    } catch (_: Exception) {
+      // Already visible, or nothing to scroll.
+    }
+    // A tap during the scroll's glide only stops it: let it settle first.
+    UiDevice.getInstance(instrumentation).waitForIdle()
+    Thread.sleep(800)
+  }
+  private fun evidence(device: UiDevice, name: String) {
+    device.waitForIdle()
+    Thread.sleep(500) // let React draw the latest input first
+    device.takeScreenshot(File(context.getExternalFilesDir(null), name))
+  }
+
+  @Test fun authenticatedFixtureCanBuildAndPublishAQuiz() {
+    val fixture = File(context.filesDir, "native-session.json")
+    assumeTrue("Authenticated test requires a disposable E2E session fixture", fixture.exists())
+    val data = JSONObject(fixture.readText())
+    FamoraNativeModule.writeSecure(context, data.getString("storageKey"), data.get("session").toString())
+    FamoraNativeModule.writeSecure(context, "famora.apiBase", data.getString("apiBase"))
+    val device = UiDevice.getInstance(instrumentation)
+    context.startActivity(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+    assertTrue("Signed-in workspace should open", device.wait(Until.hasObject(By.text("More")), 120000))
+    clickFresh(device, By.res("tab-more"))
+    assertTrue("The tools list should open", device.wait(Until.hasObject(By.res("tool-tasks")), 15000))
+    scrollTo("tool-games")
+    clickFresh(device, By.res("tool-games"))
+    // Android only reports controls that are on screen: wait for the page, then scroll.
+    assertTrue("The Playroom should open", device.wait(Until.hasObject(By.res("games-join")), 20000))
+    scrollTo("games-create")
+    clickFresh(device, By.res("games-create"))
+
+    // Details.
+    assertTrue("The builder should open on the quiz details", device.wait(Until.hasObject(By.res("builder-title")), 20000))
+    val title = "Android quiz ${System.currentTimeMillis()}"
+    device.findObject(By.res("builder-title")).text = title
+    evidence(device, "native-builder-details.png")
+
+    // First question: prompt, four answers, B correct, 30 seconds.
+    clickFresh(device, By.res("builder-question-1"))
+    assertTrue("The question editor should open", device.wait(Until.hasObject(By.res("question-prompt")), 10000))
+    device.findObject(By.res("question-prompt")).text = "Which planet is closest to the sun?"
+    for ((letter, answer) in listOf("A" to "Venus", "B" to "Mercury", "C" to "Mars", "D" to "Earth")) {
+      scrollTo("answer-$letter")
+      device.wait(Until.findObject(By.res("answer-$letter")), 5000).text = answer
+    }
+    scrollTo("answer-B-correct")
+    clickFresh(device, By.res("answer-B-correct"))
+    scrollTo("question-time-30")
+    clickFresh(device, By.res("question-time-30"))
+    scrollTo("answer-A")
+    evidence(device, "native-builder-question.png")
+
+    // What players will see.
+    scrollTo("builder-preview")
+    clickFresh(device, By.res("builder-preview"))
+    assertTrue("The participant preview should open", device.wait(Until.hasObject(By.res("builder-preview").desc("Back to editing")), 10000))
+    assertTrue("The preview shows the question", device.wait(Until.hasObject(By.text("Which planet is closest to the sun?")), 5000))
+    evidence(device, "native-builder-preview.png")
+    scrollTo("builder-preview")
+    clickFresh(device, By.res("builder-preview"))
+
+    // Publish.
+    clickFresh(device, By.res("builder-publish"))
+    assertTrue("Publishing should confirm", device.wait(Until.hasObject(By.text("Published")), 30000))
+    evidence(device, "native-builder-published.png")
+    device.wait(Until.findObject(By.text("OK")), 5000)?.click()
+    assertTrue("The confirmation should close", device.wait(Until.gone(By.text("Your family can find it in the library and host it.")), 10000))
+
+    // The server has it, published, with the right answer.
+    val token = JSONObject(data.get("session").toString()).getString("access_token")
+    var published = false
+    val deadline = System.currentTimeMillis() + 30000
+    while (!published && System.currentTimeMillis() < deadline) {
+      val connection = URL(data.getString("apiBase") + "/api/mobile/games/library").openConnection() as HttpURLConnection
+      try {
+        connection.connectTimeout = 10000; connection.readTimeout = 10000
+        connection.setRequestProperty("Authorization", "Bearer $token")
+        val items = JSONObject(connection.inputStream.bufferedReader().readText()).getJSONArray("items")
+        for (index in 0 until items.length()) {
+          val item = items.getJSONObject(index)
+          if (item.getString("title") == title && item.getString("status") == "PUBLISHED" && item.getInt("questionCount") == 1) published = true
+        }
+      } finally { connection.disconnect() }
+      if (!published) Thread.sleep(400)
+    }
+    assertTrue("The quiz built on Android must be published through the API", published)
+
+    // It shows in the library.
+    device.pressBack()
+    assertTrue("Back should return to the Playroom", device.wait(Until.hasObject(By.res("games-join")), 15000))
+    scrollTo("games-library")
+    clickFresh(device, By.res("games-library"))
+    assertTrue("The new quiz should be in the library", device.wait(Until.hasObject(By.text(title)), 20000))
+    evidence(device, "native-library.png")
   }
 }

@@ -11,8 +11,8 @@ const sdk = [process.env.ANDROID_HOME, process.env.ANDROID_SDK_ROOT,
   process.env.HOME && path.join(process.env.HOME, 'Android', 'Sdk')].filter(Boolean).find(candidate => existsSync(path.join(candidate, 'platform-tools')));
 if (!sdk) throw new Error('Android SDK not found. Set ANDROID_HOME.');
 const adb = path.join(sdk, 'platform-tools', process.platform === 'win32' ? 'adb.exe' : 'adb');
-function command(args, {allowFailure = false, quiet = false, input} = {}) {
-  const result = spawnSync(adb, args, {cwd: root, input, encoding: 'utf8', timeout: 180000});
+function command(args, {allowFailure = false, quiet = false, input, timeout = 180000} = {}) {
+  const result = spawnSync(adb, args, {cwd: root, input, encoding: 'utf8', timeout});
   if (!quiet && result.stdout) process.stdout.write(result.stdout);
   if (!quiet && result.stderr) process.stderr.write(result.stderr);
   if (!allowFailure && (result.error || result.status !== 0)) throw result.error ?? new Error(`adb failed: ${args[0]}`);
@@ -26,8 +26,9 @@ const run = (args, options) => command(['-s', serial, ...args], options);
 const appApk = path.join(root, 'mobile/android/app/build/outputs/apk/debug/app-debug.apk');
 const testApk = path.join(root, 'mobile/android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk');
 if (!existsSync(appApk) || !existsSync(testApk)) throw new Error('Build the app and instrumentation APK first: node scripts/android-apk.mjs --debug --instrumentation');
-run(['install', '-r', '-t', appApk]);
-run(['install', '-r', '-t', testApk]);
+// A ~100 MB debug APK can take minutes to install on a cold emulator.
+run(['install', '-r', '-t', appApk], {timeout: 600000});
+run(['install', '-r', '-t', testApk], {timeout: 600000});
 run(['shell', 'pm', 'clear', 'com.famora.mobile']);
 const fixture = path.join(root, 'test-results', 'native-session.json');
 try {
@@ -39,15 +40,22 @@ try {
     // Stream directly into private app storage. Never place credentials in shared /sdcard or /tmp.
     run(['shell', '-T', "run-as com.famora.mobile sh -c 'umask 077; cat > files/native-session.json'"], {input: readFileSync(fixture), quiet: true});
   }
-  const className = 'com.famora.mobile.NativeServicesTest' + (authenticated ? '#authenticatedFixtureCanNavigateNativeWorkspace' : '');
-  const result = run(['shell', 'am', 'instrument', '-w', '-r', '-e', 'class', className, 'com.famora.mobile.test/androidx.test.runner.AndroidJUnitRunner']);
+  const suite = 'com.famora.mobile.NativeServicesTest';
+  const className = authenticated
+    ? [`${suite}#authenticatedFixtureCanNavigateNativeWorkspace`, `${suite}#authenticatedFixtureCanBuildAndPublishAQuiz`].join(',')
+    : suite;
+  const result = run(['shell', 'am', 'instrument', '-w', '-r', '-e', 'class', className, 'com.famora.mobile.test/androidx.test.runner.AndroidJUnitRunner'], {timeout: 900000});
   mkdirSync(path.join(root, 'test-results'), {recursive: true});
   run(['pull', '/sdcard/Android/data/com.famora.mobile/files/native-last.png', path.join(root, 'test-results', 'android-last.png')], {allowFailure: true});
   run(['pull', '/sdcard/Android/data/com.famora.mobile/files/native-hierarchy.xml', path.join(root, 'test-results', 'android-hierarchy.xml')], {allowFailure: true});
   if (/FAILURES!!!|INSTRUMENTATION_FAILED|Process crashed|INSTRUMENTATION_CODE: 0|shortMsg=/.test(result) || !/OK \(\d+ tests?\)/.test(result))
     throw new Error('Android instrumentation did not pass.');
   mkdirSync(path.join(root, 'test-results'), {recursive: true});
-  run(['pull', '/sdcard/Android/data/com.famora.mobile/files/' + (authenticated ? 'native-workspace.png' : 'native-launch.png'), path.join(root, 'test-results', authenticated ? 'android-workspace.png' : 'android-launch.png')], {allowFailure: true});
+  const shots = authenticated
+    ? ['native-workspace.png', 'native-builder-details.png', 'native-builder-question.png', 'native-builder-preview.png', 'native-builder-published.png', 'native-library.png']
+    : ['native-launch.png'];
+  for (const shot of shots)
+    run(['pull', `/sdcard/Android/data/com.famora.mobile/files/${shot}`, path.join(root, 'test-results', shot.replace(/^native-/, 'android-'))], {allowFailure: true, quiet: true});
 } finally {
   // Keep disposable test credentials out of the emulator after the test.
   run(['shell', 'pm', 'clear', 'com.famora.mobile'], {allowFailure: true, quiet: true});
