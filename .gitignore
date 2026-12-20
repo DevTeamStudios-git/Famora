@@ -54,3 +54,8 @@ next-env.d.ts
 
 # Local database and storage backups (contain user data; never commit)
 /DB_Backups/
+
+# Release signing keys: never commit (see mobile/README.md)
+*.jks
+*.keystore
+!mobile/android/app/debug.keystore
