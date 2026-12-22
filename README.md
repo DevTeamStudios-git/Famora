@@ -115,6 +115,7 @@ and only approved emails are provisioned a `User` + `FamilyMember` row.
 
 Implemented workflows, verification and remaining release requirements are
 documented in [docs/feature-status.md](docs/feature-status.md).
+Current status and remaining work: [HANDOFF.md](HANDOFF.md).
 
 ```
 prisma/schema.prisma       # domain model (canonical with /supabase)
