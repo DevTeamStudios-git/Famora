@@ -12,7 +12,10 @@ import {
 import { useClient } from '../client';
 import {
   OPTION_LABELS,
-  QUESTION_TYPE_LABELS,
+  SLIDE_FACTS,
+  isChoice,
+  isScored,
+  takesAnswers,
   categoryLabel,
   quizAccent,
   tKey,
@@ -707,15 +710,23 @@ export function QuizPage({
           >
             <Text style={{ color: c.muted, fontSize: 13 * c.fontScale }}>
               {[
-                t('Question {number}', { number: index + 1 }),
-                t(QUESTION_TYPE_LABELS[question.type]),
-                `${question.timeLimitSeconds}s`,
-                question.points ? t('{points} points', { points: question.points }) : t('No points'),
-              ].join(' · ')}
+                t('Slide {number}', { number: index + 1 }),
+                t(SLIDE_FACTS[question.type].label),
+                takesAnswers(question.type) ? `${question.timeLimitSeconds}s` : '',
+                isScored(question.type)
+                  ? question.points
+                    ? t('{points} points', { points: question.points })
+                    : t('No points')
+                  : '',
+              ]
+                .filter(Boolean)
+                .join(' · ')}
             </Text>
-            <Text style={{ color: c.text, fontSize: 16 * c.fontScale, fontWeight: '500' }}>
-              {question.prompt}
-            </Text>
+            {question.prompt ? (
+              <Text style={{ color: c.text, fontSize: 16 * c.fontScale, fontWeight: '500' }}>
+                {question.prompt}
+              </Text>
+            ) : null}
             {image ? (
               <Image
                 source={{ uri: image }}
@@ -740,13 +751,13 @@ export function QuizPage({
                       }}
                     >
                       <Text style={{ color: play.onAccent, fontWeight: '700', fontSize: 13 }}>
-                        {OPTION_LABELS[i]}
+                        {question.type === 'PUZZLE' && quiz.includesAnswers ? i + 1 : OPTION_LABELS[i]}
                       </Text>
                     </View>
                     <Text style={{ flex: 1, color: c.text, fontSize: 15 * c.fontScale }}>
                       {option.text}
                     </Text>
-                    {quiz.includesAnswers && option.isCorrect ? (
+                    {quiz.includesAnswers && isChoice(question.type) && option.isCorrect ? (
                       <Text
                         accessibilityLabel={t('Correct answer')}
                         style={{ color: play.green, fontWeight: '700' }}

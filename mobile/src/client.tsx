@@ -23,6 +23,7 @@ import type {
   GameResults,
 } from './types';
 
+import type { SlideMedia } from './games/types';
 import { getLocale, setLocale, t } from './i18n';
 type Client = {
   api: <T>(path: string, options?: RequestInit) => Promise<T>;
@@ -71,6 +72,15 @@ type Client = {
     session: (sessionId: string) => Promise<GameSessionView>;
     results: (sessionId: string) => Promise<GameResults>;
     /** Looks a code up before joining (open, locked, full…). */
+    /** Links to the live slide's image, puzzle pictures or uploaded video. */
+    media: (sessionId: string) => Promise<SlideMedia>;
+    /** Uploads an MP4 or WebM (up to 50 MB) straight to the family's storage. */
+    uploadVideo: (file: {
+      uri: string;
+      name: string;
+      type: string;
+      size: number;
+    }) => Promise<{ path: string; url: string }>;
     check: (code: string) => Promise<unknown>;
     /** My saved Quizora character, or null. */
     avatar: () => Promise<{ avatar: unknown }>;
@@ -154,6 +164,8 @@ export function ClientProvider({ children }: { children: React.ReactNode }) {
             Authorization: `Bearer ${token}`,
             // The server answers in this language (errors, labels).
             'X-Famora-Locale': getLocale(),
+            // This version can show every Quizora slide type.
+            'X-Famora-Slides': '1',
             ...options.headers,
           },
         });
@@ -494,6 +506,37 @@ export function ClientProvider({ children }: { children: React.ReactNode }) {
       api<GameSessionView>(`games/session/${encodeURIComponent(sessionId)}`),
     results: (sessionId: string) =>
       api<GameResults>(`games/results/${encodeURIComponent(sessionId)}`),
+    media: (sessionId: string) =>
+      api<SlideMedia>(`games/media/${encodeURIComponent(sessionId)}`),
+    uploadVideo: async (file: {
+      uri: string;
+      name: string;
+      type: string;
+      size: number;
+    }) => {
+      // The server picks the path and hands out a one-time address; the file
+      // itself is too big to pass through it.
+      const ticket = await gameAction<{ path: string; signedUrl: string }>(
+        'game-video-upload',
+        undefined,
+        { contentType: file.type, size: file.size },
+      );
+      const form = new FormData();
+      form.append('cacheControl', '3600');
+      form.append('', {
+        uri: file.uri,
+        name: file.name,
+        type: file.type,
+      } as unknown as Blob);
+      const sent = await fetch(ticket.signedUrl, { method: 'PUT', body: form });
+      if (!sent.ok)
+        throw new Error(t('The video could not be uploaded. Please try again.'));
+      return gameAction<{ path: string; url: string }>(
+        'game-video-confirm',
+        undefined,
+        { path: ticket.path },
+      );
+    },
     check: (code: string) =>
       api<unknown>(`games/check/${encodeURIComponent(code)}`),
     avatar: () => api<{ avatar: unknown }>('games/avatar'),

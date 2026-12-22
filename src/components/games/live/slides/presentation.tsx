@@ -147,7 +147,7 @@ export function VideoSlide({ view, media, clock, big, onEnded }: SlideProps & { 
   const player = view.role === "PARTICIPANT";
   const status = view.slideState.video?.status ?? "idle";
   const follow = !player || c.hostControlled;
-  const [failed, setFailed] = useState("");
+  const [failed, setFailed] = useState(false);
   return (
     <SlideSurface background="stage" className={cn("gap-3 p-4 sm:p-6", player && "flex-none")}>
       <VideoPlayer
@@ -162,12 +162,12 @@ export function VideoSlide({ view, media, clock, big, onEnded }: SlideProps & { 
         follow={follow}
         controls={player && !c.hostControlled ? true : player && c.playerControls}
         onEnded={onEnded}
-        onFailed={() => setFailed(q.sessionQuestionId)}
+        onFailed={setFailed}
         className={cn("mx-auto", big && "max-w-[max(300px,calc((100dvh-24rem)*16/9))]")}
       />
       {q.prompt ? <h2 className={cn("font-semibold", big ? "text-[22px] sm:text-[30px]" : "text-[20px]")}>{q.prompt}</h2> : null}
       {q.description ? <p className="whitespace-pre-line text-[15px] opacity-85">{q.description}</p> : null}
-      {follow && failed !== q.sessionQuestionId && status !== "playing" ? (
+      {follow && !failed && status !== "playing" ? (
         <p className="text-[14px] opacity-80" aria-live="polite">
           {status === "ended"
             ? t("The video is over.")

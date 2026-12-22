@@ -100,12 +100,12 @@ describe("quiz builder model (shared with Android)", () => {
     it("keeps two answers, in order, so a missing one is still reported", () => {
       expect(kept(ask(["", "", "", ""], [0]))).toEqual(["o0", "o1"]);
       expect(kept(ask(["", "", "", "Late"], [3]))).toEqual(["o0", "o3"]);
-      expect(problems(ask(["Only", "", "", ""], [0]))).toEqual(["Question 1 has an empty answer."]);
+      expect(problems(ask(["Only", "", "", ""], [0]))).toEqual(["Slide 1 has an empty answer."]);
     });
 
     it("keeps a blank answer marked correct, which stays a problem", () => {
       expect(kept(ask(["Yes", "No", "", ""], [2]))).toEqual(["o0", "o1", "o2"]);
-      expect(problems(ask(["Yes", "No", "", ""], [2]))).toEqual(["Question 1 has an empty answer."]);
+      expect(problems(ask(["Yes", "No", "", ""], [2]))).toEqual(["Slide 1 has an empty answer."]);
     });
 
     it("leaves complete and true/false questions, and the publish rules, alone", () => {

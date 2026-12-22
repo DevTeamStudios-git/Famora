@@ -42,7 +42,7 @@ try {
   }
   const suite = 'com.famora.mobile.NativeServicesTest';
   const className = authenticated
-    ? [`${suite}#authenticatedFixtureCanNavigateNativeWorkspace`, `${suite}#authenticatedFixtureCanBuildAndPublishAQuiz`].join(',')
+    ? [`${suite}#authenticatedFixtureCanNavigateNativeWorkspace`, `${suite}#authenticatedFixtureCanBuildAndPublishAQuiz`, `${suite}#authenticatedFixtureCanPresentAndPlayEverySlide`].join(',')
     : suite;
   const result = run(['shell', 'am', 'instrument', '-w', '-r', '-e', 'class', className, 'com.famora.mobile.test/androidx.test.runner.AndroidJUnitRunner'], {timeout: 900000});
   mkdirSync(path.join(root, 'test-results'), {recursive: true});
@@ -50,7 +50,8 @@ try {
   run(['pull', '/sdcard/Android/data/com.famora.mobile/files/native-hierarchy.xml', path.join(root, 'test-results', 'android-hierarchy.xml')], {allowFailure: true});
   // Before the verdict: they show how far a failed run got.
   const shots = authenticated
-    ? ['native-workspace.png', ...['overview', 'settings', 'empty-question', 'typing', 'answer', 'time', 'question', 'menu', 'preview', 'true-false', 'question-landscape', 'overview-landscape', 'answer-landscape', 'question-dark', 'overview-dark', 'question-tablet', 'overview-tablet', 'reorder', 'list', 'published'].map(name => `native-builder-${name}.png`), 'native-library.png']
+    ? ['native-workspace.png', ...['overview', 'settings', 'empty-question', 'typing', 'answer', 'time', 'question', 'menu', 'preview', 'true-false', 'question-landscape', 'overview-landscape', 'answer-landscape', 'question-dark', 'overview-dark', 'question-tablet', 'overview-tablet', 'reorder', 'list', 'published'].map(name => `native-builder-${name}.png`), 'native-library.png',
+        ...['slides-add', 'slides-edit-title', 'slides-edit-puzzle', 'host-title', 'host-image', 'host-poll', 'host-video', 'host-puzzle', 'host-podium', 'play-title', 'play-image', 'play-poll', 'play-video', 'play-puzzle', 'play-podium', 'play-podium-landscape'].map(name => `native-${name}.png`)]
     : ['native-launch.png'];
   for (const shot of shots)
     run(['pull', `/sdcard/Android/data/com.famora.mobile/files/${shot}`, path.join(root, 'test-results', shot.replace(/^native-/, 'android-'))], {allowFailure: true, quiet: true});

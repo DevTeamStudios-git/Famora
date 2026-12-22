@@ -125,7 +125,7 @@ test.describe.serial("Quizora slides", () => {
     const preview = page.getByRole("dialog", { name: "Preview" });
     await expect(preview.frameLocator("iframe").getByText("Nearest to the Sun first")).toBeVisible();
     await shot(page, "preview-host");
-    await preview.getByRole("radio", { name: "Player" }).click();
+    await preview.getByRole("radio", { name: "Player's screen" }).click();
     await preview.getByRole("radio", { name: "Phone" }).click();
     await expect(preview.frameLocator("iframe").getByRole("button", { name: "Submit my order" })).toBeVisible();
     await shot(page, "preview-player-phone");

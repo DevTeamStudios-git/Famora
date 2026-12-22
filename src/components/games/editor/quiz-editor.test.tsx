@@ -49,7 +49,7 @@ describe("QuizEditor", () => {
     await user.click(screen.getByRole("button", { name: /^publish$/i }));
     const alert = screen.getByRole("alert");
     expect(within(alert).getByText("Give the quiz a title.")).toBeInTheDocument();
-    expect(within(alert).getByText("Question 1 needs question text.")).toBeInTheDocument();
+    expect(within(alert).getByText("Slide 1 needs question text.")).toBeInTheDocument();
     expect(saveQuiz).not.toHaveBeenCalled();
   });
 

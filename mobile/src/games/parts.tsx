@@ -12,7 +12,14 @@ export const CODE_LENGTH = 6;
 const CODE_CHARS = /[^23456789ABCDEFGHJKMNPQRSTUVWXYZ]/g;
 
 /** The Quizora wordmark, as on the web: a four-colour dial and the name. */
-export function QuizoraMark({ size = 26 }: { size?: number }) {
+export function QuizoraMark({
+  size = 26,
+  color,
+}: {
+  size?: number;
+  /** Ink for dark panels; the page's text colour otherwise. */
+  color?: string;
+}) {
   const c = usePalette();
   const play = usePlay();
   return (
@@ -26,9 +33,9 @@ export function QuizoraMark({ size = 26 }: { size?: number }) {
         <Path d="M29 16a13 13 0 0 1-13 13v-6a7 7 0 0 0 7-7z" fill={play.teal} />
         <Path d="M16 29A13 13 0 0 1 3 16h6a7 7 0 0 0 7 7z" fill={play.amber} />
         <Path d="M3 16A13 13 0 0 1 16 3v6a7 7 0 0 0-7 7z" fill={play.blue} />
-        <Circle cx="16" cy="16" r="3" fill={c.text} />
+        <Circle cx="16" cy="16" r="3" fill={color ?? c.text} />
       </Svg>
-      <Text style={{ color: c.text, fontSize: size * 0.72, fontWeight: '600' }}>
+      <Text style={{ color: color ?? c.text, fontSize: size * 0.72, fontWeight: '600' }}>
         Quiz<Text style={{ color: play.coral }}>ora</Text>
       </Text>
     </View>

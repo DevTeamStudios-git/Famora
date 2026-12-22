@@ -184,6 +184,7 @@ export type GameQuiz = {
   creatorName?: string;
   isMine?: boolean;
   questionCount: number;
+  slideCount?: number;
   estimatedSeconds: number;
   completedSessions?: number;
   lastPlayedAt?: string | null;
@@ -195,17 +196,27 @@ export type GameQuiz = {
   canDuplicate?: boolean;
   canManage?: boolean;
 };
+import type { SlideContent, SlideType } from './builder';
 /** A quiz's questions as its page (or the builder) sees them. */
 export type GameQuizQuestion = {
   id: string;
-  type: 'SINGLE_CHOICE' | 'TRUE_FALSE' | 'MULTIPLE_SELECT';
+  type: SlideType;
   prompt: string;
+  description: string | null;
+  content: SlideContent;
   explanation: string | null;
   imagePath: string | null;
   timeLimitSeconds: number;
   points: number;
   position: number;
-  options: { id: string; text: string; position: number; isCorrect?: boolean }[];
+  options: {
+    id: string;
+    text: string;
+    position: number;
+    isCorrect?: boolean;
+    description: string | null;
+    imagePath: string | null;
+  }[];
 };
 export type GameQuizDetail = GameQuiz & {
   includesAnswers: boolean;

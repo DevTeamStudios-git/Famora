@@ -12,6 +12,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
+  CONTENT_LIMITS,
   MAX_POINTS,
   MAX_QUESTIONS,
   MAX_TIME_LIMIT_SECONDS,
@@ -20,7 +21,7 @@ import {
   MIN_TIME_LIMIT_SECONDS,
   OPTION_LABELS,
   POINT_PRESETS,
-  QUESTION_TYPE_LABELS,
+  SLIDE_FACTS,
   TEXT_LIMITS,
   TIMER_PRESETS,
   addOption,
@@ -34,7 +35,11 @@ import {
   type EditorQuestion,
   type EditorQuiz,
   type PublishIssue,
-  type QuestionType,
+  isChoice,
+  isPresentation,
+  isScored,
+  takesAnswers,
+  type SlideType,
 } from '../builder';
 import { t } from '../i18n';
 import { Button, Label, radius, styles, usePalette } from '../ui';
@@ -49,11 +54,13 @@ import {
   useImageUpload,
 } from './builder-parts';
 import { TypeSheet } from './builder-sheets';
+import { PuzzleItemFields, PuzzleItems, SlideFields, SlideOptions, VideoSourceBox } from './builder-slides';
 import { QuizIcon } from './icons';
 import { IconAction, minutesLabel } from './library';
+import { SlideMini } from './slides';
 import { ANSWER_ACCENTS, useLayout, usePlay } from './theme';
 
-type OpenSheet = 'type' | 'add' | 'menu' | 'time' | 'points' | 'explanation' | { answer: number } | null;
+type OpenSheet = 'type' | 'add' | 'menu' | 'time' | 'points' | 'explanation' | 'options' | { answer: number } | null;
 
 const pointsLabel = (points: number) =>
   points === 0 ? t('No points') : points.toLocaleString();
@@ -100,7 +107,7 @@ export function QuestionEditor({
   onChange: (change: (question: EditorQuestion) => EditorQuestion) => void;
   onDone: () => void;
   onSelect: (key: string) => void;
-  onAdd: (type: QuestionType) => void;
+  onAdd: (type: SlideType) => void;
   onDuplicate: () => void;
   onDelete: () => void;
   onReorder: () => void;
@@ -118,18 +125,25 @@ export function QuestionEditor({
   const upload = useImageUpload(image =>
     onChange(q => ({ ...q, imagePath: image.path, imageUrl: image.url })),
   );
-  const beside = wide && width > height;
+  const { type } = question;
+  const answered = takesAnswers(type);
+  const hasMedia = type !== 'LEADERBOARD';
+  const beside = wide && width > height && hasMedia;
+  const hasLeaderboard = quiz.questions.some(q => q.type === 'LEADERBOARD');
   const full = quiz.questions.length >= MAX_QUESTIONS;
   const mine = showIssues ? issues.filter(i => i.questionIndex === index) : [];
   const promptProblem = mine.find(i => i.field === 'prompt');
+  const mediaProblem = mine.find(i => i.field === 'media');
   const estimate = minutesLabel(estimateQuizDurationSeconds(quiz.questions));
 
   const bar = (
     <TopBar>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`${t('Question type')}, ${t(QUESTION_TYPE_LABELS[question.type])}`}
+        accessibilityLabel={`${t('Question type')}, ${t(SLIDE_FACTS[question.type].label)}`}
         testID="question-type"
+        // A title or a picture has no answers to carry over to another type.
+        disabled={!answered}
         onPress={() => setSheet('type')}
         style={({ pressed }) => ({
           flexShrink: 1,
@@ -148,9 +162,9 @@ export function QuestionEditor({
           numberOfLines={1}
           style={{ flexShrink: 1, color: c.text, fontSize: 15 * c.fontScale, fontWeight: '500' }}
         >
-          {t(QUESTION_TYPE_LABELS[question.type])}
+          {t(SLIDE_FACTS[question.type].label)}
         </Text>
-        <QuizIcon name="chevron" color={c.muted} size={18} />
+        {answered ? <QuizIcon name="chevron" color={c.muted} size={18} /> : null}
       </Pressable>
       <View style={{ flex: 1 }} />
       <View
@@ -182,9 +196,11 @@ export function QuestionEditor({
     </TopBar>
   );
 
-  const media = (
+  const media = !hasMedia ? null : type === 'VIDEO' ? (
+    <VideoSourceBox question={question} onChange={onChange} problem={mediaProblem} />
+  ) : (
     <MediaBox
-      label={t('Question image')}
+      label={type === 'TITLE' ? t('Background image') : type === 'IMAGE' ? t('Image') : t('Question image')}
       url={question.imageUrl}
       busy={upload.busy}
       fit="contain"
@@ -194,7 +210,7 @@ export function QuestionEditor({
       onRemove={() => onChange(q => ({ ...q, imagePath: null, imageUrl: null }))}
     />
   );
-  const time = (
+  const time = !answered ? null : (
     <View style={[styles.row, { justifyContent: 'space-between' }]}>
       <Pressable
         accessibilityRole="button"
@@ -228,13 +244,13 @@ export function QuestionEditor({
     <View style={{ gap: 4 }}>
       <TextInput
         testID="question-prompt"
-        accessibilityLabel={t('Question')}
+        accessibilityLabel={answered ? t('Question') : t('Title')}
         accessibilityHint={promptProblem ? translateIssue(promptProblem, tr) : undefined}
         value={question.prompt}
         maxLength={TEXT_LIMITS.prompt}
         multiline
         disableFullscreenUI
-        placeholder={t('What would you like to ask?')}
+        placeholder={isPresentation(type) || type === 'LEADERBOARD' ? (type === 'TITLE' ? t('Title') : `${t('Title')} · ${t('Optional')}`) : t('What would you like to ask?')}
         placeholderTextColor={c.muted}
         onChangeText={text => onChange(q => ({ ...q, prompt: text }))}
         style={{
@@ -263,9 +279,17 @@ export function QuestionEditor({
   );
   const rows: EditorOption[][] = [];
   question.options.forEach((option, i) => (i % 2 ? rows[rows.length - 1].push(option) : rows.push([option])));
-  const answers = (
+  const answers = !answered ? (
+    <View style={{ gap: 14 }}>
+      {type === 'IMAGE' && mediaProblem ? <Problem issue={mediaProblem} /> : null}
+      <SlideFields question={question} onChange={onChange} />
+      <SlideOptions question={question} onChange={onChange} />
+    </View>
+  ) : (
     <View style={{ gap: 8 }}>
-      {rows.map((row, r) => (
+      {type === 'PUZZLE' ? (
+        <PuzzleItems question={question} onChange={onChange} onEdit={answer => setSheet({ answer })} />
+      ) : rows.map((row, r) => (
         <View key={row[0].key} style={{ flexDirection: 'row', gap: 8 }}>
           {row.map((option, i) => (
             <AnswerTile
@@ -286,7 +310,7 @@ export function QuestionEditor({
       ))}
       {question.options.length < optionCountRange(question.type).max ? (
         <Button quiet testID="question-add-answer" onPress={() => onChange(addOption)}>
-          {t('Add answer')}
+          {type === 'PUZZLE' ? t('Add item') : type === 'POLL' ? t('Add choice') : t('Add answer')}
         </Button>
       ) : null}
       {mine
@@ -361,7 +385,7 @@ export function QuestionEditor({
         />
       ) : null}
       {sheet === 'add' ? (
-        <TypeSheet title={t('Add question')} testID="add" onPick={onAdd} onClose={close} />
+        <TypeSheet title={t('Add a slide')} testID="add" hasLeaderboard={hasLeaderboard} onPick={onAdd} onClose={close} />
       ) : null}
       {sheet === 'time' ? (
         <BottomSheet title={t('Time limit')} onClose={close}>
@@ -405,12 +429,36 @@ export function QuestionEditor({
           />
         </BottomSheet>
       ) : null}
+      {sheet === 'options' ? (
+        <BottomSheet title={t('Slide settings')} onClose={close}>
+          <Field
+            label={t('Description')}
+            hint={t('Optional')}
+            value={question.description}
+            max={CONTENT_LIMITS.description}
+            multiline
+            testID="slide-description"
+            onChange={description => onChange(q => ({ ...q, description }))}
+          />
+          <SlideOptions question={question} onChange={onChange} />
+        </BottomSheet>
+      ) : null}
       {sheet === 'menu' ? (
         <BottomSheet
-          title={t('Question {number} of {total}', { number: index + 1, total: quiz.questions.length })}
+          title={t('Slide {number} of {total}', { number: index + 1, total: quiz.questions.length })}
           onClose={close}
         >
           <View style={{ gap: 2 }}>
+            {answered ? (
+              <MenuRow
+                icon="settings"
+                label={t('Slide settings')}
+                testID="menu-options"
+                onPress={() => setSheet('options')}
+              />
+            ) : null}
+            {isScored(type) ? (
+            <>
             <MenuRow
               icon="star"
               label={t('Points')}
@@ -425,25 +473,27 @@ export function QuestionEditor({
               testID="menu-explanation"
               onPress={() => setSheet('explanation')}
             />
+            </>
+            ) : null}
             <MenuRow icon="eye" label={t('Preview')} testID="builder-preview" onPress={() => { close(); onPreview(); }} />
             {quiz.questions.length > 1 ? (
               <MenuRow
                 icon="grip"
-                label={t('Reorder questions')}
+                label={t('Reorder slides')}
                 testID="builder-reorder"
                 onPress={() => { close(); onReorder(); }}
               />
             ) : null}
             <MenuRow
               icon="copy"
-              label={t('Duplicate question')}
-              disabled={full}
+              label={t('Duplicate slide')}
+              disabled={full || type === 'LEADERBOARD'}
               testID="question-duplicate"
               onPress={() => { close(); onDuplicate(); }}
             />
             <MenuRow
               icon="trash"
-              label={t('Delete question')}
+              label={t('Delete slide')}
               danger
               testID="question-delete"
               onPress={() => { close(); onDelete(); }}
@@ -485,7 +535,7 @@ function AnswerTile({
 }: {
   index: number;
   option: EditorOption;
-  type: QuestionType;
+  type: SlideType;
   onPress: () => void;
   onCorrect: () => void;
 }) {
@@ -498,7 +548,7 @@ function AnswerTile({
   // An optional answer nobody filled in stays pale: it won't be in the game.
   const pale = blank && optional && !option.isCorrect;
   const ink = pale ? c.text : play.onAccent;
-  const label = t('Answer {letter}', { letter });
+  const label = type === 'POLL' ? t('Choice {label}', { label: letter }) : t('Answer {letter}', { letter });
   const fixed = type === 'TRUE_FALSE';
   return (
     <View
@@ -551,7 +601,7 @@ function AnswerTile({
           {blank ? (optional ? t('Optional') : label) : option.text}
         </Text>
       </Pressable>
-      {pale ? null : (
+      {pale || !isChoice(type) ? null : (
         <Pressable
           accessibilityRole={type === 'MULTIPLE_SELECT' ? 'checkbox' : 'radio'}
           accessibilityState={{ checked: option.isCorrect }}
@@ -606,14 +656,20 @@ function AnswerSheet({
   const input = useRef<React.ComponentRef<typeof TextInput>>(null);
   const option = question.options[index];
   const letter = OPTION_LABELS[index];
-  const label = t('Answer {letter}', { letter });
+  const { type } = question;
+  const label =
+    type === 'PUZZLE'
+      ? t('Item {label}', { label: index + 1 })
+      : type === 'POLL'
+      ? t('Choice {label}', { label: letter })
+      : t('Answer {letter}', { letter });
   // One answer is always correct here: the mark moves, it can't be cleared.
   const locked = question.type !== 'MULTIPLE_SELECT' && option.isCorrect;
   const last = index === question.options.length - 1;
   return (
     <BottomSheet title={label} focus={input} onClose={onClose}>
       <Field
-        label={t('Answer text')}
+        label={type === 'PUZZLE' || type === 'POLL' ? t('Text') : t('Answer text')}
         hint={index >= MIN_OPTIONS ? t('Optional') : undefined}
         value={option.text}
         max={TEXT_LIMITS.answer}
@@ -627,6 +683,8 @@ function AnswerSheet({
         }
         onSubmit={last ? onClose : onNext}
       />
+      {type === 'PUZZLE' ? <PuzzleItemFields question={question} index={index} onChange={onChange} /> : null}
+      {isChoice(type) ? (
       <View style={{ gap: 2 }}>
         <View style={[styles.row, { minHeight: 48 }]}>
           <Label style={{ flex: 1 }}>{t('Correct answer')}</Label>
@@ -647,6 +705,7 @@ function AnswerSheet({
           </Text>
         ) : null}
       </View>
+      ) : null}
       <View style={[styles.row, { flexWrap: 'wrap' }]}>
         {question.options.length > optionCountRange(question.type).min ? (
           <Button
@@ -658,13 +717,13 @@ function AnswerSheet({
               onChange(q => removeOption(q, option.key));
             }}
           >
-            {t('Remove answer {letter}', { letter })}
+            {t('Remove {name}', { name: label })}
           </Button>
         ) : null}
         <View style={{ flex: 1 }} />
         {last ? null : (
           <Button secondary testID="answer-next" onPress={onNext}>
-            {t('Next answer')}
+            {type === 'PUZZLE' ? t('Next item') : type === 'POLL' ? t('Next choice') : t('Next answer')}
           </Button>
         )}
       </View>
@@ -726,7 +785,7 @@ function QuestionStrip({
         showsVerticalScrollIndicator={false}
         style={{ flex: 1 }}
         contentContainerStyle={{ gap: THUMB.gap }}
-        accessibilityLabel={t('Questions')}
+        accessibilityLabel={t('Slides')}
       >
         {quiz.questions.map((q, i) => {
           const active = i === index;
@@ -736,7 +795,7 @@ function QuestionStrip({
               key={q.key}
               accessibilityRole="button"
               accessibilityState={{ selected: active }}
-              accessibilityLabel={[t('Question {number}', { number: i + 1 }), q.prompt, warn ? t('Needs attention') : '']
+              accessibilityLabel={[t('Slide {number}', { number: i + 1 }), t(SLIDE_FACTS[q.type].label), q.prompt, warn ? t('Needs attention') : '']
                 .filter(Boolean)
                 .join(', ')}
               testID={`builder-question-${i + 1}`}
@@ -761,7 +820,11 @@ function QuestionStrip({
                   resizeMode="cover"
                   accessibilityIgnoresInvertColors
                 />
-              ) : null}
+              ) : isChoice(q.type) ? null : (
+                <View style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 }}>
+                  <SlideMini type={q.type} width={THUMB.width} />
+                </View>
+              )}
               <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
                 <View style={{ borderRadius: 6, paddingHorizontal: 5, backgroundColor: c.surface }}>
                   <Text style={{ color: c.text, fontSize: 13, fontWeight: '700' }}>{i + 1}</Text>
@@ -774,7 +837,7 @@ function QuestionStrip({
               </View>
               {/* A tiny version of the answers. */}
               <View style={{ flexDirection: 'row', gap: 3 }}>
-                {q.options.map((o, n) => (
+                {(isChoice(q.type) ? q.options : []).map((o, n) => (
                   <View
                     key={o.key}
                     style={{
@@ -793,7 +856,7 @@ function QuestionStrip({
       </ScrollView>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={t('Add question')}
+        accessibilityLabel={t('Add a slide')}
         accessibilityState={{ disabled: full }}
         disabled={full}
         testID="builder-add"

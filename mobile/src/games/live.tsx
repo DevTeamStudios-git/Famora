@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import {
   Alert,
   Pressable,
+  Image,
   ScrollView,
   Share,
   Text,
@@ -10,6 +11,13 @@ import {
 } from 'react-native';
 import { useClient } from '../client';
 import type { AvatarConfig } from '../avatar';
+import {
+  OPTION_LABELS,
+  PODIUM_DONE,
+  SLIDE_FACTS,
+  readContent,
+  type SlideAction,
+} from '../builder';
 import { t } from '../i18n';
 import type { Route } from '../types';
 import {
@@ -29,19 +37,22 @@ import {
 import { AvatarEditor } from './AvatarEditor';
 import { QuizAvatar } from './QuizAvatar';
 import { PlayerBadge, Pill, Stage, StageText, Standings } from './parts';
+import { PuzzleInput, PuzzleOrder, itemName } from './puzzle';
+import { ImageSlide, Podium, PollResults, TitleSlide, VideoSlide, useSlideMedia } from './slides';
 import { ANSWER_ACCENTS, useLayout, usePlay, type PlayPalette } from './theme';
 import type {
   HostView,
   ParticipantView,
   PlayerCard,
   ResultsView,
+  SlideMedia,
 } from './types';
 import { useGame, useSecondsLeft } from './useGame';
 
 type Navigate = (route: Route) => void;
 type Act = ReturnType<typeof useGame>['act'];
 
-const LIVE = ['LOBBY', 'QUESTION_ACTIVE', 'ANSWER_REVEAL', 'LEADERBOARD'];
+const LIVE = ['LOBBY', 'PRESENTING', 'QUESTION_ACTIVE', 'ANSWER_REVEAL', 'LEADERBOARD'];
 
 /** Runs an action, reporting failures; resolves true when it worked. */
 async function attempt(run: () => Promise<unknown>): Promise<boolean> {
@@ -133,6 +144,7 @@ function PlayerGame({
   replace: Navigate;
 }) {
   const c = usePalette();
+  const media = useSlideMedia(view);
   return (
     <>
       <View
@@ -164,18 +176,24 @@ function PlayerGame({
       </View>
       {view.state === 'LOBBY' ? (
         <PlayerLobby view={view} act={act} replace={replace} />
-      ) : view.state === 'QUESTION_ACTIVE' && view.question ? (
-        <PlayerQuestion key={view.question.sessionQuestionId} view={view} act={act} now={now} />
-      ) : view.state === 'ANSWER_REVEAL' ? (
-        <PlayerReveal view={view} />
-      ) : view.state === 'LEADERBOARD' && view.standings ? (
-        <Card>
-          <Label style={styles.sectionTitle}>{t('Leaderboard')}</Label>
-          <Standings rows={view.standings} />
-        </Card>
       ) : (
-        <Busy text={t('Your results are on the way.')} />
+        <PlayerStage
+          view={view}
+          media={media}
+          now={now}
+          onSubmit={async optionIds =>
+            attempt(() =>
+              act('game-session-submit', {
+                sessionQuestionId: view.question!.sessionQuestionId,
+                optionIds,
+              }),
+            )
+          }
+        />
       )}
+      {view.state !== 'LOBBY' && view.timing.pausedAt ? (
+        <Label muted style={{ textAlign: 'center' }}>{t('The host paused the game.')}</Label>
+      ) : null}
     </>
   );
 }
@@ -374,29 +392,97 @@ function Countdown({ endsAt, now }: { endsAt: string | null; now: () => number }
   );
 }
 
-function PlayerQuestion({ view, act, now }: { view: ParticipantView; act: Act; now: () => number }) {
+type LoadingMedia = SlideMedia & { loading: boolean };
+
+/** What a player sees for the current slide. Also used by the builder's preview. */
+export function PlayerStage({
+  view,
+  media,
+  now,
+  onSubmit,
+}: {
+  view: ParticipantView;
+  media: LoadingMedia;
+  now: () => number;
+  /** Sends an answer; false when the server refused it. */
+  onSubmit: (optionIds: string[]) => Promise<boolean>;
+}) {
+  const q = view.question;
+  if (q?.type === 'LEADERBOARD') return <Podium view={view} />;
+  if (view.state === 'LEADERBOARD' && view.standings)
+    return (
+      <Card>
+        <Label style={styles.sectionTitle}>{t('Leaderboard')}</Label>
+        <Standings rows={view.standings} />
+      </Card>
+    );
+  if (view.state === 'PRESENTING' && q) {
+    const Slide = q.type === 'TITLE' ? TitleSlide : q.type === 'IMAGE' ? ImageSlide : VideoSlide;
+    return <Slide key={q.sessionQuestionId} view={view} media={media} now={now} />;
+  }
+  if (view.state === 'QUESTION_ACTIVE' && q)
+    return <PlayerQuestion key={q.sessionQuestionId} view={view} media={media} now={now} onSubmit={onSubmit} />;
+  if (view.state === 'ANSWER_REVEAL') return <PlayerReveal view={view} media={media} />;
+  return <Busy text={t('Your results are on the way.')} />;
+}
+
+/** "Question 3 of 10", or the slide's type when it isn't a scored question. */
+const slideHeading = (view: ParticipantView | HostView) => {
+  const q = view.question!;
+  return q.number
+    ? t('Question {number} of {total}', { number: q.number, total: view.questionCount })
+    : t(SLIDE_FACTS[q.type].label);
+};
+
+/** A question's picture, whole, above the answers. */
+function SlidePicture({ url }: { url: string | null }) {
+  const { height } = useLayout();
+  return url ? (
+    <Image
+      source={{ uri: url }}
+      resizeMode="contain"
+      accessibilityIgnoresInvertColors
+      style={{ width: '100%', height: Math.min(240, height * 0.28), borderRadius: 14 }}
+    />
+  ) : null;
+}
+
+function PlayerQuestion({
+  view,
+  media,
+  now,
+  onSubmit,
+}: {
+  view: ParticipantView;
+  media: LoadingMedia;
+  now: () => number;
+  onSubmit: (optionIds: string[]) => Promise<boolean>;
+}) {
   const c = usePalette();
   const play = usePlay();
   const { wide } = useLayout();
   const q = view.question!;
-  const multi = q.type === 'MULTIPLE_SELECT';
+  const poll = q.type === 'POLL' ? readContent('POLL', q.content) : null;
+  const puzzle = q.type === 'PUZZLE';
+  const multi = q.type === 'MULTIPLE_SELECT' || !!poll?.multiple;
   const [picked, setPicked] = useState<string[]>([]);
+  const [order, setOrder] = useState(() => q.options.map(o => o.id));
   const [sent, setSent] = useState<string[] | null>(null);
+  const [changing, setChanging] = useState(false);
   const [busy, setBusy] = useState(false);
-  const locked = view.me.submittedOptionIds ?? sent;
   const left = useSecondsLeft(view.timing.questionEndsAt, now);
   const timeUp = left === 0;
+  const submitted = sent ?? view.me.submittedOptionIds;
+  const locked = submitted && !(changing && !timeUp) ? submitted : null;
 
   const submit = async (optionIds: string[]) => {
     if (busy || locked || !optionIds.length) return;
     setBusy(true);
     Vibration.vibrate(15);
-    if (
-      await attempt(() =>
-        act('game-session-submit', { sessionQuestionId: q.sessionQuestionId, optionIds }),
-      )
-    )
+    if (await onSubmit(optionIds)) {
       setSent(optionIds);
+      setChanging(false);
+    }
     setBusy(false);
   };
 
@@ -406,7 +492,7 @@ function PlayerQuestion({ view, act, now }: { view: ParticipantView; act: Act; n
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, alignSelf: 'stretch' }}>
           <View style={{ flex: 1 }}>
             <StageText muted size={13} center={false}>
-              {t('Question {number} of {total}', { number: q.index + 1, total: q.total })}
+              {slideHeading(view)}
             </StageText>
           </View>
           <Countdown endsAt={view.timing.questionEndsAt} now={now} />
@@ -414,107 +500,185 @@ function PlayerQuestion({ view, act, now }: { view: ParticipantView; act: Act; n
         <StageText size={wide ? 26 : 21} bold>
           {q.prompt}
         </StageText>
-        {multi ? <StageText muted size={13}>{t('Choose every correct answer.')}</StageText> : null}
+        {q.description ? <StageText muted>{q.description}</StageText> : null}
+        {puzzle ? (
+          <StageText muted size={13}>{t('Put these in the right order')}</StageText>
+        ) : multi ? (
+          <StageText muted size={13}>{poll ? t('Select all that apply') : t('Choose every correct answer.')}</StageText>
+        ) : null}
+        <SlidePicture url={media.url} />
       </Stage>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
-        {q.options.map((option, i) => {
-          const accent = accentOf(play, i);
-          const chosen = (locked ?? picked).includes(option.id);
-          return (
-            <Pressable
-              key={option.id}
-              accessibilityRole="button"
-              accessibilityState={{ selected: chosen, disabled: !!locked || timeUp }}
-              accessibilityLabel={`${option.label}. ${option.text}`}
-              disabled={!!locked || timeUp || busy}
-              onPress={() => {
-                if (multi) {
-                  Vibration.vibrate(8);
-                  setPicked(current =>
-                    current.includes(option.id)
-                      ? current.filter(x => x !== option.id)
-                      : [...current, option.id],
-                  );
-                } else void submit([option.id]);
-              }}
-              style={({ pressed }) => ({
-                width: wide || q.options.length > 2 ? '48.5%' : '100%',
-                minHeight: wide ? 96 : 76,
-                flexDirection: 'row',
-                alignItems: 'center',
-                gap: 12,
-                padding: 14,
-                borderRadius: 18,
-                borderWidth: 3,
-                borderColor: chosen ? accent.ink : 'transparent',
-                backgroundColor: accent.soft as string,
-                opacity: (locked && !chosen) || timeUp ? 0.5 : pressed ? 0.8 : 1,
-              })}
-            >
-              <View
-                style={{
-                  width: 34,
-                  height: 34,
-                  borderRadius: 10,
-                  backgroundColor: accent.ink,
-                  alignItems: 'center',
-                  justifyContent: 'center',
+      {puzzle ? (
+        <PuzzleInput
+          items={q.options}
+          order={locked ?? order}
+          urls={media.optionUrls}
+          disabled={!!locked || busy || timeUp}
+          onChange={setOrder}
+        />
+      ) : (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
+          {q.options.map((option, i) => {
+            const accent = accentOf(play, i);
+            const chosen = (locked ?? picked).includes(option.id);
+            return (
+              <Pressable
+                key={option.id}
+                testID={`play-answer-${option.label}`}
+                accessibilityRole={multi ? 'checkbox' : 'button'}
+                accessibilityState={{ selected: chosen, checked: multi ? chosen : undefined, disabled: !!locked || timeUp }}
+                accessibilityLabel={`${option.label}. ${option.text}`}
+                disabled={!!locked || timeUp || busy}
+                onPress={() => {
+                  if (multi) {
+                    Vibration.vibrate(8);
+                    setPicked(current =>
+                      current.includes(option.id)
+                        ? current.filter(x => x !== option.id)
+                        : [...current, option.id],
+                    );
+                  } else void submit([option.id]);
                 }}
+                style={({ pressed }) => ({
+                  width: wide || q.options.length > 2 ? '48.5%' : '100%',
+                  minHeight: wide ? 96 : 76,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 12,
+                  padding: 14,
+                  borderRadius: 18,
+                  borderWidth: 3,
+                  borderColor: chosen ? accent.ink : 'transparent',
+                  backgroundColor: accent.soft as string,
+                  opacity: (locked && !chosen) || timeUp ? 0.5 : pressed ? 0.8 : 1,
+                })}
               >
-                <Text style={{ color: play.onAccent, fontWeight: '700' }}>{option.label}</Text>
-              </View>
-              <Text style={{ flex: 1, color: c.text, fontSize: 16, fontWeight: '500' }}>{option.text}</Text>
-            </Pressable>
-          );
-        })}
-      </View>
-      {multi && !locked ? (
-        <Button disabled={!picked.length || busy || timeUp} onPress={() => void submit(picked)}>
+                <View
+                  style={{
+                    width: 34,
+                    height: 34,
+                    borderRadius: 10,
+                    backgroundColor: accent.ink,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                >
+                  <Text style={{ color: play.onAccent, fontWeight: '700' }}>{option.label}</Text>
+                </View>
+                <Text style={{ flex: 1, color: c.text, fontSize: 16, fontWeight: '500' }}>{option.text}</Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      )}
+      {puzzle && !locked ? (
+        <Button testID="play-submit" disabled={busy || timeUp} onPress={() => void submit(order)}>
+          {t('Submit my order')}
+        </Button>
+      ) : multi && !locked ? (
+        <Button testID="play-submit" disabled={!picked.length || busy || timeUp} onPress={() => void submit(picked)}>
           {t('Lock in my answers')}
         </Button>
       ) : null}
       <Label muted style={{ textAlign: 'center' }}>
         {locked
-          ? t('Answer locked in. Waiting for the others…')
+          ? poll
+            ? t('Vote sent')
+            : t('Answer locked in. Waiting for the others…')
           : timeUp
-          ? t("Time's up!")
+          ? poll
+            ? t('Voting closed')
+            : t("Time's up!")
+          : puzzle
+          ? t('Drag the items, or use the arrows.')
           : multi
           ? t('Pick your answers, then lock them in.')
           : t('Tap an answer to lock it in.')}
       </Label>
+      {locked && poll?.allowChange && !timeUp ? (
+        <Button
+          secondary
+          testID="play-change-vote"
+          onPress={() => {
+            setPicked(locked);
+            setChanging(true);
+          }}
+        >
+          {t('Change my vote')}
+        </Button>
+      ) : null}
     </>
   );
 }
 
-function PlayerReveal({ view }: { view: ParticipantView }) {
+function PlayerReveal({ view, media }: { view: ParticipantView; media: LoadingMedia }) {
   const play = usePlay();
+  const q = view.question;
   const result = view.me.lastResult;
-  const correct = view.question?.options.filter(o => view.reveal?.correctOptionIds.includes(o.id)) ?? [];
+  if (q?.type === 'POLL' && view.reveal)
+    return (
+      <>
+        <Stage>
+          <StageText size={21} bold>{q.prompt}</StageText>
+          <StageText muted>{votersLabel(view.reveal.answeredCount)}</StageText>
+        </Stage>
+        <PollResults
+          options={q.options}
+          votes={view.reveal.distribution}
+          voterCount={view.reveal.answeredCount}
+          mine={view.me.submittedOptionIds ?? []}
+        />
+      </>
+    );
+  const puzzle = q?.type === 'PUZZLE';
+  const correct = puzzle ? [] : q?.options.filter(o => view.reveal?.correctOptionIds.includes(o.id)) ?? [];
+  const mine = view.me.submittedOptionIds ?? [];
   const tone =
     result?.status === 'CORRECT' ? play.green : result?.status === 'INCORRECT' ? play.coral : play.stageMuted;
   return (
-    <Stage style={{ paddingVertical: 30 }}>
-      <Text style={{ color: tone, fontSize: 30, fontWeight: '700' }}>
-        {result?.status === 'CORRECT'
-          ? t('Correct!')
-          : result?.status === 'INCORRECT'
-          ? t('Not this time')
-          : t('No answer')}
-      </Text>
-      {result && result.points > 0 ? (
-        <StageText size={20} bold>
-          {t('+{points} points', { points: result.points })}
-        </StageText>
+    <>
+      <Stage style={{ paddingVertical: 30 }}>
+        <Text accessibilityLiveRegion="assertive" style={{ color: tone, fontSize: 30, fontWeight: '700' }}>
+          {result?.status === 'CORRECT'
+            ? t('Correct!')
+            : result?.status === 'INCORRECT'
+            ? t('Not this time')
+            : t('No answer')}
+        </Text>
+        {result && result.points > 0 ? (
+          <StageText size={20} bold>
+            {t('+{points} points', { points: result.points })}
+          </StageText>
+        ) : null}
+        {correct.length ? (
+          <StageText muted>
+            {t('Answer: {answer}', { answer: correct.map(o => o.text).join(', ') })}
+          </StageText>
+        ) : null}
+        {view.reveal?.explanation ? <StageText muted size={14}>{view.reveal.explanation}</StageText> : null}
+      </Stage>
+      {puzzle && q && view.reveal ? (
+        <>
+          <Label style={styles.sectionTitle}>{t('The right order')}</Label>
+          <PuzzleOrder items={q.options} order={view.reveal.correctOptionIds} urls={media.optionUrls} />
+          {mine.length && result?.status !== 'CORRECT' ? (
+            <Label muted>
+              {t('Your order: {items}', {
+                items: mine
+                  .flatMap(id => q.options.find(o => o.id === id) ?? [])
+                  .map(itemName)
+                  .join(' → '),
+              })}
+            </Label>
+          ) : null}
+        </>
       ) : null}
-      {correct.length ? (
-        <StageText muted>
-          {t('Answer: {answer}', { answer: correct.map(o => o.text).join(', ') })}
-        </StageText>
-      ) : null}
-      {view.reveal?.explanation ? <StageText muted size={14}>{view.reveal.explanation}</StageText> : null}
-    </Stage>
+    </>
   );
 }
+
+const votersLabel = (count: number) =>
+  count === 1 ? t('1 person voted') : t('{count} people voted', { count });
 
 // ---------------------------------------------------------------------------
 // Host
@@ -680,96 +844,241 @@ function HostLobby({ view, act, onSettings }: { view: HostView; act: Act; onSett
   );
 }
 
-function HostLive({ view, act, now }: { view: HostView; act: Act; now: () => number }) {
+/** What the host's screen shows for the current slide. Also used by the builder's preview. */
+export function HostStage({
+  view,
+  media,
+  now,
+  onVideoEnded,
+}: {
+  view: HostView;
+  media: LoadingMedia;
+  now: () => number;
+  onVideoEnded?: () => void;
+}) {
   const c = usePalette();
   const play = usePlay();
   const { wide } = useLayout();
-  const [busy, setBusy] = useState(false);
   const q = view.question;
-  const run = async (action: string) => {
-    setBusy(true);
-    await attempt(() => act(action, { expectedVersion: view.stateVersion }));
-    setBusy(false);
-  };
-  const paused = !!view.timing.pausedAt;
-  const canPause = view.settings.allowPause !== false && (view.state === 'ANSWER_REVEAL' || view.state === 'LEADERBOARD');
+  if (!q) return null;
+  if (q.type === 'LEADERBOARD') return <Podium view={view} />;
+  if (view.state === 'LEADERBOARD' && view.standings)
+    return (
+      <Card>
+        <Label style={styles.sectionTitle}>
+          {q.index + 1 >= view.slideCount ? t('Final standings') : t('Leaderboard')}
+        </Label>
+        <Standings rows={view.standings} />
+      </Card>
+    );
+  if (q.type === 'TITLE') return <TitleSlide view={view} media={media} now={now} />;
+  if (q.type === 'IMAGE') return <ImageSlide key={q.sessionQuestionId} view={view} media={media} now={now} />;
+  if (q.type === 'VIDEO')
+    return <VideoSlide key={q.sessionQuestionId} view={view} media={media} now={now} onEnded={onVideoEnded} />;
+
+  const { reveal } = view;
+  const poll = q.type === 'POLL';
+  const votes = reveal?.distribution ?? view.liveVotes;
   return (
     <>
-      {view.state === 'LEADERBOARD' && view.standings ? (
-        <Card>
-          <Label style={styles.sectionTitle}>{t('Leaderboard')}</Label>
-          <Standings rows={view.standings} />
-        </Card>
-      ) : q ? (
-        <>
-          <Stage>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, alignSelf: 'stretch' }}>
-              <View style={{ flex: 1 }}>
-                <StageText muted size={13} center={false}>
-                  {t('Question {number} of {total}', { number: q.index + 1, total: q.total })}
-                </StageText>
-                <StageText muted size={13} center={false}>
-                  {t('{answered} of {players} answered', { answered: view.answeredCount, players: view.playerCount })}
-                </StageText>
-              </View>
-              {view.state === 'QUESTION_ACTIVE' ? <Countdown endsAt={view.timing.questionEndsAt} now={now} /> : null}
-            </View>
-            <StageText size={wide ? 26 : 21} bold>
-              {q.prompt}
+      <Stage>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, alignSelf: 'stretch' }}>
+          <View style={{ flex: 1 }}>
+            <StageText muted size={13} center={false}>
+              {slideHeading(view)}
             </StageText>
-          </Stage>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
-            {q.options.map((option, i) => {
-              const accent = accentOf(play, i);
-              const right = view.reveal?.correctOptionIds.includes(option.id);
-              const count = view.reveal?.distribution[option.id];
-              return (
-                <View
-                  key={option.id}
-                  style={{
-                    width: wide || q.options.length > 2 ? '48.5%' : '100%',
-                    minHeight: 64,
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    gap: 10,
-                    padding: 12,
-                    borderRadius: 16,
-                    borderWidth: 3,
-                    borderColor: right ? play.green : 'transparent',
-                    backgroundColor: accent.soft as string,
-                    opacity: view.reveal && !right ? 0.55 : 1,
-                  }}
-                >
-                  <View style={{ width: 30, height: 30, borderRadius: 9, backgroundColor: accent.ink, alignItems: 'center', justifyContent: 'center' }}>
-                    <Text style={{ color: play.onAccent, fontWeight: '700' }}>{option.label}</Text>
-                  </View>
-                  <Text style={{ flex: 1, color: c.text, fontSize: 15, fontWeight: '500' }}>{option.text}</Text>
-                  {count !== undefined ? <Text style={{ color: c.text, fontWeight: '700' }}>{count}</Text> : null}
-                </View>
-              );
-            })}
+            <StageText muted size={13} center={false}>
+              {t('{answered} of {players} answered', { answered: view.answeredCount, players: view.playerCount })}
+            </StageText>
           </View>
-          {view.state === 'QUESTION_ACTIVE' ? (
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, justifyContent: 'center' }}>
-              {view.players.map(p => (
-                <View key={p.participantId} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingRight: 10, paddingLeft: 3, paddingVertical: 3, borderRadius: 16, borderWidth: 1, borderColor: c.line }}>
-                  <PlayerBadge player={p} size={24} />
-                  <Text style={{ color: c.text, fontSize: 12.5 }}>{p.name}</Text>
+          {view.state === 'QUESTION_ACTIVE' ? <Countdown endsAt={view.timing.questionEndsAt} now={now} /> : null}
+        </View>
+        <StageText size={wide ? 26 : 21} bold>
+          {q.prompt}
+        </StageText>
+        {q.description ? <StageText muted>{q.description}</StageText> : null}
+        {q.type === 'PUZZLE' ? <StageText muted size={13}>{t('Put these in the right order')}</StageText> : null}
+        <SlidePicture url={media.url} />
+        {reveal?.explanation ? <StageText muted size={14}>{reveal.explanation}</StageText> : null}
+      </Stage>
+      {poll && votes ? (
+        <PollResults options={q.options} votes={votes} voterCount={view.answeredCount} voters={reveal?.voters} />
+      ) : q.type === 'PUZZLE' ? (
+        <PuzzleOrder
+          items={q.options}
+          order={reveal ? reveal.correctOptionIds : q.options.map(o => o.id)}
+          answer={reveal ? reveal.correctOptionIds : undefined}
+          urls={media.optionUrls}
+        />
+      ) : (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
+          {q.options.map((option, i) => {
+            const accent = accentOf(play, i);
+            const right = reveal?.correctOptionIds.includes(option.id);
+            const count = reveal?.distribution[option.id];
+            const share =
+              count !== undefined && q.type === 'TRUE_FALSE' && reveal?.answeredCount
+                ? `${Math.round((count / reveal.answeredCount) * 100)}% · `
+                : '';
+            return (
+              <View
+                key={option.id}
+                style={{
+                  width: wide || q.options.length > 2 ? '48.5%' : '100%',
+                  minHeight: 64,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 10,
+                  padding: 12,
+                  borderRadius: 16,
+                  borderWidth: 3,
+                  borderColor: right ? play.green : 'transparent',
+                  backgroundColor: accent.soft as string,
+                  opacity: reveal && !right ? 0.55 : 1,
+                }}
+              >
+                <View style={{ width: 30, height: 30, borderRadius: 9, backgroundColor: accent.ink, alignItems: 'center', justifyContent: 'center' }}>
+                  <Text style={{ color: play.onAccent, fontWeight: '700' }}>{option.label}</Text>
                 </View>
-              ))}
+                <Text style={{ flex: 1, color: c.text, fontSize: 15, fontWeight: '500' }}>{option.text}</Text>
+                {count !== undefined ? <Text style={{ color: c.text, fontWeight: '700' }}>{share}{count}</Text> : null}
+              </View>
+            );
+          })}
+        </View>
+      )}
+      {reveal ? (
+        <Label muted style={{ textAlign: 'center' }}>
+          {!reveal.answeredCount
+            ? t('Nobody answered this one.')
+            : poll
+            ? votersLabel(reveal.answeredCount)
+            : reveal.answeredCount === 1
+            ? t('{correct} of 1 answer correct', { correct: reveal.correctCount })
+            : t('{correct} of {total} answers correct', { correct: reveal.correctCount, total: reveal.answeredCount })}
+        </Label>
+      ) : null}
+    </>
+  );
+}
+
+function HostLive({ view, act, now }: { view: HostView; act: Act; now: () => number }) {
+  const c = usePalette();
+  const media = useSlideMedia(view);
+  const [busy, setBusy] = useState(false);
+  const q = view.question;
+  const type = q?.type ?? 'SINGLE_CHOICE';
+  const run = async (action: string, data: Record<string, unknown> = { expectedVersion: view.stateVersion }) => {
+    setBusy(true);
+    await attempt(() => act(action, data));
+    setBusy(false);
+  };
+  const slide = (action: SlideAction) =>
+    void run('game-session-slide', { slideId: q?.sessionQuestionId, action });
+  const paused = !!view.timing.pausedAt;
+  const poll = type === 'POLL';
+  const asking = view.state === 'QUESTION_ACTIVE';
+  const last = !!q && q.index + 1 >= view.slideCount;
+  const podium = type === 'LEADERBOARD' ? view.slideState.podiumStep ?? PODIUM_DONE : PODIUM_DONE;
+  const revealing = podium < PODIUM_DONE;
+  const video = view.slideState.video?.status ?? 'idle';
+  const countdown = type === 'TITLE' && q ? readContent('TITLE', q.content).countdownSeconds : 0;
+  const caption = type === 'IMAGE' && q ? readContent('IMAGE', q.content).caption : '';
+  const captionHidden = view.slideState.captionShown === false;
+  const canPause = view.settings.allowPause !== false && !asking && !revealing;
+  const left = useSecondsLeft(asking ? view.timing.questionEndsAt : null, now);
+  const autoNext = useSecondsLeft(asking || paused ? null : view.timing.phaseEndsAt, now);
+  const extra = { flexGrow: 1 } as const;
+  return (
+    <>
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8 }}>
+        <Label muted>{q ? t('Slide {number} of {total}', { number: q.index + 1, total: view.slideCount }) : ''}</Label>
+        <Label muted>
+          {paused
+            ? t('Paused')
+            : autoNext
+            ? t('Moving on in {seconds}s', { seconds: autoNext })
+            : view.playerCount === 1
+            ? t('1 player')
+            : t('{count} players', { count: view.playerCount })}
+        </Label>
+      </View>
+      <HostStage
+        view={view}
+        media={media}
+        now={now}
+        onVideoEnded={view.isHost && video === 'playing' ? () => slide('VIDEO_ENDED') : undefined}
+      />
+      {asking ? (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, justifyContent: 'center' }}>
+          {view.players.map(p => (
+            <View key={p.participantId} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingRight: 10, paddingLeft: 3, paddingVertical: 3, borderRadius: 16, borderWidth: 1, borderColor: c.line }}>
+              <PlayerBadge player={p} size={24} />
+              <Text style={{ color: c.text, fontSize: 12.5 }}>{p.name}</Text>
             </View>
-          ) : null}
-        </>
+          ))}
+        </View>
       ) : null}
       {view.isHost ? (
         <View style={{ gap: 8 }}>
-          {view.state === 'QUESTION_ACTIVE' ? (
-            <Button disabled={busy} onPress={() => void run('game-session-reveal')}>
-              {t('Reveal answer')}
+          {/* What this slide can do, and nothing else. */}
+          {view.state === 'PRESENTING' && !paused ? (
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+              {type === 'VIDEO' ? (
+                <>
+                  <Button testID="host-video" style={extra} disabled={busy} onPress={() => slide(video === 'playing' ? 'VIDEO_PAUSE' : 'VIDEO_PLAY')}>
+                    {video === 'playing' ? t('Pause video') : video === 'paused' ? t('Resume video') : t('Play video')}
+                  </Button>
+                  {video !== 'idle' ? (
+                    <Button secondary style={extra} disabled={busy} onPress={() => slide('VIDEO_RESTART')}>
+                      {t('Restart')}
+                    </Button>
+                  ) : null}
+                </>
+              ) : null}
+              {caption ? (
+                <Button secondary testID="host-caption" style={extra} disabled={busy} onPress={() => slide(captionHidden ? 'CAPTION_SHOW' : 'CAPTION_HIDE')}>
+                  {captionHidden ? t('Show caption') : t('Hide caption')}
+                </Button>
+              ) : null}
+              {view.canGoBack ? (
+                <Button secondary style={extra} disabled={busy} onPress={() => void run('game-session-previous')}>
+                  {t('Previous slide')}
+                </Button>
+              ) : null}
+            </View>
+          ) : null}
+          {asking && left !== 0 && (poll || view.settings.revealMode === 'MANUAL') ? (
+            <Button secondary testID="host-close" disabled={busy} onPress={() => void run('game-session-close')}>
+              {poll ? t('Close the poll') : t('Stop answers')}
+            </Button>
+          ) : null}
+          {asking ? (
+            <Button testID="host-reveal" disabled={busy} onPress={() => void run('game-session-reveal')}>
+              {poll ? t('Show the results') : t('Reveal answer')}
+            </Button>
+          ) : revealing ? (
+            <>
+              <Button testID="host-podium" disabled={busy} onPress={() => slide('PODIUM_NEXT')}>
+                {podium >= 3 ? t('Show the full ranking') : t('Reveal the next place')}
+              </Button>
+              <Button secondary disabled={busy} onPress={() => slide('PODIUM_ALL')}>
+                {t('Show everything')}
+              </Button>
+            </>
+          ) : countdown && !view.timing.phaseEndsAt ? (
+            <Button testID="host-countdown" disabled={busy || paused} onPress={() => slide('COUNTDOWN')}>
+              {t('Start the countdown')}
             </Button>
           ) : (
-            <Button disabled={busy || paused} onPress={() => void run('game-session-next')}>
-              {q && q.index + 1 >= q.total && view.state !== 'ANSWER_REVEAL' ? t('Finish game') : t('Next')}
+            <Button testID="host-next" disabled={busy || paused} onPress={() => void run('game-session-next')}>
+              {last
+                ? view.state === 'LEADERBOARD' || !view.questionCount
+                  ? t('Finish game')
+                  : t('Final standings')
+                : view.leaderboardNext
+                ? t('Show leaderboard')
+                : t('Next')}
             </Button>
           )}
           <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
@@ -856,7 +1165,6 @@ function HostSettings({ view, act, onClose }: { view: HostView; act: Act; onClos
 
 export function GameResults({ id, navigate }: { id: string; navigate: Navigate }) {
   const { games } = useClient();
-  const play = usePlay();
   const { wide } = useLayout();
   const [results, setResults] = useState<ResultsView | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -914,6 +1222,21 @@ export function GameResults({ id, navigate }: { id: string; navigate: Navigate }
       </View>
     </Card>
   ) : null;
+  const polls = results.polls?.length ? (
+    <Card>
+      <Label style={styles.sectionTitle}>{t('Polls')}</Label>
+      {results.polls.map(poll => (
+        <View key={poll.index} style={{ gap: 8 }}>
+          <Label>{poll.prompt}</Label>
+          <PollResults
+            options={poll.options.map((o, i) => ({ id: String(i), label: OPTION_LABELS[i], text: o.text }))}
+            votes={Object.fromEntries(poll.options.map((o, i) => [String(i), o.votes]))}
+            voterCount={poll.answeredCount}
+          />
+        </View>
+      ))}
+    </Card>
+  ) : null;
   const rankings = (
     <Card>
       <Label style={styles.sectionTitle}>{t('Final rankings')}</Label>
@@ -928,13 +1251,17 @@ export function GameResults({ id, navigate }: { id: string; navigate: Navigate }
             {podium}
             {mine}
           </View>
-          <View style={{ flex: 1 }}>{rankings}</View>
+          <View style={{ flex: 1, gap: 16 }}>
+            {rankings}
+            {polls}
+          </View>
         </View>
       ) : (
         <>
           {podium}
           {mine}
           {rankings}
+          {polls}
         </>
       )}
       <Button secondary onPress={() => navigate({ name: 'games' })}>

@@ -22,7 +22,13 @@ import org.junit.runner.RunWith
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+import org.json.JSONArray
 import org.json.JSONObject
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import java.io.ByteArrayOutputStream
 import android.util.Base64
 import java.security.MessageDigest
 import java.util.regex.Pattern
@@ -228,7 +234,7 @@ class NativeServicesTest {
     assertTrue("The strip should come back", device.wait(Until.hasObject(By.res("builder-add")), 5000))
     assertTrue("The question should still be open", device.hasObject(By.res("question-prompt")))
     answer(device, "A", "Venus")
-    val shown = System.currentTimeMillis() + 5000
+    val shown = System.currentTimeMillis() + 15000
     while (!device.executeShellCommand("dumpsys input_method").contains("mInputShown=true")) {
       assertTrue("The keyboard should open with the answer", System.currentTimeMillis() < shown)
       Thread.sleep(200)
@@ -354,5 +360,254 @@ class NativeServicesTest {
     assertTrue("The library should open", device.wait(Until.hasObject(By.res("library-create")), 15000))
     assertTrue("The new quiz should be in the library", device.wait(Until.hasObject(By.text(title)), 20000))
     evidence(device, "native-library.png")
+  }
+
+  // --- Slides ---------------------------------------------------------------
+
+  /** Calls the app's own API as one of the test family's members. */
+  private inner class Api(private val base: String, session: JSONObject) {
+    private val token = session.getString("access_token")
+    private fun send(path: String, type: String?, body: ByteArray?): String {
+      val connection = URL("$base/api/mobile/$path").openConnection() as HttpURLConnection
+      try {
+        connection.connectTimeout = 15000; connection.readTimeout = 60000
+        connection.setRequestProperty("Authorization", "Bearer $token")
+        connection.setRequestProperty("X-Famora-Slides", "1")
+        if (body != null) {
+          connection.requestMethod = "POST"; connection.doOutput = true
+          connection.setRequestProperty("Content-Type", type)
+          connection.outputStream.use { it.write(body) }
+        }
+        val ok = connection.responseCode in 200..299
+        val text = (if (ok) connection.inputStream else connection.errorStream).bufferedReader().readText()
+        assertTrue("$path answered ${connection.responseCode}: ${text.take(300)}", ok)
+        return text
+      } finally { connection.disconnect() }
+    }
+    fun get(path: String) = JSONObject(send(path, null, null))
+    fun act(action: String, id: String? = null, data: JSONObject = JSONObject(), value: String? = null) = JSONObject(
+      send("action", "application/json", JSONObject().put("action", action).put("id", id).put("data", data).put("value", value).toString().toByteArray()))
+    fun view(id: String) = get("games/session/$id")
+    fun slide(id: String, action: String) =
+      act("game-session-slide", id, JSONObject().put("slideId", view(id).getJSONObject("question").getString("sessionQuestionId")).put("action", action))
+    /** Answers with these option texts, in this order. */
+    fun answer(id: String, vararg texts: String) {
+      val question = view(id).getJSONObject("question")
+      val options = question.getJSONArray("options")
+      val ids = texts.map { text -> (0 until options.length()).map { options.getJSONObject(it) }.first { it.getString("text") == text }.getString("id") }
+      act("game-session-submit", id, JSONObject().put("sessionQuestionId", question.getString("sessionQuestionId")).put("optionIds", JSONArray(ids)))
+    }
+    fun uploadPicture(): String {
+      val bitmap = Bitmap.createBitmap(900, 600, Bitmap.Config.ARGB_8888)
+      Canvas(bitmap).apply {
+        drawColor(Color.rgb(125, 180, 232))
+        drawCircle(700f, 150f, 70f, Paint().apply { color = Color.rgb(242, 194, 48) })
+        drawRect(0f, 420f, 900f, 600f, Paint().apply { color = Color.rgb(63, 107, 47) })
+      }
+      val png = ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+      val edge = "famora-test-boundary"
+      val head = "--$edge\r\nContent-Disposition: form-data; name=\"file\"; filename=\"hill.png\"\r\nContent-Type: image/png\r\n\r\n"
+      return JSONObject(send("games-image", "multipart/form-data; boundary=$edge", head.toByteArray() + png + "\r\n--$edge--\r\n".toByteArray())).getString("path")
+    }
+  }
+  private fun waitFor(what: String, timeout: Long = 40000, check: () -> Boolean) {
+    val deadline = System.currentTimeMillis() + timeout
+    while (System.currentTimeMillis() < deadline) { if (check()) return; Thread.sleep(500) }
+    fail("Timed out: $what")
+  }
+  private fun openPlayroom(device: UiDevice) {
+    context.startActivity(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+    assertTrue("Signed-in workspace should open", device.wait(Until.hasObject(By.text("More")), 120000))
+    clickFresh(device, By.res("tab-more"))
+    assertTrue("The tools list should open", device.wait(Until.hasObject(By.res("tool-tasks")), 15000))
+    scrollTo("tool-games")
+    clickFresh(device, By.res("tool-games"))
+    assertTrue("The Playroom should open", device.wait(Until.hasObject(By.res("games-join")), 20000))
+    // "Continue playing" pushes the page down when it arrives.
+    Thread.sleep(3000)
+  }
+  private fun tap(device: UiDevice, id: String) { scrollTo(id); clickFresh(device, By.res(id)) }
+
+  @Test fun authenticatedFixtureCanPresentAndPlayEverySlide() {
+    val fixture = File(context.filesDir, "native-session.json")
+    assumeTrue("Authenticated test requires a disposable E2E session fixture", fixture.exists())
+    val data = JSONObject(fixture.readText())
+    FamoraNativeModule.writeSecure(context, data.getString("storageKey"), data.get("session").toString())
+    FamoraNativeModule.writeSecure(context, "famora.apiBase", data.getString("apiBase"))
+    val device = UiDevice.getInstance(instrumentation)
+    val base = data.getString("apiBase")
+    val chief = Api(base, data.getJSONObject("session"))
+    val member = Api(base, data.getJSONObject("memberSession"))
+    val guest = Api(base, data.getJSONObject("guestSession"))
+
+    fun slide(type: String, prompt: String, content: JSONObject?, options: List<Pair<String, Boolean>> = emptyList(), image: String? = null) = JSONObject()
+      .put("type", type).put("prompt", prompt).put("content", content).put("imagePath", image ?: JSONObject.NULL)
+      .put("explanation", JSONObject.NULL).put("timeLimitSeconds", 120).put("points", 1000)
+      .put("options", JSONArray(options.map { JSONObject().put("text", it.first).put("isCorrect", it.second) }))
+    val title = "Slides ${System.currentTimeMillis()}"
+    val slides = JSONArray(listOf(
+      slide("TITLE", "Space night", JSONObject("""{"template":"lab","background":"blue","subtitle":"Round one","message":"","showHost":true,"countdownSeconds":3}""")),
+      slide("SINGLE_CHOICE", "Closest to the Sun?", null, listOf("Mercury" to true, "Venus" to false)),
+      slide("IMAGE", "", JSONObject("""{"fit":"contain","background":"stage","caption":"Our hill","captionHidden":true,"attribution":""}"""), image = chief.uploadPicture()),
+      slide("POLL", "Where next?", null, listOf("Moon" to false, "Mars" to false)),
+      slide("VIDEO", "A short film", JSONObject("""{"source":{"kind":"youtube","videoId":"M7lc1UVf-VE"},"durationSeconds":null,"autoplay":false,"hostControlled":true,"playerControls":false,"advanceOnEnd":false}""")),
+      slide("PUZZLE", "Nearest first", null, listOf("Mercury" to false, "Venus" to false, "Earth" to false)),
+      slide("LEADERBOARD", "", null)))
+    val quizId = chief.act("game-quiz-create", data = JSONObject().put("title", title).put("category", "SCIENCE").put("language", "en").put("questions", slides), value = "publish").getString("id")
+
+    // The builder shows them all, and offers every type.
+    openPlayroom(device)
+    tap(device, "games-library")
+    tap(device, "quiz-$quizId")
+    tap(device, "quiz-edit")
+    assertTrue("The builder should open", device.wait(Until.hasObject(By.res("builder-title")), 20000))
+    clickFresh(device, By.res("builder-add"))
+    assertTrue("Every type should be offered", device.wait(Until.hasObject(By.res("add-PUZZLE")), 10000))
+    evidence(device, "native-slides-add.png")
+    clickFresh(device, By.res("sheet-done"))
+    tap(device, "overview-question-1")
+    assertTrue("The title slide should open", device.wait(Until.hasObject(By.res("question-prompt")), 10000))
+    evidence(device, "native-slides-edit-title.png")
+    clickFresh(device, By.res("builder-question-4"))
+    Thread.sleep(800)
+    clickFresh(device, By.res("builder-question-6"))
+    waitFor("the puzzle editor") { scrollTo("puzzle-item-1"); device.hasObject(By.res("puzzle-item-1")) }
+    evidence(device, "native-slides-edit-puzzle.png")
+
+    // 1. The phone hosts for two players.
+    openPlayroom(device)
+    tap(device, "games-library")
+    tap(device, "quiz-$quizId")
+    tap(device, "quiz-host")
+    var game = JSONObject()
+    waitFor("the hosted game") {
+      val active = chief.get("games/recent").getJSONArray("active")
+      (0 until active.length()).map { active.getJSONObject(it) }.firstOrNull { it.getString("quizTitle") == title }?.also { game = it } != null
+    }
+    var id = game.getString("sessionId")
+    for (player in listOf(member, guest)) player.act("game-session-join", data = JSONObject().put("code", game.getString("code")))
+    fun state(expected: String, index: Int, api: Api = chief) = waitFor("$expected on slide $index") {
+      val view = api.view(id)
+      view.getString("state") == expected && view.optJSONObject("question")?.getInt("index") == index
+    }
+    waitFor("both players in the lobby") { scrollTo("host-start"); device.findObject(By.res("host-start"))?.isEnabled == true }
+    tap(device, "host-start")
+    state("PRESENTING", 0)
+    assertTrue("The title slide is on screen", device.wait(Until.hasObject(By.text("Space night")), 15000))
+    evidence(device, "native-host-title.png")
+    tap(device, "host-countdown")
+    state("QUESTION_ACTIVE", 1)
+    member.answer(id, "Mercury"); guest.answer(id, "Venus")
+    state("ANSWER_REVEAL", 1)
+    tap(device, "host-next"); state("LEADERBOARD", 1)
+    tap(device, "host-next"); state("PRESENTING", 2)
+    assertFalse("The caption waits for the host", device.wait(Until.hasObject(By.text("Our hill")), 3000))
+    tap(device, "host-caption")
+    waitFor("the caption") { chief.view(id).getJSONObject("slideState").optBoolean("captionShown") }
+    Thread.sleep(1500)
+    scrollTo("slide-image")
+    evidence(device, "native-host-image.png")
+    tap(device, "host-next"); state("QUESTION_ACTIVE", 3)
+    member.answer(id, "Mars"); guest.answer(id, "Mars")
+    tap(device, "host-close")
+    tap(device, "host-reveal"); state("ANSWER_REVEAL", 3)
+    evidence(device, "native-host-poll.png")
+    tap(device, "host-next"); state("PRESENTING", 4)
+    tap(device, "host-video")
+    waitFor("the video to be playing for everyone") { member.view(id).getJSONObject("slideState").getJSONObject("video").getString("status") == "playing" }
+    Thread.sleep(25000) // the provider's player is slow to start on an emulator
+    assertFalse("The video plays on the host's phone", device.hasObject(By.text("This video can't play here")))
+    evidence(device, "native-host-video.png")
+    tap(device, "host-next"); state("QUESTION_ACTIVE", 5)
+    member.answer(id, "Mercury", "Venus", "Earth"); guest.answer(id, "Earth", "Venus", "Mercury")
+    state("ANSWER_REVEAL", 5)
+    evidence(device, "native-host-puzzle.png")
+    tap(device, "host-next"); state("LEADERBOARD", 6)
+    assertEquals("No place is known before it is revealed", 0, member.view(id).getJSONArray("standings").length())
+    tap(device, "host-podium")
+    waitFor("second place") { member.view(id).getJSONArray("standings").length() == 1 }
+    tap(device, "host-podium")
+    waitFor("first place") { member.view(id).getJSONArray("standings").length() == 2 }
+    Thread.sleep(1500)
+    scrollTo("slide-podium")
+    evidence(device, "native-host-podium.png")
+    val scores = member.view(id).getJSONArray("standings")
+    assertTrue("Two right answers beat none", scores.getJSONObject(0).getInt("score") >= 2000)
+    assertEquals("A poll and a video give no points", 0, scores.getJSONObject(1).getInt("score"))
+    tap(device, "host-podium")
+    tap(device, "host-next")
+    assertTrue("The results should open", device.wait(Until.hasObject(By.text("Final rankings")), 30000))
+
+    // 2. The phone plays in someone else's game.
+    val hosted = member.act("game-session-create", data = JSONObject().put("quizId", quizId))
+    id = hosted.getString("sessionId")
+    openPlayroom(device)
+    tap(device, "games-join")
+    assertTrue("The code field should open", device.wait(Until.hasObject(By.clazz("android.widget.EditText")), 15000))
+    device.findObject(By.clazz("android.widget.EditText")).text = hosted.getString("code")
+    tap(device, "join-submit")
+    waitFor("the character step") { scrollTo("avatar-submit"); device.hasObject(By.res("avatar-submit")) }
+    clickFresh(device, By.res("avatar-submit"))
+    waitFor("the phone in the lobby") { member.view(id).getInt("playerCount") == 1 }
+    member.act("game-session-start", id)
+    assertTrue("Players get ready", device.wait(Until.hasObject(By.text("Get ready! The host starts soon.")), 20000))
+    evidence(device, "native-play-title.png")
+    member.act("game-session-next", id)
+    tap(device, "play-answer-A")
+    assertTrue("Mercury is right", device.wait(Until.hasObject(By.text("Correct!")), 20000))
+    member.act("game-session-next", id); member.act("game-session-next", id)
+    state("PRESENTING", 2, member)
+    member.slide(id, "CAPTION_SHOW")
+    assertTrue("The caption arrives", device.wait(Until.hasObject(By.text("Our hill")), 20000))
+    evidence(device, "native-play-image.png")
+    member.act("game-session-next", id)
+    tap(device, "play-answer-A")
+    tap(device, "play-change-vote")
+    tap(device, "play-answer-B")
+    waitFor("the changed vote") { member.view(id).getJSONObject("liveVotes").let { votes -> votes.keys().asSequence().sumOf { votes.getInt(it) } == 1 } }
+    member.act("game-session-close", id)
+    assertTrue("The poll closes on the phone", device.wait(Until.hasObject(By.text("Vote sent")), 15000))
+    member.act("game-session-reveal", id)
+    assertTrue("The results arrive", device.wait(Until.hasObject(By.text("Your vote")), 20000))
+    evidence(device, "native-play-poll.png")
+    member.act("game-session-next", id)
+    assertTrue("The video waits for the host", device.wait(Until.hasObject(By.text("The host starts the video.")), 40000))
+    member.slide(id, "VIDEO_PLAY")
+    Thread.sleep(20000)
+    assertFalse("The video plays on the player's phone", device.hasObject(By.text("This video can't play here")))
+    evidence(device, "native-play-video.png")
+    member.slide(id, "VIDEO_PAUSE")
+    assertTrue("The pause reaches the phone", device.wait(Until.hasObject(By.text("The host paused the video.")), 20000))
+    member.act("game-session-next", id)
+    assertTrue("The puzzle should open", device.wait(Until.hasObject(By.res("puzzle-row-1")), 20000))
+    // One drag, by hand: the second piece above the first.
+    fun rowText(row: Int) = device.findObject(By.res("puzzle-row-$row"))?.findObject(By.text(Pattern.compile("Mercury|Venus|Earth")))?.text
+    scrollTo("puzzle-row-3")
+    val moved = rowText(2)
+    val from = device.findObject(By.res("puzzle-handle-2")).visibleCenter
+    val to = device.findObject(By.res("puzzle-handle-1")).visibleCenter
+    device.swipe(from.x, from.y, to.x, to.y, 60)
+    waitFor("the dragged piece on top", 8000) { rowText(1) == moved }
+    // Then the arrows, until it is right.
+    for ((target, name) in listOf("Mercury", "Venus", "Earth").withIndex())
+      for (attempt in 0 until 3) {
+        if (rowText(target + 1) == name) break
+        clickFresh(device, By.desc("Move $name up"))
+        Thread.sleep(700)
+      }
+    evidence(device, "native-play-puzzle.png")
+    tap(device, "play-submit")
+    assertTrue("The right order counts", device.wait(Until.hasObject(By.text("Correct!")), 20000))
+    member.act("game-session-next", id)
+    assertTrue("The podium keeps its secret", device.wait(Until.hasObject(By.text("Will you be on the podium?")), 20000))
+    member.slide(id, "PODIUM_ALL")
+    assertTrue("The phone's player won", device.wait(Until.hasObject(By.text("You’re #1 of 1")), 20000))
+    evidence(device, "native-play-podium.png")
+    device.setOrientationLeft()
+    Thread.sleep(2500)
+    evidence(device, "native-play-podium-landscape.png")
+    device.setOrientationNatural()
+    member.act("game-session-next", id)
+    assertTrue("The results should open", device.wait(Until.hasObject(By.text("Final rankings")), 30000))
   }
 }

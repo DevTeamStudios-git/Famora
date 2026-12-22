@@ -196,7 +196,7 @@ export function SlidePreviewDialog({ quiz, index, open, onOpenChange }: { quiz: 
           <DialogDescription>{t("With sample players. Nothing here is saved.")}</DialogDescription>
         </DialogHeader>
         <div className="flex flex-wrap gap-x-5 gap-y-2">
-          <Segmented label={t("Who sees it")} size="sm" value={role} onChange={restart(setRole)} options={[{ value: "host", label: t("Host") }, { value: "player", label: t("Player") }]} />
+          <Segmented label={t("Who sees it")} size="sm" value={role} onChange={restart(setRole)} options={[{ value: "host", label: t("Host's screen") }, { value: "player", label: t("Player's screen") }]} />
           <Segmented label={t("Screen")} size="sm" value={device} onChange={setDevice} options={[{ value: "desktop", label: t("Computer") }, { value: "phone", label: t("Phone") }]} />
           {after ? (
             <Segmented label={t("Moment")} size="sm" value={phase} onChange={restart(setPhase)} options={[{ value: "during", label: t("At first") }, { value: "after", label: after }]} />

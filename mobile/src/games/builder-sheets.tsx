@@ -1,53 +1,107 @@
 import React, { useRef, useState } from 'react';
-import { Image, Modal, PanResponder, ScrollView, Text, View } from 'react-native';
+import { Image, Modal, PanResponder, Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   OPTION_LABELS,
-  QUESTION_TYPES,
-  QUESTION_TYPE_LABELS,
+  SLIDE_FACTS,
+  SLIDE_GROUPS,
+  SLIDE_TYPES,
   dropBlankOptions,
+  isChoice,
+  takesAnswers,
   type AccentColor,
   type EditorQuestion,
-  type QuestionType,
+  type SlideType,
 } from '../builder';
 import { t } from '../i18n';
 import { Button, Label, Sheet, radius, styles, usePalette } from '../ui';
-import { BottomSheet, MenuRow } from './builder-parts';
+import { BottomSheet } from './builder-parts';
+import { previewMedia, previewView } from './builder-slides';
+import { HostStage, PlayerStage } from './live';
+import { SlideMini } from './slides';
 import { QuizIcon } from './icons';
-import { IconAction } from './library';
+import { Chip, IconAction } from './library';
 import { ANSWER_ACCENTS, useLayout, usePlay } from './theme';
+import type { HostView, ParticipantView } from './types';
 
 // Sheets opened from both builder screens: question types, preview, reordering.
 
-/** Picks a question type, for a new question or to change the current one. */
+/** Picks a slide type, for a new slide or to change the current question. */
 export function TypeSheet({
   title,
   value,
   testID,
+  hasLeaderboard = false,
   onPick,
   onClose,
 }: {
   title: string;
-  value?: QuestionType;
+  value?: SlideType;
   testID: string;
-  onPick: (type: QuestionType) => void;
+  /** A quiz has one final leaderboard at most. */
+  hasLeaderboard?: boolean;
+  onPick: (type: SlideType) => void;
   onClose: () => void;
 }) {
+  const c = usePalette();
+  const play = usePlay();
+  // An existing question can only become something players still answer.
+  const types = SLIDE_TYPES.filter(type => value === undefined || takesAnswers(type));
   return (
     <BottomSheet title={title} onClose={onClose}>
-      <View style={{ gap: 4 }}>
-        {QUESTION_TYPES.map(type => (
-          <MenuRow
-            key={type}
-            label={t(QUESTION_TYPE_LABELS[type])}
-            selected={value === undefined ? undefined : value === type}
-            testID={`${testID}-${type}`}
-            onPress={() => {
-              onPick(type);
-              onClose();
-            }}
-          />
-        ))}
+      <View style={{ gap: 12 }}>
+        {SLIDE_GROUPS.map(group => {
+          const members = types.filter(type => SLIDE_FACTS[type].group === group.id);
+          if (!members.length) return null;
+          return (
+            <View key={group.id} style={{ gap: 6 }}>
+              <Text accessibilityRole="header" style={{ color: c.muted, fontSize: 13 * c.fontScale, fontWeight: '600' }}>
+                {t(group.label)}
+              </Text>
+              {members.map(type => {
+                const { label, hint, scored } = SLIDE_FACTS[type];
+                const taken = type === 'LEADERBOARD' && hasLeaderboard;
+                const selected = value === type;
+                return (
+                  <Pressable
+                    key={type}
+                    accessibilityRole={value === undefined ? 'button' : 'radio'}
+                    accessibilityState={{ disabled: taken, selected }}
+                    accessibilityLabel={[t(label), scored ? t('Scored') : '', taken ? t('This quiz already has one.') : t(hint)].filter(Boolean).join(', ')}
+                    disabled={taken}
+                    testID={`${testID}-${type}`}
+                    onPress={() => {
+                      onPick(type);
+                      onClose();
+                    }}
+                    style={({ pressed }) => ({
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      gap: 12,
+                      padding: 8,
+                      borderRadius: radius.control,
+                      borderWidth: selected ? 2 : 1,
+                      borderColor: selected ? c.primary : c.line,
+                      backgroundColor: pressed ? c.subtle : c.surface,
+                      opacity: taken ? 0.5 : 1,
+                    })}
+                  >
+                    <View style={{ borderRadius: 8, overflow: 'hidden', backgroundColor: c.subtle }}>
+                      <SlideMini type={type} width={72} />
+                    </View>
+                    <View style={{ flex: 1, gap: 2 }}>
+                      <View style={[styles.row, { gap: 8 }]}>
+                        <Text style={{ color: c.text, fontSize: 15 * c.fontScale, fontWeight: '600' }}>{t(label)}</Text>
+                        {scored ? <Text style={{ color: play.amber, fontSize: 12, fontWeight: '600' }}>{t('Scored')}</Text> : null}
+                      </View>
+                      <Text style={{ color: c.muted, fontSize: 13 * c.fontScale }}>{taken ? t('This quiz already has one.') : t(hint)}</Text>
+                    </View>
+                  </Pressable>
+                );
+              })}
+            </View>
+          );
+        })}
       </View>
     </BottomSheet>
   );
@@ -58,22 +112,34 @@ export function PreviewSheet({
   questions,
   start,
   accent,
+  quizTitle,
   onClose,
 }: {
   questions: EditorQuestion[];
   start: number;
   accent: AccentColor;
+  quizTitle: string;
   onClose: () => void;
 }) {
   const [index, setIndex] = useState(start);
   return (
     <Sheet title={t('Preview')} onClose={onClose}>
-      <QuestionPreview
-        question={questions[index]}
-        number={index + 1}
-        total={questions.length}
-        accent={accent}
-      />
+      {isChoice(questions[index].type) ? (
+        <QuestionPreview
+          question={questions[index]}
+          number={index + 1}
+          total={questions.length}
+          accent={accent}
+        />
+      ) : (
+        <SlidePreview
+          key={questions[index].key}
+          question={questions[index]}
+          index={index}
+          total={questions.length}
+          quizTitle={quizTitle}
+        />
+      )}
       {questions.length > 1 ? (
         <View style={[styles.row, { justifyContent: 'center' }]}>
           <Button secondary style={{ flex: 1 }} disabled={index === 0} onPress={() => setIndex(index - 1)}>
@@ -91,6 +157,27 @@ export function PreviewSheet({
         </View>
       ) : null}
     </Sheet>
+  );
+}
+
+/** Any other slide, on the game's own host and player screens. */
+function SlidePreview({ question, index, total, quizTitle }: { question: EditorQuestion; index: number; total: number; quizTitle: string }) {
+  const [role, setRole] = useState<'HOST' | 'PARTICIPANT'>('PARTICIPANT');
+  const [startedAt] = useState(Date.now);
+  const view = previewView(question, index, total, quizTitle, role, startedAt);
+  const media = previewMedia(question);
+  return (
+    <View testID="builder-preview-card" style={{ gap: 12 }}>
+      <View style={styles.wrap}>
+        <Chip label={t("Player's screen")} selected={role === 'PARTICIPANT'} onPress={() => setRole('PARTICIPANT')} />
+        <Chip label={t("Host's screen")} selected={role === 'HOST'} testID="preview-host" onPress={() => setRole('HOST')} />
+      </View>
+      {role === 'HOST' ? (
+        <HostStage view={view as HostView} media={media} now={Date.now} />
+      ) : (
+        <PlayerStage view={view as ParticipantView} media={media} now={Date.now} onSubmit={async () => true} />
+      )}
+    </View>
   );
 }
 
@@ -117,7 +204,7 @@ function QuestionPreview({
     >
       <View style={[styles.row, { justifyContent: 'space-between' }]}>
         <Text style={{ color: play.stageMuted, fontSize: 13 }}>
-          {t('Question {number} of {total}', { number, total })}
+          {t('Slide {number} of {total}', { number, total })}
         </Text>
         <View
           style={{
@@ -231,14 +318,14 @@ export function ReorderSheet({
             { paddingHorizontal: 20, paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: c.line },
           ]}
         >
-          <Text style={{ flex: 1, fontSize: 22, color: c.text }}>{t('Reorder questions')}</Text>
+          <Text style={{ flex: 1, fontSize: 22, color: c.text }}>{t('Reorder slides')}</Text>
           <Button quiet onPress={onClose} testID="reorder-done">
             {t('Done')}
           </Button>
         </View>
         <ScrollView scrollEnabled={!dragging} contentContainerStyle={{ padding: 16, gap: 0 }}>
           <Label muted style={{ marginBottom: 10 }}>
-            {t('Drag a question by its handle, or use the arrows.')}
+            {t('Drag a slide by its handle, or use the arrows.')}
           </Label>
           {questions.map((question, index) => (
             <DragRow
@@ -302,12 +389,12 @@ function DragRow({
     }),
   ).current;
 
-  const label = t('Question {number}', { number: index + 1 });
+  const label = t('Slide {number}', { number: index + 1 });
   return (
     <View
       testID={`reorder-row-${index + 1}`}
       accessible
-      accessibilityLabel={`${label}: ${question.prompt || t(QUESTION_TYPE_LABELS[question.type])}`}
+      accessibilityLabel={`${label}: ${question.prompt || t(SLIDE_FACTS[question.type].label)}`}
       accessibilityActions={[
         { name: 'moveUp', label: t('Move up') },
         { name: 'moveDown', label: t('Move down') },
@@ -342,7 +429,7 @@ function DragRow({
       <View style={{ flex: 1 }}>
         <Text style={{ color: c.text, fontWeight: '600', fontSize: 14 * c.fontScale }}>{label}</Text>
         <Text numberOfLines={1} style={{ color: c.muted, fontSize: 13 * c.fontScale }}>
-          {question.prompt || t(QUESTION_TYPE_LABELS[question.type])}
+          {question.prompt || t(SLIDE_FACTS[question.type].label)}
         </Text>
       </View>
       <IconAction compact icon="up" label={t('Move up')} disabled={index === 0} onPress={() => onMove(index, index - 1)} />

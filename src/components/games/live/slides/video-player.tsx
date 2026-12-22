@@ -50,14 +50,16 @@ export function VideoPlayer({
   /** Show the video's own controls. */
   controls: boolean;
   onEnded?: () => void;
-  /** The video can't be shown at all. */
-  onFailed?: () => void;
+  /** Whether the "can't play here" message is showing. */
+  onFailed?: (failed: boolean) => void;
   className?: string;
 }) {
   const t = useT();
   const frame = useRef<HTMLIFrameElement>(null);
   const element = useRef<HTMLVideoElement>(null);
   const [phase, setPhase] = useState<Phase>("loading");
+  // Taking long. The message shows, but a player that still arrives wins.
+  const [slow, setSlow] = useState(false);
   const [playing, setPlaying] = useState(false);
   const [blocked, setBlocked] = useState(false);
   // One room, many phones: only the host's screen makes sound at first.
@@ -69,9 +71,8 @@ export function VideoPlayer({
     ended.current = onEnded;
     failed.current = onFailed;
   });
-  useEffect(() => {
-    if (phase === "error" || !source) failed.current?.();
-  }, [phase, source]);
+  const isFailed = !source || phase === "error" || (slow && phase === "loading");
+  useEffect(() => failed.current?.(isFailed), [isFailed]);
 
   const kind = source?.kind;
   const origin = kind === "youtube" || kind === "vimeo" ? ORIGINS[kind] : null;
@@ -154,7 +155,7 @@ export function VideoPlayer({
 
   useEffect(() => {
     if (phase !== "loading" || !source) return;
-    const timer = window.setTimeout(() => setPhase("error"), LOAD_TIMEOUT_MS);
+    const timer = window.setTimeout(() => setSlow(true), LOAD_TIMEOUT_MS);
     return () => window.clearTimeout(timer);
   }, [phase, source]);
 
@@ -195,26 +196,28 @@ export function VideoPlayer({
   }, [phase, follow, status, playing]);
   const needsTap = blocked && !playing && follow && status === "playing";
 
+  const link = source ? watchUrl(source) : null;
+  const fallback = (extra?: string) => (
+    <Frame className={cn(className, extra)}>
+      <VideoOff className="size-8" aria-hidden />
+      <p className="text-[17px] font-semibold">{t("This video can't play here")}</p>
+      <p className="max-w-sm text-[14px] opacity-80">
+        {role === "host"
+          ? t("It may be private, removed or blocked from other sites. You can move on to the next slide.")
+          : t("Watch it on the host's screen. The game goes on from there.")}
+      </p>
+      {link ? (
+        <a href={link} target="_blank" rel="noreferrer noopener" className="inline-flex items-center gap-1.5 text-[14px] font-medium underline underline-offset-4">
+          <ExternalLink className="size-4" aria-hidden /> {t("Open the video")}
+        </a>
+      ) : null}
+    </Frame>
+  );
+
   if (!source || phase === "error" || (kind === "upload" && !uploadUrl)) {
     if (kind === "upload" && uploadUrl === null && phase !== "error")
       return <Frame className={className}>{t("Loading the video…")}</Frame>;
-    const link = source ? watchUrl(source) : null;
-    return (
-      <Frame className={className}>
-        <VideoOff className="size-8" aria-hidden />
-        <p className="text-[17px] font-semibold">{t("This video can't play here")}</p>
-        <p className="max-w-sm text-[14px] opacity-80">
-          {role === "host"
-            ? t("It may be private, removed or blocked from other sites. You can move on to the next slide.")
-            : t("Watch it on the host's screen. The game goes on from there.")}
-        </p>
-        {link ? (
-          <a href={link} target="_blank" rel="noreferrer noopener" className="inline-flex items-center gap-1.5 text-[14px] font-medium underline underline-offset-4">
-            <ExternalLink className="size-4" aria-hidden /> {t("Open the video")}
-          </a>
-        ) : null}
-      </Frame>
-    );
+    return fallback();
   }
 
   return (
@@ -254,6 +257,7 @@ export function VideoPlayer({
           aria-label={title || t("Video")}
         />
       )}
+      {slow && phase === "loading" ? fallback("absolute inset-0 z-10 size-full max-w-none bg-black") : null}
       {needsTap ? (
         <div className="absolute inset-x-0 bottom-0 flex justify-center bg-gradient-to-t from-black/80 to-transparent p-4">
           <Button

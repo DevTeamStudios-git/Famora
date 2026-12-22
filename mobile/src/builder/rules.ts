@@ -41,7 +41,7 @@ export function translateIssue(
   const label =
     issue.questionIndex === null
       ? t("This question")
-      : t("Question {number}", { number: issue.questionIndex + 1 });
+      : t("Slide {number}", { number: issue.questionIndex + 1 });
   return t(issue.messageKey, { ...issue.vars, label });
 }
 
@@ -57,7 +57,7 @@ export function questionIssues(
   options: { allowMultipleSelect?: boolean } = {},
 ): PublishIssue[] {
   const issues: PublishIssue[] = [];
-  const label = questionIndex === null ? "This question" : `Question ${questionIndex + 1}`;
+  const label = questionIndex === null ? "This question" : `Slide ${questionIndex + 1}`;
   const add = (
     field: PublishIssue["field"],
     messageKey: string,

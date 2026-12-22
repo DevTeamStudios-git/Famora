@@ -12,7 +12,7 @@ import { ApiError, useClient } from '../client';
 import {
   ACCENT_COLORS,
   MAX_QUESTIONS,
-  QUESTION_TYPE_LABELS,
+  SLIDE_FACTS,
   QUIZ_LANGUAGES,
   QUIZ_LANGUAGE_CODES,
   TEXT_LIMITS,
@@ -31,7 +31,10 @@ import {
   type EditorQuestion,
   type EditorQuiz,
   type PublishIssue,
-  type QuestionType,
+  leaderboardLast,
+  readContent,
+  takesAnswers,
+  type SlideType,
   type QuizLanguage,
 } from '../builder';
 import { t } from '../i18n';
@@ -51,6 +54,7 @@ import {
 import { BottomSheet, Field, MediaBox, TopBar, tr, useImageUpload } from './builder-parts';
 import { QuestionEditor } from './builder-question';
 import { PreviewSheet, ReorderSheet, TypeSheet } from './builder-sheets';
+import { SlideMini } from './slides';
 import { QuizIcon } from './icons';
 import { Chip, IconAction, SharingSheet, accentOf, categoryOptions, minutesLabel } from './library';
 import { useLayout, usePlay } from './theme';
@@ -68,6 +72,12 @@ const AUTOSAVE_MS = 2500;
 /** What gets checked and saved: optional answers left blank are not part of it. */
 const draftOf = (quiz: EditorQuiz) =>
   toDraft({ ...quiz, questions: quiz.questions.map(dropBlankOptions) });
+
+/** The link to a slide's uploaded video, if it has one. */
+function uploadedVideo(slide: GameQuizDetail['questions'][number], links: Record<string, string>) {
+  const source = slide.type === 'VIDEO' ? readContent('VIDEO', slide.content).source : null;
+  return source?.kind === 'upload' ? links[source.path] ?? null : null;
+}
 
 /** Turns the server's copy of a quiz into the builder's model. */
 export function editorFromQuiz(quiz: GameQuizDetail): EditorQuiz {
@@ -91,12 +101,22 @@ export function editorFromQuiz(quiz: GameQuizDetail): EditorQuiz {
       id: q.id,
       type: q.type,
       prompt: q.prompt,
+      description: q.description ?? '',
+      content: q.content,
+      videoUrl: uploadedVideo(q, quiz.images),
       explanation: q.explanation ?? '',
       imagePath: q.imagePath,
       imageUrl: q.imagePath ? quiz.images[q.imagePath] ?? null : null,
       timeLimitSeconds: q.timeLimitSeconds,
       points: q.points,
-      options: q.options.map(o => ({ key: newKey(), text: o.text, isCorrect: o.isCorrect ?? false })),
+      options: q.options.map(o => ({
+        key: newKey(),
+        text: o.text,
+        isCorrect: o.isCorrect ?? false,
+        description: o.description ?? '',
+        imagePath: o.imagePath,
+        imageUrl: o.imagePath ? quiz.images[o.imagePath] ?? null : null,
+      })),
     })),
   };
 }
@@ -307,15 +327,15 @@ export function QuizBuilder({
       ...current,
       questions: current.questions.map(q => (q.key === key ? change(q) : q)),
     }));
-  const addQuestion = (type: QuestionType) => {
+  const addQuestion = (type: SlideType) => {
     if (quiz.questions.length >= MAX_QUESTIONS) return;
-    const last = quiz.questions[quiz.questions.length - 1];
+    const last = quiz.questions.filter(q => takesAnswers(q.type)).pop();
     const next = newQuestion(type, quiz.meta.language, { timeLimitSeconds: last?.timeLimitSeconds });
     const at = index >= 0 ? index + 1 : quiz.questions.length;
     update(current => {
       const questions = [...current.questions];
       questions.splice(at, 0, next);
-      return { ...current, questions };
+      return { ...current, questions: leaderboardLast(questions) };
     });
     setSelected(next.key);
   };
@@ -332,8 +352,8 @@ export function QuizBuilder({
   const remove = (at: number) => {
     const { key } = quiz.questions[at];
     Alert.alert(
-      t('Delete question {number}?', { number: at + 1 }),
-      t('Its answers and image go with it.'),
+      t('Delete slide {number}?', { number: at + 1 }),
+      t('Everything on it goes too.'),
       [
         { text: t('Cancel'), style: 'cancel' },
         {
@@ -352,7 +372,7 @@ export function QuizBuilder({
     );
   };
   const move = (from: number, to: number) =>
-    update(current => ({ ...current, questions: moveItem(current.questions, from, to) }));
+    update(current => ({ ...current, questions: leaderboardLast(moveItem(current.questions, from, to)) }));
   /** Goes to where a problem can be fixed, and points it out there. */
   const goTo = (issue: PublishIssue) => {
     setShowIssues(true);
@@ -430,13 +450,15 @@ export function QuizBuilder({
           questions={quiz.questions}
           start={Math.max(0, index)}
           accent={quizAccent(quiz.meta.category, quiz.meta.accentColor)}
+          quizTitle={quiz.meta.title}
           onClose={() => setSheet(null)}
         />
       ) : null}
       {sheet === 'add' ? (
         <TypeSheet
-          title={t('Add question')}
+          title={t('Add a slide')}
           testID="add"
+          hasLeaderboard={quiz.questions.some(q => q.type === 'LEADERBOARD')}
           onPick={addQuestion}
           onClose={() => setSheet(null)}
         />
@@ -842,12 +864,12 @@ function QuestionRow({
 }) {
   const c = usePalette();
   const play = usePlay();
-  const type = t(QUESTION_TYPE_LABELS[question.type]);
+  const type = t(SLIDE_FACTS[question.type].label);
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={[
-        t('Question {number}', { number: index + 1 }),
+        t('Slide {number}', { number: index + 1 }),
         type,
         question.prompt,
         warn ? t('Needs attention') : '',
@@ -886,7 +908,7 @@ function QuestionRow({
             accessibilityIgnoresInvertColors
           />
         ) : (
-          <QuizIcon name="image" color={c.muted} size={24} />
+          <SlideMini type={question.type} width={92} />
         )}
       </View>
       <View style={{ flex: 1, paddingHorizontal: 12, paddingVertical: 10, gap: 2 }}>
@@ -897,7 +919,7 @@ function QuestionRow({
           numberOfLines={2}
           style={{ color: question.prompt ? c.text : c.muted, fontSize: 15 * c.fontScale, fontWeight: '500' }}
         >
-          {question.prompt || t('No question text yet')}
+          {question.prompt || (takesAnswers(question.type) ? t('No question text yet') : t('No title'))}
         </Text>
       </View>
       {warn ? (

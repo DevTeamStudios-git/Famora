@@ -134,17 +134,17 @@ describe("drafts", () => {
 
 describe("publishing", () => {
   it("asks only for what each slide needs", () => {
-    expect(issues(good(), slide("TITLE", { prompt: "" }))).toEqual(["Question 2 needs a title."]);
-    expect(issues(good(), slide("IMAGE", { prompt: "" }))).toEqual(["Question 2 needs an image."]);
-    expect(issues(good(), slide("VIDEO", { prompt: "" }))).toEqual(["Question 2 needs a video."]);
+    expect(issues(good(), slide("TITLE", { prompt: "" }))).toEqual(["Slide 2 needs a title."]);
+    expect(issues(good(), slide("IMAGE", { prompt: "" }))).toEqual(["Slide 2 needs an image."]);
+    expect(issues(good(), slide("VIDEO", { prompt: "" }))).toEqual(["Slide 2 needs a video."]);
     expect(issues(good(), slide("LEADERBOARD", { prompt: "" }))).toEqual([]);
     expect(issues(withTexts("POLL", ["a", "b"]))).toEqual([]);
-    expect(issues(withTexts("POLL", ["a"]))).toEqual(["Question 1 needs at least 2 answers."]);
+    expect(issues(withTexts("POLL", ["a"]))).toEqual(["Slide 1 needs at least 2 answers."]);
   });
 
   it("lets a puzzle piece be a picture, but not nothing", () => {
     const puzzle: EditorQuestion = withTexts("PUZZLE", ["a", ""]);
-    expect(issues(puzzle)).toEqual(["Question 1 has an empty item."]);
+    expect(issues(puzzle)).toEqual(["Slide 1 has an empty item."]);
     puzzle.options[1] = { ...puzzle.options[1], imagePath: "f/quizzes/x.png" };
     expect(issues(puzzle)).toEqual([]);
   });

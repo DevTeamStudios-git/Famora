@@ -74,7 +74,7 @@ describe("quiz validation", () => {
     const none = { ...valid.questions[0], options: valid.questions[0].options.map((o) => ({ ...o, isCorrect: false })) };
     const two = { ...valid.questions[0], options: [opt("A", true), opt("B", true)] };
     expect(questionIssues(none, 0).map((i) => i.field)).toContain("correct");
-    expect(questionIssues(two, 0)[0].message).toBe("Question 1 needs exactly one correct answer.");
+    expect(questionIssues(two, 0)[0].message).toBe("Slide 1 needs exactly one correct answer.");
     const tf = { ...valid.questions[1], options: [opt("True"), opt("False")] };
     expect(questionIssues(tf).map((i) => i.field)).toEqual(["correct"]);
   });

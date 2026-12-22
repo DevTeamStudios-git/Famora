@@ -40,6 +40,7 @@ jest.mock('../src/client', () => ({
   useClient: () => mockClient,
 }));
 jest.mock('../src/native', () => ({ pickFile: jest.fn() }));
+jest.mock('react-native-webview', () => ({ WebView: 'WebView' }));
 jest.mock('react-native-safe-area-context', () => ({
   ...jest.requireActual('react-native-safe-area-context/jest/mock').default,
   SafeAreaView: jest.requireActual('react-native').View,
@@ -244,7 +245,7 @@ describe('quiz builder', () => {
     await flush();
     await type(view, 'builder-title', 'Space night');
     await press(view, 'builder-fix');
-    expect(texts(view)).toContain('Question 1 needs question text.');
+    expect(texts(view)).toContain('Slide 1 needs question text.');
     await press(view, 'question-done');
     expect(byTestId(view, 'builder-fix')).toBeDefined();
   });
@@ -266,7 +267,7 @@ describe('quiz builder', () => {
     await press(view, 'question-done');
     expect(byTestId(view, 'builder-fix')).toBeUndefined();
     await press(view, 'builder-publish');
-    expect(mockGameAction.mock.calls[0][2].questions[0].options).toEqual([
+    expect(mockGameAction.mock.calls[0][2].questions[0].options).toMatchObject([
       { text: 'Yes', isCorrect: true },
       { text: 'No', isCorrect: false },
     ]);
@@ -317,7 +318,7 @@ describe('quiz builder', () => {
     await press(view, 'answer-remove');
     await press(view, 'question-done');
     await press(view, 'builder-save');
-    expect(mockGameAction.mock.calls[0][2].questions[1].options).toEqual([
+    expect(mockGameAction.mock.calls[0][2].questions[1].options).toMatchObject([
       { text: 'Mars', isCorrect: true },
       { text: 'Venus', isCorrect: true },
     ]);

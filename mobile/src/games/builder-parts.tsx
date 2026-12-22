@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Image,
+  Keyboard,
   KeyboardAvoidingView,
   Modal,
   Pressable,
@@ -90,7 +91,14 @@ export function BottomSheet({
       onRequestClose={onClose}
       // Not autoFocus: Android only opens the keyboard once the window is up.
       onShow={() => {
-        if (focus) setTimeout(() => focus.current?.focus(), 100);
+        if (!focus) return;
+        setTimeout(() => focus.current?.focus(), 100);
+        // A slow phone may not have been ready yet: ask once more.
+        setTimeout(() => {
+          if (Keyboard.isVisible()) return;
+          focus.current?.blur();
+          focus.current?.focus();
+        }, 800);
       }}
       supportedOrientations={['portrait', 'landscape']}
     >

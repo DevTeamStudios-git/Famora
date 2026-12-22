@@ -198,6 +198,22 @@ Redefined on 2026-12-19 (the Part 2 spec): custom player characters and a host l
 
 ---
 
+## Slides (Prompt 8 of 2026-12-21)
+
+A quiz is an ordered list of **slides**: Title, Single choice, Multiple select, True or false, Puzzle, Poll, Image, Video and Final leaderboard. A slide is a `QuizQuestion` row (and a `QuizSessionQuestion` in a game), so snapshots, scoring, ranking, reconnection and realtime are the ones questions already used.
+
+- **One table of facts:** `src/lib/games/builder/slides.ts` says for each type whether it is scored, answered or presented, and defines its `content` with defaults. Shared with the app. `src/lib/validation/slides.ts` checks `content` strictly before it is stored.
+- **Migration:** `20261222120000_quizora_slides` (additive; applied to production 2026-12-21). New enum values, `content`/`description` on slides, `imagePath`/`description` on options, `correctPosition` and selection `position` for puzzles, `slideState` on sessions, nullable `QuizAnswer.isCorrect` for votes. No new tables, RLS unchanged.
+- **Flow** (`state-machine.ts`, `slide-state.ts`): title, image and video use the new `PRESENTING` state. Polls are closed and revealed by the host only, and never touch scores. The final leaderboard is always last and is revealed place by place; places not shown yet never leave the server. New host actions: `CLOSE`, `PREVIOUS` (presentation slides only) and `hostSlideAction` (video, caption, countdown, podium).
+- **Rules decided here:** puzzles are all or nothing, with 2 to 6 items; polls are anonymous unless the author changes it, and then only the host sees names; ties keep the existing ranking; "Question 3 of 10" and the leaderboard frequency count scored slides; shuffling only mixes neighbouring questions.
+- **Video:** a link is reduced to a provider and an id, and we build the embed address. Uploads (MP4/WebM, 50 MB) go straight to Storage through a one-time address, then `confirmQuizVideo` checks size and signature and deletes a bad file. Players follow the host's position on the server clock: together, not frame-exact.
+- **Older apps:** the app sends `X-Famora-Slides`. Without it, hosting, joining or editing a quiz with new slide types answers `UPDATE_APP` instead of opening a screen it can't draw.
+- **Screens:** web `components/games/live/slides/*` (host, player and the editor's preview share them); Android `mobile/src/games/{slides,puzzle,video,builder-slides}.tsx`. Android plays video in `react-native-webview`, on a page we write ourselves.
+- **Deviations:** Quizora keeps its coral/teal/amber/navy palette (decided with the user) instead of the prompt's purple and blue. The podium's ledges are an original drawing.
+- **Limits:** uploaded videos aren't converted; some YouTube/Vimeo videos refuse embedding and show the fallback; uploads that end up unused stay in Storage.
+
+---
+
 ## Naming (decided 2026-12-18)
 
 - Navigation entry, page titles and breadcrumbs: **Playroom**.
@@ -209,4 +225,4 @@ Redefined on 2026-12-19 (the Part 2 spec): custom player characters and a host l
 - **Join code:** the spec requires 6 alphanumeric characters (`7KQ9MP`), not the 6-digit `827 461` in two of the mockups.
 - **Avatars:** the cartoon animal portraits become original flat-vector characters players build themselves (no emoji, no third-party art). Players without a character (older games, or characters turned off) keep the SVG badge or their member photo.
 - **"Join at …":** shows the real deployment origin (`/games/join?code=…`), never `app.quizora.com`.
-- **Leaderboard and winner styling** stay original: no podium, and answer symbols are letters (A–F) rather than shape icons.
+- **Leaderboard and winner styling** stay original: the final leaderboard slide has its own three-ledge drawing, and answer symbols are letters (A–F) rather than shape icons.

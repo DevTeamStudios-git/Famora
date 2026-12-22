@@ -3,7 +3,6 @@ import {
   gameSecondsRemaining,
   isValidGameCode,
   normalizeGameCode,
-  validateGameQuestion,
 } from '../src/model';
 
 describe('Quizora mobile game model', () => {
@@ -24,58 +23,5 @@ describe('Quizora mobile game model', () => {
       10,
     );
     expect(gameSecondsRemaining(null, offset, now)).toBeNull();
-  });
-
-  it('mirrors question validation for mobile UX', () => {
-    expect(
-      validateGameQuestion({
-        type: 'SINGLE_CHOICE',
-        prompt: '  ',
-        options: [
-          { text: 'A', isCorrect: true },
-          { text: 'B', isCorrect: false },
-        ],
-      }),
-    ).toBe('Question 1 needs question text.');
-    expect(
-      validateGameQuestion({
-        type: 'SINGLE_CHOICE',
-        prompt: 'Pick one',
-        options: [
-          { text: 'A', isCorrect: true },
-          { text: 'B', isCorrect: false },
-        ],
-      }),
-    ).toBeNull();
-    expect(
-      validateGameQuestion({
-        type: 'MULTIPLE_SELECT',
-        prompt: 'Pick all',
-        options: [
-          { text: 'A', isCorrect: false },
-          { text: 'B', isCorrect: false },
-        ],
-      }),
-    ).toBe('Question 1 needs at least one correct answer.');
-    expect(
-      validateGameQuestion(
-        {
-          type: 'TRUE_FALSE',
-          prompt: 'Sky is blue',
-          options: [
-            { text: 'True', isCorrect: true },
-            { text: 'True ', isCorrect: false },
-          ],
-        },
-        3,
-      ),
-    ).toBe('Question 3 has two identical answers.');
-    expect(
-      validateGameQuestion({
-        type: 'SINGLE_CHOICE',
-        prompt: 'Only one',
-        options: [{ text: 'A', isCorrect: true }],
-      }),
-    ).toBe('Question 1 needs at least 2 answers.');
   });
 });
