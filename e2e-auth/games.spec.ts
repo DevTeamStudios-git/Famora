@@ -1,4 +1,5 @@
 import { readFile } from "node:fs/promises";
+import { Client } from "pg";
 import { expect, test, type APIRequestContext, type Browser, type Page } from "@playwright/test";
 
 // Two people in the automated test family: the Chief (default session) owns
@@ -218,6 +219,102 @@ test.describe.serial("Famora Play with two family members", () => {
     await host.getByRole("button", { name: "Finish game" }).click(LIVE);
     await member.waitForURL(/\/games\/results\//, LIVE);
     await expect(member.getByRole("img", { name: "Test Member" })).toBeVisible(LIVE);
+    await member.context().close();
+  });
+});
+
+test.describe("changing who hosts, and game names", () => {
+  /** Joins with whatever character is offered. */
+  async function join(page: Page, code: string) {
+    await page.goto(`/games/join?code=${code}`);
+    await page.getByRole("button", { name: /^(Use my avatar|Save & join)$/ }).first().click(LIVE);
+    await page.waitForURL(/\/games\/play\/[0-9a-f-]{36}$/, LIVE);
+    await expect(page.getByRole("heading", { name: /You.re in!/ })).toBeVisible(LIVE);
+  }
+
+  test("the host re-rolls random names and everyone sees the new one", async ({ page, browser, request }) => {
+    const quizId = await createPublishedQuiz(page, `E2E Names ${Date.now()}`);
+    const { host, code } = await hostGame(page, quizId);
+    const sessionId = host.url().split("/").at(-1)!;
+    const chief = JSON.parse(await readFile("e2e/.auth/native-session.json", "utf8")).session.access_token as string;
+    const changed = await api(request, chief).action("game-session-settings", { sessionId, settings: { nameMode: "RANDOM" } });
+    expect(changed.ok(), await changed.text()).toBe(true);
+    await host.reload();
+
+    const member = await memberPage(browser);
+    await join(member, code);
+    const { member: token } = await tokens();
+    const gameName = async () => (await (await api(request, token).get(`games/session/${sessionId}`)).json()).me.name as string;
+    const before = await gameName();
+    expect(before).not.toBe("Test Member");
+    await expect(member.getByText(before).first()).toBeVisible();
+
+    await host.getByRole("button", { name: "Re-roll names" }).click(LIVE);
+    await expect.poll(gameName, LIVE).not.toBe(before);
+    const after = await gameName();
+    // Both screens follow without a reload; only the host sees who is who.
+    await expect(member.getByText(after).first()).toBeVisible(LIVE);
+    await expect(member.getByText(before)).toHaveCount(0);
+    await expect(host.getByText(after).first()).toBeVisible(LIVE);
+    await expect(host.getByText("Test Member").first()).toBeVisible();
+
+    await host.getByRole("button", { name: /start game/i }).click();
+    await expect(member.getByRole("button", { name: /Mercury/ })).toBeVisible(LIVE);
+    await expect(host.getByRole("button", { name: "Re-roll names" })).toHaveCount(0);
+    const late = await api(request, chief).action("game-session-reroll", { sessionId });
+    expect(await late.json()).toMatchObject({ error: "Names are locked once the game starts." });
+    await member.context().close();
+  });
+
+  test("a player takes over from a host who left, and a moderator takes it back", async ({ page, browser, request }) => {
+    const quizId = await createPublishedQuiz(page, `E2E Takeover ${Date.now()}`);
+    const { host, code } = await hostGame(page, quizId);
+    const sessionId = host.url().split("/").at(-1)!;
+    const member = await memberPage(browser);
+    await join(member, code);
+    const { member: token } = await tokens();
+    const crashes: string[] = [];
+    for (const screen of [page, member]) screen.on("pageerror", (error) => crashes.push(error.message));
+
+    // While the host is there, nobody can take the game from them.
+    await expect(member.getByRole("button", { name: "Take over hosting" })).toHaveCount(0);
+    const early = await api(request, token).action("game-session-takeover", { sessionId });
+    expect(await early.json()).toMatchObject({ error: "The host is still connected." });
+
+    // The host's screen closes, and more than three minutes go by.
+    await host.close();
+    const database = new Client({ connectionString: process.env.DIRECT_URL, connectionTimeoutMillis: 15_000 });
+    await database.connect();
+    try {
+      const aged = await database.query(
+        `update quiz_sessions set "hostLastSeenAt" = now() - interval '4 minutes' where id = $1 and "familyId" = $2`,
+        [sessionId, process.env.FAMORA_FAMILY_ID],
+      );
+      expect(aged.rowCount).toBe(1);
+    } finally {
+      await database.end();
+    }
+    await member.reload();
+    await expect(member.getByText("Test Chief seems to be away.")).toBeVisible(LIVE);
+    await member.getByRole("button", { name: "Take over hosting" }).click();
+    await member.waitForURL(`**/games/host/${sessionId}`, LIVE);
+    await expect(member.getByRole("button", { name: /start game/i })).toBeEnabled(LIVE);
+
+    // The first host comes back as a moderator: watching, not in control.
+    await page.goto(`/games/host/${sessionId}`);
+    await expect(page.getByText("You're watching Test Member's game as a moderator.")).toBeVisible(LIVE);
+    await expect(page.getByRole("button", { name: /start game/i })).toHaveCount(0);
+    await page.getByRole("button", { name: "Take over hosting" }).click();
+    await expect(page.getByText("You're now hosting this game.")).toBeVisible(LIVE);
+    await expect(page.getByRole("button", { name: /start game/i })).toBeEnabled(LIVE);
+
+    // The member's open host screen becomes the player screen by itself, and
+    // they can no longer run the game.
+    await member.waitForURL(`**/games/play/${sessionId}`, LIVE);
+    await expect(member.getByRole("heading", { name: /You.re in!/ })).toBeVisible(LIVE);
+    const refused = await api(request, token).action("game-session-start", { sessionId, expectedVersion: 0 });
+    expect(refused.ok()).toBe(false);
+    expect(crashes).toEqual([]);
     await member.context().close();
   });
 });

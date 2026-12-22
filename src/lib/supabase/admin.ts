@@ -10,7 +10,8 @@ import { env } from "@/lib/env";
 //   lib/supabase/admin.ts
 //         ↓
 //   ONLY server-side storage/security infrastructure
-//   (currently: lib/storage/sniff.ts, for the one thing the RLS-aware
+//   (lib/storage/quiz-media.ts, to delete files members have no right to
+//   delete themselves; and lib/storage/sniff.ts, for the one thing the RLS-aware
 //   client structurally cannot do -- inspect another member's just-
 //   uploaded object before any FileBlob/ownership record makes it
 //   theirs to read normally)

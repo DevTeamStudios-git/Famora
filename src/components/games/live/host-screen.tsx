@@ -61,7 +61,7 @@ type HostAction = "START" | "CLOSE" | "REVEAL" | "NEXT" | "PREVIOUS" | "PAUSE" |
 export function HostScreen({ initial, origin }: { initial: HostView; origin: string }) {
   const t = useT();
   const router = useRouter();
-  const { view, accept, clock, connection } = useGameSession<HostView>(initial);
+  const { view, accept, clock, connection, lastError } = useGameSession<HostView>(initial);
   const [pending, start] = useTransition();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [confirm, setConfirm] = useState<null | "CANCEL" | "END">(null);
@@ -97,6 +97,9 @@ export function HostScreen({ initial, origin }: { initial: HostView; origin: str
     <div className={cn("mx-auto flex w-full flex-1 flex-col gap-5", presentation ? "max-w-[1500px]" : "max-w-6xl")}>
       <LiveAnnouncer message={stageAnnouncement(view, t)} />
       {connection === "reconnecting" ? <ReconnectBanner /> : null}
+      {lastError && connection !== "reconnecting" ? (
+        <p role="status" className="rounded-2xl bg-muted px-4 py-2.5 text-[13.5px]">{t(lastError)}</p>
+      ) : null}
       {!view.isHost ? <ModeratorBanner view={view} onTakeOver={accept} /> : null}
 
       {view.state === "LOBBY" ? (

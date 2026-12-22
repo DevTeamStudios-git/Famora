@@ -35,23 +35,28 @@ internal name for the same work.
   or false, puzzle, poll, title, image, video and final leaderboard.
 - **Android builder:** a quiz overview plus a full-screen slide editor.
 - **Characters:** a side view in the character editor.
+- **Changing hosts:** open web screens used to crash when hosting changed hands.
+  They now move to the right screen by themselves.
+- **Unused quiz media:** each upload also deletes the family's quiz images and
+  videos that are over 30 days old and that no quiz or played game uses
+  (`src/lib/storage/quiz-media.ts`).
+- **Android podium:** confetti, unless the slide, the game or the phone's
+  reduced-motion setting turns it off.
 
 ### Last test results (2026-12-22)
 
 | Check | Result |
 | --- | --- |
-| Web unit tests | 345 passed |
-| App unit tests | 61 passed |
-| Live integration tests | 18 passed |
-| Signed-in end-to-end tests | Every test passed, across more than one run (see below) |
+| Web unit tests | 352 passed |
+| App unit tests | 63 passed |
+| Live integration tests | 19 passed |
+| Signed-in end-to-end tests | All 26 passed, across more than one run (see below) |
 | Emulator tests | 3 passed (workspace, quiz builder, all slides as host and player) |
 | Lint, types, build, translations | Clean |
 
-The last full end-to-end run had 20 passes and 2 failures. One test used a
-1-pixel image, now refused on purpose, and was corrected. The other (search)
-was a timing failure. Both files passed when rerun, but the whole suite has not
-been run again in one go. The join-code field was changed after the emulator
-found it unreachable, and passed there afterwards.
+The last full end-to-end run passed all 24 older tests in one go; the 2 new ones
+(taking over as host, re-rolling names) failed on a mistake in the tests. After
+that and the host-change fix, the games and slides files passed (7 of 7).
 
 ## Remaining work
 
@@ -63,22 +68,19 @@ found it unreachable, and passed there afterwards.
 - [ ] On a phone, upload a cover image, a slide image and a video.
 - [ ] On a phone, play a Vimeo slide. YouTube plays on the emulator; Vimeo's
       controls were only confirmed in a desktop browser.
-- [ ] Raise `versionCode` and `versionName` in `mobile/android/app/build.gradle`;
-      they are still 1 and 1.0.
+- [x] `versionCode` and `versionName` are now 2 and 1.1. Raise them for every release.
 
 Phones with an older app are told to update when a quiz uses the new slide types.
 
 ### 2. Known gaps in Quizora
 
-- [ ] Images and videos uploaded but never used, or removed from a quiz, stay in
-      Storage. There is no cleanup job.
+- [ ] The Android app has no buttons to take over as host or re-roll random names,
+      though its API supports both. Use the web for now.
+- [ ] Media of deleted quizzes is kept, because deleting a quiz only hides it.
 - [ ] Uploaded videos are not converted, so an unusual format may not play everywhere.
 - [ ] Video playback is close across devices, not frame-exact. Some YouTube and
       Vimeo videos refuse embedding; players then see an explanation.
 - [ ] Puzzles are all or nothing; partial credit was left out.
-- [ ] Taking over as host from another device and re-rolling random names have no
-      end-to-end test.
-- [ ] Confetti appears on the web podium only, although the Android builder has the switch.
 
 ### 3. Rest of Famora
 
@@ -93,13 +95,12 @@ From `docs/feature-status.md`, last reviewed 2026-10-26:
 
 ### 4. Housekeeping
 
-- [ ] `npm run lint` in `mobile/` fails: it picks up the root ESLint config, which
-      ignores that folder. `ESLINT_USE_FLAT_CONFIG=false npx eslint --ext .ts,.tsx src`
-      works, and reports one older hook warning in `mobile/src/Famora.tsx`.
+- [x] `npm run lint` in `mobile/` works (`mobile/eslint.config.js`), with no errors.
+      CI does not run the app's lint or tests yet.
 - [ ] Vercel preview builds fail on every branch: the Preview environment has no
       `DIRECT_URL`, which `prisma generate` needs. Production is unaffected. Do not
       simply copy the production values: previews would then use the live database.
-- [ ] Review the security advisors in the Supabase dashboard.
+- [x] Security advisors reviewed on 2026-12-22; check again after schema changes.
 - [ ] Delete merged branches (`codex/famora-material-native`,
       `claude/android-editor-layout-633292`, `claude/quizora-slides`) and the
       leftover worktree in `.claude/worktrees`.
@@ -152,6 +153,7 @@ backed up.
 ### Emulator tips
 
 - Build with `FAMORA_ANDROID_ARCHS=x86_64 node scripts/android-apk.mjs --debug --instrumentation`.
-- Right after starting, the emulator may kill the app for memory. Wait, then rerun.
+- Right after starting, the emulator may kill the app for memory. Wait, then rerun. If it
+  keeps happening, close Chrome there: `adb shell am force-stop com.android.chrome`.
 - If the install fails for lack of storage, uninstall `com.famora.mobile` first.
 - `FAMORA_ANDROID_TEST=<test name>` runs a single test.

@@ -154,7 +154,7 @@ prompt with: *"Continue Famora Play: Prompt N from docs/famora-play-plan.md"*.
 > - **UI:** `src/components/games/quiz-sharing.tsx` ("Sharing & permissions" dialog), opened from the quiz menu (cards and details) and a Share button in the builder. Menus hide Duplicate/Sharing/Delete the viewer can't use. Details say "You own this quiz" / "Owned by …" instead of a separate chip, and explain when questions are kept private.
 > - **A11y:** one persistent hidden live region per host/player screen (`LiveAnnouncer` + `stageAnnouncement`) reads each question, reveal, pause and the end. Larger text now scales the full-screen Quizora workspace (`zoom`), high contrast was already covered by `play.css`.
 > - **Tests:** `quiz-permissions.test.ts` (8), `live/ui.test.ts` (3), new sharing cases in `games.test.ts`; `e2e-auth/games.spec.ts` (two people: sharing rules, then host → join → answer → reload → results); a phone-width check of the game routes in `responsive.spec.ts`. `setup.ts` now also saves the Member's browser session (`e2e/.auth/member-state.json`). Also fixed the DM E2E step for the redesigned DM screen and a theme-toggle race in `responsive.spec.ts`. Late answers, settings lock and the disabled feature stay covered by the server action tests in `game-session.test.ts` rather than repeated in E2E.
-> - **Not done here:** the cross-tab host takeover and the name re-roll are not in E2E yet, and no separate unslop pass was run on the game screens.
+> - **Not done here:** no separate unslop pass was run on the game screens.
 
 ## Prompt 6: Mobile bearer API and client model
 
@@ -210,7 +210,7 @@ A quiz is an ordered list of **slides**: Title, Single choice, Multiple select, 
 - **Older apps:** the app sends `X-Famora-Slides`. Without it, hosting, joining or editing a quiz with new slide types answers `UPDATE_APP` instead of opening a screen it can't draw.
 - **Screens:** web `components/games/live/slides/*` (host, player and the editor's preview share them); Android `mobile/src/games/{slides,puzzle,video,builder-slides}.tsx`. Android plays video in `react-native-webview`, on a page we write ourselves.
 - **Deviations:** Quizora keeps its coral/teal/amber/navy palette (decided with the user) instead of the prompt's purple and blue. The podium's ledges are an original drawing.
-- **Limits:** uploaded videos aren't converted; some YouTube/Vimeo videos refuse embedding and show the fallback; uploads that end up unused stay in Storage.
+- **Limits:** uploaded videos aren't converted; some YouTube/Vimeo videos refuse embedding and show the fallback; unused uploads are deleted after 30 days, when someone in the family next uploads quiz media (`src/lib/storage/quiz-media.ts`).
 
 ---
 

@@ -10,7 +10,7 @@ import {
 } from 'react-native';
 import { useAction, useClient, useResource } from './client';
 import type { AgendaEvent, Field, Route, Values } from './types';
-import { dateKey, monthDays, routeForPath } from './model';
+import { dateKey, monthDays } from './model';
 import {
   Button,
   Card,
@@ -20,7 +20,6 @@ import {
   FormModal,
   Input,
   Label,
-  Sheet,
   Toggle,
   Busy,
   confirmDelete,

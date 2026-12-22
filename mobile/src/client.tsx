@@ -624,6 +624,8 @@ export function useResource<T>(path: string | null, interval = 0) {
         }, interval)
       : undefined;
     return () => {
+      // A counter, not a view: the latest value is the one to move on from.
+      // eslint-disable-next-line react-hooks/exhaustive-deps
       generation.current++;
       set?.delete(listener);
       if (timer) clearInterval(timer);

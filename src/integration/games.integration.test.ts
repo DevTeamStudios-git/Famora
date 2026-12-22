@@ -39,6 +39,7 @@ vi.mock("@/lib/auth/session", () => ({ getAccessState: async () => current.acces
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 
 import { saveQuiz } from "@/server/actions/games";
+import { removeUnusedQuizMedia } from "@/lib/storage/quiz-media";
 import {
   createGameSession,
   hostGameAction,
@@ -338,6 +339,33 @@ describe.skipIf(!hasEnv)("Famora Play live game", () => {
     // 12. The other family never received a single game event.
     await delay(1000);
     expect(outsiderFeed.events).toEqual([]);
+  });
+
+  it("clears unused quiz files, and only those", { timeout: 60_000 }, async () => {
+    const storage = admin.storage.from("families");
+    const upload = async (familyId: string) => {
+      const path = `${familyId}/quizzes/${randomUUID()}.png`;
+      const { error } = await storage.upload(path, new Uint8Array([1, 2, 3]), { contentType: "image/png" });
+      if (error) throw error;
+      return path;
+    };
+    const names = async (familyId: string) =>
+      ((await storage.list(`${familyId}/quizzes`)).data ?? []).map((f) => `${familyId}/quizzes/${f.name}`).sort();
+    const [cover, unused, elsewhere] = [await upload(familyA), await upload(familyA), await upload(familyB)];
+    try {
+      await pg.query(
+        `insert into quizzes (id, "familyId", title, "coverImagePath") values ($1, $2, 'Cover', $3)`,
+        [randomUUID(), familyA, cover],
+      );
+      // Fresh files are safe by default.
+      expect(await removeUnusedQuizMedia(familyA)).toBe(0);
+      expect(await names(familyA)).toEqual([cover, unused].sort());
+      expect(await removeUnusedQuizMedia(familyA, new Date(Date.now() + 3_600_000))).toBe(1);
+      expect(await names(familyA)).toEqual([cover]);
+      expect(await names(familyB)).toEqual([elsewhere]);
+    } finally {
+      await storage.remove([cover, unused, elsewhere]);
+    }
   });
 
   it("replaying a quiz creates a new independent session", { timeout: 60_000 }, async () => {

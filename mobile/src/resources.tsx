@@ -403,17 +403,14 @@ export function MembersScreen() {
 }
 export function SettingsScreen({
   section,
-  navigate,
 }: {
   section?: string;
-  navigate: Navigate;
 }) {
   const { session, api, refreshSession, logout, server } = useClient();
   const [editor, setEditor] = useState<string | null>(null);
   const [profile, setProfile] = useState(section === 'profile');
   const [serverEditor, setServerEditor] = useState(false);
   const { connect } = useClient();
-  const c = usePalette();
   const selected = section ? session?.preferenceSections[section] : undefined;
   const savePreferences = async (key: string, values: Values) => {
     await api(`preferences/${key}`, {

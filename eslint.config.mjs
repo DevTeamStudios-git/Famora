@@ -8,6 +8,8 @@ const eslintConfig = defineConfig([
   // Override default ignores of eslint-config-next.
   globalIgnores([
     "mobile/**",
+    // Other checkouts of this repository (Claude Code worktrees).
+    ".claude/**",
     // Default ignores of eslint-config-next:
     ".next/**",
     ".next-e2e/**",

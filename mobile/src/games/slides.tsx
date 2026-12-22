@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { Image, Text, View } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { AccessibilityInfo, Animated, Easing, Image, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import Svg, { Circle, Ellipse, G, Path, Rect } from 'react-native-svg';
 import { useClient } from '../client';
 import {
@@ -301,6 +301,69 @@ const LEDGES = [
   { rank: 3, height: 58, accent: 'coral' },
 ] as const;
 
+const CONFETTI = Array.from({ length: 36 }, (_, i) => ({
+  left: `${(i * 37) % 100}%` as const,
+  // When each piece starts and lands, as shares of one fall.
+  from: ((i * 53) % 24) / 60,
+  accent: ANSWER_ACCENTS[i % ANSWER_ACCENTS.length],
+  turn: (i * 47) % 360,
+}));
+
+/** Falls twice over the podium, then is gone. Never shown with reduced motion. */
+function Confetti() {
+  const play = usePlay();
+  const { height } = useWindowDimensions();
+  const fall = useRef(new Animated.Value(0)).current;
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    let disposed = false;
+    const animation = Animated.loop(
+      Animated.timing(fall, { toValue: 1, duration: 5000, easing: Easing.linear, useNativeDriver: true }),
+      { iterations: 2 },
+    );
+    AccessibilityInfo.isReduceMotionEnabled().then(
+      reduced => {
+        if (disposed || reduced) return;
+        setShown(true);
+        animation.start(({ finished }) => {
+          if (finished && !disposed) setShown(false);
+        });
+      },
+      () => undefined,
+    );
+    return () => {
+      disposed = true;
+      animation.stop();
+    };
+  }, [fall]);
+  if (!shown) return null;
+  return (
+    <View testID="confetti" pointerEvents="none" style={StyleSheet.absoluteFill} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+      {CONFETTI.map((piece, i) => {
+        const range = { inputRange: [piece.from, piece.from + 0.6], extrapolate: 'clamp' as const };
+        return (
+          <Animated.View
+            key={i}
+            style={{
+              position: 'absolute',
+              top: -16,
+              left: piece.left,
+              width: 6,
+              height: 12,
+              borderRadius: 2,
+              backgroundColor: play[piece.accent],
+              transform: [
+                { translateY: fall.interpolate({ ...range, outputRange: [0, height * 0.9] }) },
+                { rotate: fall.interpolate({ ...range, outputRange: [`${piece.turn}deg`, `${piece.turn + 540}deg`] }) },
+              ],
+            }}
+          />
+        );
+      })}
+    </View>
+  );
+}
+
 /** The final leaderboard. Places not revealed yet never reach the phone. */
 export function Podium({ view }: { view: SessionView }) {
   const play = usePlay();
@@ -310,6 +373,7 @@ export function Podium({ view }: { view: SessionView }) {
   const c = readContent('LEADERBOARD', q.content);
   const rows = view.standings ?? [];
   const done = (view.slideState.podiumStep ?? PODIUM_DONE) >= PODIUM_DONE;
+  const celebrate = c.confetti && view.settings.animations !== false && rows.some(r => r.rank === 1);
   const mine = rows.find(r => r.isYou);
   const rest = rows.filter(r => r.rank > 3);
   const list = c.size === 0 ? rest : rest.slice(0, Math.max(0, c.size - 3));
@@ -324,6 +388,7 @@ export function Podium({ view }: { view: SessionView }) {
   return (
     <View style={{ gap: 12 }}>
       <View testID="slide-podium" style={{ borderRadius: 24, overflow: 'hidden', backgroundColor: play.stage, paddingTop: 18, paddingHorizontal: 10 }}>
+        {celebrate ? <Confetti /> : null}
         <View style={{ alignItems: 'center', gap: 2 }}>
           {view.role === 'HOST' ? <QuizoraMark size={20} color={play.stageText} /> : null}
           <Text accessibilityRole="header" style={{ color: play.stageText, fontSize: 24 * fontScale, fontWeight: '700', textAlign: 'center' }}>

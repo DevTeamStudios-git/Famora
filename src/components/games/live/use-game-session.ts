@@ -8,6 +8,7 @@
 // that sync is what applies server deadlines, so no background worker exists.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 
 import type { GameClock } from "@/components/games/live/use-countdown";
 import type { SessionView } from "@/lib/games/projections";
@@ -25,6 +26,7 @@ export { useCountdown, type GameClock } from "@/components/games/live/use-countd
 export type ConnectionState = "connecting" | "live" | "reconnecting";
 
 export function useGameSession<V extends SessionView>(initial: V) {
+  const router = useRouter();
   const [view, setView] = useState<V>(initial);
   const [connection, setConnection] = useState<ConnectionState>("connecting");
   const [lastError, setLastError] = useState<string | null>(null);
@@ -36,10 +38,15 @@ export function useGameSession<V extends SessionView>(initial: V) {
   /** Accepts a fresh view unless an even newer one already arrived. */
   const accept = useCallback((next: SessionView) => {
     if (next.stateVersion < viewRef.current.stateVersion) return;
+    // Hosting changed hands: this screen can't draw the other role's view.
+    if (next.role !== viewRef.current.role) {
+      router.replace(`/games/${next.role === "HOST" ? "host" : "play"}/${next.sessionId}`);
+      return;
+    }
     offsetRef.current = Date.parse(next.timing.serverNow) - Date.now();
     viewRef.current = next as V;
     setView(next as V);
-  }, []);
+  }, [router]);
 
   // Server time offset for the initial view (later views update it).
   useEffect(() => {

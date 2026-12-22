@@ -6,11 +6,13 @@
 // deleting stays with the owner and games moderators.
 
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
 import { z } from "zod";
 
 import { prisma } from "@/lib/prisma/client";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
 import { getSupabaseAdminClient } from "@/lib/supabase/admin";
+import { removeUnusedQuizMedia } from "@/lib/storage/quiz-media";
 import { readContent } from "@/lib/games/builder/slides";
 import { MAX_IMAGE_SIDE, MIN_IMAGE_SIDE, imageSize } from "@/lib/games/image-size";
 import { BUILT_IN_CATEGORIES, BUILT_IN_CATEGORY_KEYS } from "@/lib/games/constants";
@@ -370,6 +372,16 @@ const IMAGE_TYPES: Record<string, { ext: string; magic: (b: Uint8Array) => boole
 };
 const MAX_QUIZ_IMAGE_BYTES = 4 * 1024 * 1024;
 
+/**
+ * Each upload also clears the family's old unused files, once the response is
+ * sent. Storage only grows through uploads, so no scheduled job is needed.
+ */
+function tidyQuizMedia(familyId: string) {
+  after(() =>
+    removeUnusedQuizMedia(familyId).catch((error) => console.error("Quiz media cleanup failed", error)),
+  );
+}
+
 /** Uploads a cover or question image; returns its storage path and a preview URL. */
 export async function uploadQuizImage(form: FormData): Promise<GameResult<{ path: string; url: string }>> {
   return runGameAction(async () => {
@@ -390,6 +402,7 @@ export async function uploadQuizImage(form: FormData): Promise<GameResult<{ path
     const uploaded = await storage.upload(path, bytes, { contentType: file.type, upsert: false });
     if (uploaded.error) throw new GameError("The image could not be uploaded. Please try again.");
     const signed = await storage.createSignedUrl(path, 60 * 60);
+    tidyQuizMedia(access.familyId);
     return { path, url: signed.data?.signedUrl ?? "" };
   }, "The image could not be uploaded. Please try again.");
 }
@@ -408,6 +421,7 @@ export async function createVideoUpload(
     const path = `${access.familyId}/quizzes/${crypto.randomUUID()}.${input.contentType === "video/mp4" ? "mp4" : "webm"}`;
     const { data, error } = await (await getSupabaseServerClient()).storage.from("families").createSignedUploadUrl(path);
     if (error || !data) throw new GameError("The video could not be uploaded. Please try again.");
+    tidyQuizMedia(access.familyId);
     return { path, token: data.token, signedUrl: data.signedUrl };
   }, "The video could not be uploaded. Please try again.");
 }

@@ -1,6 +1,6 @@
 import React from 'react';
 import ReactTestRenderer from 'react-test-renderer';
-import { Text, TextInput } from 'react-native';
+import { AccessibilityInfo, Text, TextInput } from 'react-native';
 
 const mockGameAction = jest.fn();
 const mockMedia = jest.fn();
@@ -116,6 +116,29 @@ describe('every slide on the phone', () => {
       const { view } = await show(slide(kind), 'PARTICIPANT');
       expect(view.root.findAll(node => typeof node.props.onPress === 'function')).toHaveLength(0);
     }
+  });
+});
+
+describe('confetti on the podium', () => {
+  const pieces = (view: View) => view.root.findAll(node => node.props.testID === 'confetti').length;
+  const podium = async (patch: object = {}, content: object = {}) =>
+    (await show(slide('LEADERBOARD', content), 'PARTICIPANT', patch)).view;
+  let reduced: jest.SpyInstance;
+  beforeEach(() => {
+    reduced = jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(false);
+  });
+  afterEach(() => reduced.mockRestore());
+
+  it('falls once the winner is shown', async () => {
+    expect(pieces(await podium())).toBeGreaterThan(0);
+    expect(pieces(await podium({ standings: [] }))).toBe(0);
+  });
+
+  it('stays away when the slide, the game or the phone says so', async () => {
+    expect(pieces(await podium({}, { confetti: false }))).toBe(0);
+    expect(pieces(await podium({ settings: { nameMode: 'FAMILY', language: 'en', maxPlayers: 20, animations: false } }))).toBe(0);
+    reduced.mockResolvedValue(true);
+    expect(pieces(await podium())).toBe(0);
   });
 });
 

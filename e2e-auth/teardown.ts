@@ -18,7 +18,7 @@ export default async function teardown() {
     process.env.SUPABASE_SERVICE_ROLE_KEY!,
     { auth: { persistSession: false, autoRefreshToken: false } },
   );
-  for (const kind of ["files", "memories", "chat"]) {
+  for (const kind of ["files", "memories", "chat", "quizzes"]) {
     const prefix = `${fixture.familyId}/${kind}`;
     const { data, error } = await admin.storage.from("families").list(prefix);
     if (error) throw new Error("Could not inspect test storage for cleanup.");

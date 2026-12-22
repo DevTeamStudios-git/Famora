@@ -102,6 +102,8 @@ export default function Famora() {
       return false;
     });
     return () => listener.remove();
+    // `back` and `tab` only use refs and state setters, so old ones still work.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stack.length, route.name]);
   const permitted = (permission: string, feature?: string) =>
     !!session?.permissions.includes(permission) &&
@@ -227,7 +229,6 @@ export default function Famora() {
           <SettingsScreen
             key={route.section || 'all'}
             section={route.section}
-            navigate={navigate}
           />
         );
       case 'admin':

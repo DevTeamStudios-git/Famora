@@ -5,7 +5,6 @@ import {
   Image,
   Linking,
   RefreshControl,
-  Text,
   View,
 } from 'react-native';
 import {

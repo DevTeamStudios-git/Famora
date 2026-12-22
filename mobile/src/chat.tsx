@@ -1,6 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  Alert,
   FlatList,
   Image,
   KeyboardAvoidingView,
@@ -123,6 +122,8 @@ export function ChatScreen() {
       channelRef.current = null;
       void supabase.removeChannel(channel);
     };
+    // Only who and where matter: a refreshed session must not reconnect.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     supabase,
     session?.family.id,

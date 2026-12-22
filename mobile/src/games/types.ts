@@ -80,6 +80,7 @@ export type PlaySettings = {
   revealMode?: 'AUTO' | 'MANUAL';
   avatarsEnabled?: boolean;
   useSavedAvatars?: boolean;
+  animations?: boolean;
   autoLockOnStart?: boolean;
   [key: string]: unknown;
 };
