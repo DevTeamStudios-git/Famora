@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
-import { AlertTriangle, ArrowLeft, Eye, PencilLine, Rocket, Save, Share2 } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Eye, Rocket, Save, Share2 } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -18,23 +18,26 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import type { QuestionType } from "@/lib/games/constants";
+import { isChoice, type SlideType } from "@/lib/games/builder/slides";
 import { publishIssues, translateIssue, type PublishIssue } from "@/lib/validation/games";
 import { cn } from "@/lib/utils";
 import { saveQuiz, type SaveQuizIntent } from "@/server/actions/games";
-import { Segmented } from "@/components/games/editor/fields";
 import {
   changeType,
   duplicateQuestion,
+  leaderboardLast,
   newQuestion,
   toDraft,
   type EditorQuestion,
   type EditorQuiz,
 } from "@/components/games/editor/model";
+import { AddSlideMenu } from "@/components/games/editor/add-slide-menu";
 import { QuestionNavigator } from "@/components/games/editor/question-navigator";
 import { QuestionContent, QuestionSettings } from "@/components/games/editor/question-panels";
 import { QuizDetails } from "@/components/games/editor/quiz-details";
-import { QuestionPreview } from "@/components/games/question-preview";
+import { SlidePanel } from "@/components/games/editor/slide-panels";
+import { SlidePreviewDialog } from "@/components/games/editor/slide-preview";
+import { slideLabel } from "@/components/games/editor/slide-meta";
 import { QuizoraMark } from "@/components/games/visuals";
 import { QuizSharingDialog } from "@/components/games/quiz-sharing";
 import { useT } from "@/lib/i18n/client";
@@ -67,7 +70,7 @@ export function QuizEditor({
   const [status, setStatus] = useState<Status>(initialStatus);
   const [quiz, setQuiz] = useState<EditorQuiz>(initial);
   const [selected, setSelected] = useState<string>(initial.questions[0]?.key ?? "details");
-  const [view, setView] = useState<"edit" | "preview">("edit");
+  const [previewing, setPreviewing] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [save, setSave] = useState<SaveState>({ kind: "idle" });
   const [showIssues, setShowIssues] = useState(false);
@@ -150,12 +153,11 @@ export function QuizEditor({
     return () => window.removeEventListener("beforeunload", handler);
   }, [dirty]);
 
-  const addQuestion = (type: QuestionType) => {
-    const last = quiz.questions.at(-1);
+  const addQuestion = (type: SlideType) => {
+    const last = quiz.questions.findLast((q) => q.type !== "LEADERBOARD");
     const question = newQuestion(type, quiz.meta.language, { timeLimitSeconds: last?.timeLimitSeconds });
-    update((current) => ({ ...current, questions: [...current.questions, question] }));
+    update((current) => ({ ...current, questions: leaderboardLast([...current.questions, question]) }));
     setSelected(question.key);
-    setView("edit");
   };
 
   const index = quiz.questions.findIndex((q) => q.key === selected);
@@ -249,7 +251,6 @@ export function QuizEditor({
                     className="text-left hover:underline"
                     onClick={() => {
                       setSelected(issue.questionIndex === null ? "details" : quiz.questions[issue.questionIndex].key);
-                      setView("edit");
                     }}
                   >
                     {translateIssue(issue, t)}
@@ -270,11 +271,8 @@ export function QuizEditor({
             selected={selected}
             issueKeys={new Set(issuesByKey.keys())}
             detailsHasIssues={quizIssues.some((i) => i.field === "title")}
-            onSelect={(key) => {
-              setSelected(key);
-              if (key === "details") setView("edit");
-            }}
-            onReorder={(questions) => update((current) => ({ ...current, questions }))}
+            onSelect={setSelected}
+            onReorder={(questions) => update((current) => ({ ...current, questions: leaderboardLast(questions) }))}
             onAdd={addQuestion}
           />
         </aside>
@@ -282,17 +280,15 @@ export function QuizEditor({
         <section className={cn("min-w-0 rounded-2xl border border-border bg-card p-4 sm:p-6", !question && "lg:col-span-2")}>
           {question ? (
             <div className="space-y-5">
-              <Segmented
-                label={t("Editor view")}
-                size="sm"
-                value={view}
-                onChange={setView}
-                options={[
-                  { value: "edit", label: <><PencilLine className="size-3.5" aria-hidden /> {" "}{t("Edit")}</> },
-                  { value: "preview", label: <><Eye className="size-3.5" aria-hidden /> {" "}{t("Player preview")}</> },
-                ]}
-              />
-              {view === "edit" ? (
+              <div className="flex items-center justify-between gap-3">
+                <h2 className="text-[17px] font-semibold">
+                  {isChoice(question.type) ? t("Slide {number}", { number: index + 1 }) : slideLabel(question.type, t)}
+                </h2>
+                <Button variant="outline" size="sm" onClick={() => setPreviewing(true)}>
+                  <Eye aria-hidden /> {t("Preview")}
+                </Button>
+              </div>
+              {isChoice(question.type) ? (
                 <QuestionContent
                   question={question}
                   index={index}
@@ -300,10 +296,9 @@ export function QuizEditor({
                   onChange={(next) => setQuestion(question.key, next)}
                 />
               ) : (
-                <div className="rounded-2xl bg-muted/50 py-6">
-                  <QuestionPreview question={question} index={index} total={quiz.questions.length} showCorrect />
-                </div>
+                <SlidePanel key={question.key} question={question} issues={issuesByKey.get(question.key) ?? []} onChange={(next) => setQuestion(question.key, next)} />
               )}
+              {previewing ? <SlidePreviewDialog quiz={quiz} index={index} open onOpenChange={setPreviewing} /> : null}
             </div>
           ) : quiz.questions.length === 0 && selected !== "details" ? null : (
             <div className="space-y-6">
@@ -319,10 +314,13 @@ export function QuizEditor({
               />
               {quiz.questions.length === 0 ? (
                 <div className="rounded-2xl border border-dashed border-border p-6 text-center">
-                  <p className="text-[14px] font-medium">{t("Add your first question")}</p>
-                  <p className="mt-1 text-[13px] text-muted-foreground">{t("Single choice, true or false, or multiple select.")}</p>
-                  <Button className="mt-3" size="sm" onClick={() => addQuestion("SINGLE_CHOICE")}>
-                    {t("Add a question")}</Button>
+                  <p className="text-[14px] font-medium">{t("Add your first slide")}</p>
+                  <p className="mt-1 text-[13px] text-muted-foreground">{t("Questions, polls, pictures, videos and more.")}</p>
+                  <AddSlideMenu onAdd={addQuestion} hasLeaderboard={false}>
+                    <Button className="mt-3" size="sm">
+                      {t("Add a slide")}
+                    </Button>
+                  </AddSlideMenu>
                 </div>
               ) : null}
             </div>
@@ -331,7 +329,7 @@ export function QuizEditor({
 
         {question ? (
           <aside className="rounded-2xl border border-border bg-card p-4 sm:p-5 lg:sticky lg:top-[calc(var(--topbar-height)+80px)]">
-            <h2 className="mb-4 text-[14px] font-semibold">{t("Question settings")}</h2>
+            <h2 className="mb-4 text-[14px] font-semibold">{t("Slide settings")}</h2>
             <QuestionSettings
               question={question}
               allowMultipleSelect={allowMultipleSelect}

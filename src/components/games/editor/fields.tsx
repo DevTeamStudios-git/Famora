@@ -93,11 +93,14 @@ export function ImageField({
   imageUrl,
   onChange,
   aspect = "aspect-video",
+  fit = "cover",
 }: {
   label: string;
   imageUrl: string | null;
   onChange: (value: { path: string; url: string } | null) => void;
   aspect?: string;
+  /** "contain" shows the whole picture. */
+  fit?: "cover" | "contain";
 }) {
   const t = useT();
   const id = useId();
@@ -131,7 +134,7 @@ export function ImageField({
       {imageUrl ? (
         <div className="space-y-2">
           {/* eslint-disable-next-line @next/next/no-img-element -- signed Storage URL */}
-          <img src={imageUrl} alt="" className={cn("w-full rounded-xl border border-border object-cover", aspect)} />
+          <img src={imageUrl} alt="" className={cn("w-full rounded-xl border border-border bg-muted", fit === "contain" ? "object-contain" : "object-cover", aspect)} />
           <div className="flex gap-2">
             <Button type="button" size="sm" variant="outline" loading={pending} onClick={() => input.current?.click()}>
               {t("Replace")}</Button>

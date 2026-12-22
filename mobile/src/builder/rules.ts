@@ -4,12 +4,13 @@
 // Publish rules for a quiz: what must be fixed before it can be published.
 // The server enforces them; both builders show them as you edit.
 
-import { MAX_OPTIONS, MIN_OPTIONS, tKey, type QuestionType } from "./limits";
+import { MAX_OPTIONS, MIN_OPTIONS, tKey } from "./limits";
+import { SLIDE_FACTS, isChoice, readContent, type SlideType } from "./slides";
 
 export type PublishIssue = {
-  /** null for quiz-level issues. */
+  /** The slide's place in the quiz; null for quiz-level issues. */
   questionIndex: number | null;
-  field: "title" | "questions" | "prompt" | "options" | "correct";
+  field: "title" | "questions" | "prompt" | "options" | "correct" | "media" | "order";
   /** English text, already interpolated (used by tests and server fallbacks). */
   message: string;
   /** Translation template with `{placeholders}` for the current locale. */
@@ -18,9 +19,11 @@ export type PublishIssue = {
 };
 
 type RuleQuestion = {
-  type: QuestionType;
+  type: SlideType;
   prompt: string;
-  options: readonly { text: string; isCorrect: boolean }[];
+  imagePath?: string | null;
+  content?: unknown;
+  options: readonly { text: string; isCorrect: boolean; imagePath?: string | null }[];
 };
 
 function fill(template: string, vars: Record<string, string | number>): string {
@@ -42,7 +45,8 @@ export function translateIssue(
   return t(issue.messageKey, { ...issue.vars, label });
 }
 
-export function optionCountRange(type: QuestionType): { min: number; max: number } {
+export function optionCountRange(type: SlideType): { min: number; max: number } {
+  if (!SLIDE_FACTS[type].answers) return { min: 0, max: 0 };
   return type === "TRUE_FALSE" ? { min: 2, max: 2 } : { min: MIN_OPTIONS, max: MAX_OPTIONS };
 }
 
@@ -67,6 +71,13 @@ export function questionIssues(
       vars,
     });
 
+  // Presentation slides: only what the slide can't be shown without.
+  if (question.type === "TITLE" && !question.prompt.trim()) add("prompt", tKey("{label} needs a title."));
+  if (question.type === "IMAGE" && !question.imagePath) add("media", tKey("{label} needs an image."));
+  if (question.type === "VIDEO" && !readContent("VIDEO", question.content).source)
+    add("media", tKey("{label} needs a video."));
+  if (!SLIDE_FACTS[question.type].answers) return issues;
+
   if (!question.prompt.trim()) add("prompt", tKey("{label} needs question text."));
   if (question.type === "MULTIPLE_SELECT" && options.allowMultipleSelect === false)
     add("options", tKey("{label}: multiple-select questions are turned off for your family."));
@@ -78,14 +89,17 @@ export function questionIssues(
   else if (count < min) add("options", tKey("{label} needs at least {min} answers."), { min });
   else if (count > max) add("options", tKey("{label} can have at most {max} answers."), { max });
 
-  if (question.options.some((option) => !option.text.trim()))
-    add("options", tKey("{label} has an empty answer."));
+  // A puzzle piece may be a picture instead of words.
+  const puzzle = question.type === "PUZZLE";
+  if (question.options.some((option) => !option.text.trim() && !(puzzle && option.imagePath)))
+    add("options", puzzle ? tKey("{label} has an empty item.") : tKey("{label} has an empty answer."));
   const texts = question.options
     .map((option) => option.text.trim().toLowerCase())
     .filter(Boolean);
   if (new Set(texts).size !== texts.length)
     add("options", tKey("{label} has two identical answers."));
 
+  if (!isChoice(question.type)) return issues;
   const correct = question.options.filter((option) => option.isCorrect).length;
   if (question.type === "MULTIPLE_SELECT") {
     if (correct < 1) add("correct", tKey("{label} needs at least one correct answer."));
@@ -108,6 +122,13 @@ export function publishIssues(
       field: "questions",
       message: tKey("Add at least one question."),
     });
+  else if (!quiz.questions.some((q) => SLIDE_FACTS[q.type].answers))
+    issues.push({ questionIndex: null, field: "questions", message: tKey("Add at least one question or poll.") });
+  const boards = quiz.questions.flatMap((q, i) => (q.type === "LEADERBOARD" ? [i] : []));
+  if (boards.length > 1)
+    issues.push({ questionIndex: boards[1], field: "order", message: tKey("A quiz has only one final leaderboard.") });
+  else if (boards.length && boards[0] !== quiz.questions.length - 1)
+    issues.push({ questionIndex: boards[0], field: "order", message: tKey("The final leaderboard must be the last slide.") });
   quiz.questions.forEach((question, index) =>
     issues.push(...questionIssues(question, index, options)),
   );

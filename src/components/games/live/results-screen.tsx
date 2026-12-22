@@ -8,6 +8,8 @@ import { BookOpen, Check, ChevronDown, Clock3, Flame, RotateCcw, Target, Trophy,
 
 import { Button } from "@/components/ui/button";
 import type { ResultsView } from "@/lib/games/projections";
+import { OPTION_LABELS } from "@/lib/games/constants";
+import { PollResults } from "@/components/games/live/slides/poll";
 import { cn } from "@/lib/utils";
 import { createGameSession } from "@/server/actions/game-session";
 import { playCue } from "@/components/games/live/sounds";
@@ -143,16 +145,16 @@ export function ResultsScreen({ results, canHost }: { results: ResultsView; canH
             {t("Question by question")}</button>
           {details ? (
             <ol className="space-y-2">
-              {results.questions.map((q) => (
+              {results.questions.map((q, i) => (
                 <li key={q.index} className="rounded-2xl border border-border bg-card p-4">
                   <p className="text-[12.5px] text-muted-foreground">
-                    {t("Question {number} · {correct} of {answered} correct", { number: q.index + 1, correct: q.correctCount, answered: q.answeredCount })}</p>
+                    {t("Question {number} · {correct} of {answered} correct", { number: i + 1, correct: q.correctCount, answered: q.answeredCount })}</p>
                   <p className="mt-1 text-[15px] font-medium">{q.prompt}</p>
                   <p className="mt-2 flex items-start gap-1.5 text-[13.5px]">
                     <Check className="mt-0.5 size-4 shrink-0 text-[var(--play-green)]" aria-hidden />
                     <span>
                       <span className="sr-only">{t("Correct answer:")}</span>
-                      {q.correctAnswers.join(", ")}
+                      {q.correctAnswers.join(q.type === "PUZZLE" ? " → " : ", ")}
                     </span>
                   </p>
                   {q.myAnswer ? (
@@ -162,7 +164,7 @@ export function ResultsScreen({ results, canHost }: { results: ResultsView; canH
                       ) : (
                         <X className="mt-0.5 size-4 shrink-0 text-[var(--play-coral)]" aria-hidden />
                       )}
-                      {t("You: {answer}", { answer: q.myAnswer.optionTexts.length ? q.myAnswer.optionTexts.join(", ") : t("no answer") })}
+                      {t("You: {answer}", { answer: q.myAnswer.optionTexts.length ? q.myAnswer.optionTexts.join(q.type === "PUZZLE" ? " → " : ", ") : t("no answer") })}
                       {q.myAnswer.points ? ` · +${q.myAnswer.points.toLocaleString()}` : ""}
                     </p>
                   ) : null}
@@ -171,6 +173,24 @@ export function ResultsScreen({ results, canHost }: { results: ResultsView; canH
               ))}
             </ol>
           ) : null}
+        </section>
+      ) : null}
+
+      {results.polls.length ? (
+        <section aria-labelledby="polls" className="space-y-3">
+          <h2 id="polls" className="text-[17px] font-semibold">{t("Polls")}</h2>
+          <ul className="grid gap-4 md:grid-cols-2">
+            {results.polls.map((poll) => (
+              <li key={poll.index} className="space-y-3 rounded-2xl border border-border bg-card p-4">
+                <p className="text-[15px] font-medium">{poll.prompt}</p>
+                <PollResults
+                  options={poll.options.map((o, i) => ({ id: String(i), label: OPTION_LABELS[i], text: o.text }))}
+                  votes={Object.fromEntries(poll.options.map((o, i) => [String(i), o.votes]))}
+                  voterCount={poll.answeredCount}
+                />
+              </li>
+            ))}
+          </ul>
         </section>
       ) : null}
 

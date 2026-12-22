@@ -14,6 +14,8 @@ import {
   Power,
   Settings2,
   ShieldCheck,
+  RotateCcw,
+  SkipBack,
   SkipForward,
   Square,
   Timer,
@@ -40,20 +42,21 @@ import {
 import { formatJoinCode } from "@/lib/games/codes";
 import { QUIZ_LANGUAGES } from "@/lib/games/constants";
 import type { HostView } from "@/lib/games/projections";
-import { leaderboardDue } from "@/lib/games/state-machine";
 import { cn } from "@/lib/utils";
-import { hostGameAction, rerollGameNamesAction, setLobbyLock, takeOverGameHost } from "@/server/actions/game-session";
+import { hostGameAction, hostSlideAction, rerollGameNamesAction, setLobbyLock, takeOverGameHost } from "@/server/actions/game-session";
 import { QuizAvatar } from "@/components/games/avatar/quiz-avatar";
 import type { PlayerCard } from "@/lib/games/projections";
 import { JoinQr } from "@/components/games/live/join-qr";
 import { SettingsPanel } from "@/components/games/live/settings-panel";
 import { playCue, unlockAudio } from "@/components/games/live/sounds";
-import { useQuestionImage } from "@/components/games/live/question-image";
+import { useSlideMedia } from "@/components/games/live/slide-media";
+import { HostStage, isLastSlide } from "@/components/games/live/slides/host-stage";
+import { PODIUM_DONE, SLIDE_FACTS, isPresentation, readContent, type SlideAction } from "@/lib/games/builder/slides";
 import { useCountdown, useGameSession } from "@/components/games/live/use-game-session";
-import { AnswerTile, Leaderboard, LiveAnnouncer, PlayerAvatar, PlayerChip, RingTimer, StagePanel, stageAnnouncement } from "@/components/games/live/ui";
+import { LiveAnnouncer, PlayerAvatar, PlayerChip, StagePanel, stageAnnouncement } from "@/components/games/live/ui";
 import { useT } from "@/lib/i18n/client";
 
-type HostAction = "START" | "REVEAL" | "NEXT" | "PAUSE" | "RESUME" | "END" | "CANCEL";
+type HostAction = "START" | "CLOSE" | "REVEAL" | "NEXT" | "PREVIOUS" | "PAUSE" | "RESUME" | "END" | "CANCEL";
 
 export function HostScreen({ initial, origin }: { initial: HostView; origin: string }) {
   const t = useT();
@@ -70,6 +73,15 @@ export function HostScreen({ initial, origin }: { initial: HostView; origin: str
       unlockAudio();
       const result = await hostGameAction({ sessionId: view.sessionId, action, expectedVersion: view.stateVersion });
       setConfirm(null);
+      if (!result.ok) return void toast.error(t(result.error));
+      accept(result.data);
+    });
+
+  const slideAct = (action: SlideAction) =>
+    start(async () => {
+      unlockAudio();
+      if (!view.question) return;
+      const result = await hostSlideAction({ sessionId: view.sessionId, slideId: view.question.sessionQuestionId, action });
       if (!result.ok) return void toast.error(t(result.error));
       accept(result.data);
     });
@@ -117,6 +129,7 @@ export function HostScreen({ initial, origin }: { initial: HostView; origin: str
           canControl={canControl}
           presentation={presentation}
           onAction={act}
+          onSlide={slideAct}
           onEnd={() => setConfirm("END")}
           onSettings={() => setSettingsOpen(true)}
           onLockChanged={accept}
@@ -385,7 +398,7 @@ function Info({ icon: Icon, label, value }: { icon: typeof Users; label: string;
 }
 
 // ---------------------------------------------------------------------------
-// Gameplay (question, reveal, leaderboard)
+// Gameplay (every slide after the lobby)
 // ---------------------------------------------------------------------------
 
 function Gameplay({
@@ -395,6 +408,7 @@ function Gameplay({
   canControl,
   presentation,
   onAction,
+  onSlide,
   onEnd,
   onSettings,
   onLockChanged,
@@ -406,6 +420,7 @@ function Gameplay({
   canControl: boolean;
   presentation: boolean;
   onAction: (action: HostAction) => void;
+  onSlide: (action: SlideAction) => void;
   onEnd: () => void;
   onSettings: () => void;
 }) {
@@ -413,25 +428,25 @@ function Gameplay({
   const q = view.question;
   const countdown = useCountdown(view.state === "QUESTION_ACTIVE" ? view.timing.questionEndsAt : null, clock);
   const autoNext = useCountdown(view.timing.phaseEndsAt, clock);
-  const imageUrl = useQuestionImage(view);
+  const media = useSlideMedia(view);
   const fullscreen = useFullscreen();
-  const totalMs =
-    view.timing.questionStartedAt && view.timing.questionEndsAt
-      ? Date.parse(view.timing.questionEndsAt) - Date.parse(view.timing.questionStartedAt)
-      : 0;
   const showingLeaderboard = view.state === "LEADERBOARD";
-  const index = q?.index ?? 0;
-  const isLast = index >= view.questionCount - 1;
-  const nextLabel =
-    view.state === "ANSWER_REVEAL"
-      ? leaderboardDue(index, view.questionCount, view.settings.leaderboardFrequency)
-        ? isLast
-          ? t("Final standings")
-          : t("Show leaderboard")
-        : t("Next question")
-      : isLast
-        ? t("Finish game")
-        : t("Next question");
+  const type = q?.type ?? "SINGLE_CHOICE";
+  const poll = type === "POLL";
+  const board = type === "LEADERBOARD";
+  const isLast = isLastSlide(view);
+  const podium = view.slideState.podiumStep ?? PODIUM_DONE;
+  const video = view.slideState.video?.status ?? "idle";
+  const introSeconds = type === "TITLE" && q ? readContent("TITLE", q.content).countdownSeconds : 0;
+  const nextLabel = isLast
+    ? view.state === "LEADERBOARD" || view.questionCount === 0
+      ? t("Finish game")
+      : t("Final standings")
+    : view.leaderboardNext
+      ? t("Show leaderboard")
+      : view.slideCount === view.questionCount
+        ? t("Next question")
+        : t("Next slide");
   const timeUp = view.state === "QUESTION_ACTIVE" && countdown !== null && countdown.msLeft === 0;
 
   return (
@@ -441,11 +456,16 @@ function Gameplay({
         <div className="min-w-0">
           <p className="text-[13px] text-muted-foreground">{view.quizTitle}</p>
           <p className="text-[15px] font-semibold">
-            {showingLeaderboard
+            {showingLeaderboard && !board
               ? isLast
                 ? t("Final standings")
                 : t("Leaderboard")
-              : t("Question {number} of {total}", { number: index + 1, total: view.questionCount })}
+              : q?.number
+                ? t("Question {number} of {total}", { number: q.number, total: view.questionCount })
+                : t(SLIDE_FACTS[type].label)}
+            {view.slideCount !== view.questionCount && q ? (
+              <span className="ml-2 text-[13px] font-normal text-muted-foreground">{t("Slide {number} of {total}", { number: q.index + 1, total: view.slideCount })}</span>
+            ) : null}
             {view.timing.pausedAt ? <span className="ml-2 rounded-full bg-[var(--play-amber-soft)] px-2 py-0.5 text-[12px] text-[var(--play-amber)]">{t("Paused")}</span> : null}
           </p>
         </div>
@@ -469,81 +489,15 @@ function Gameplay({
         </div>
       </div>
 
-      {showingLeaderboard ? (
-        <StagePanel className="flex-1 p-5 sm:p-8">
-          <div className="mb-5 flex items-center gap-3">
-            <Trophy className="size-7 text-[var(--play-amber)]" aria-hidden />
-            <h2 className={cn("font-semibold", presentation ? "text-[34px]" : "text-[24px]")}>{isLast ? t("Final standings") : t("Leaderboard")}</h2>
-          </div>
-          <div className="text-foreground">
-            <Leaderboard rows={view.standings ?? []} limit={presentation ? 8 : 10} />
-          </div>
-        </StagePanel>
-      ) : q ? (
-        <StagePanel className="p-5 sm:p-8">
-          <div className="flex items-start gap-5">
-            <h2 className={cn("min-w-0 flex-1 font-semibold leading-tight", presentation ? "text-[30px] sm:text-[44px]" : "text-[22px] sm:text-[30px]")}>
-              {q.prompt}
-            </h2>
-            {view.state === "QUESTION_ACTIVE" && countdown ? (
-              <RingTimer msLeft={countdown.msLeft} totalMs={totalMs} size={presentation ? 108 : 80} />
-            ) : null}
-          </div>
-          {q.type === "MULTIPLE_SELECT" ? (
-            <p className="mt-2 inline-flex rounded-full bg-white/10 px-3 py-1 text-[13px]">{t("Select all that apply")}</p>
-          ) : null}
-          {imageUrl ? (
-            // eslint-disable-next-line @next/next/no-img-element -- short-lived signed storage URL
-            <img src={imageUrl} alt="" className="mx-auto mt-5 max-h-[34vh] rounded-2xl object-contain" />
-          ) : null}
-          {view.reveal?.explanation ? (
-            <p className="mt-5 rounded-2xl bg-white/10 p-4 text-[15px] leading-relaxed">
-              <span className="font-semibold">{t("Why:")}</span>
-              {view.reveal.explanation}
-            </p>
-          ) : null}
-        </StagePanel>
-      ) : null}
-
-      {q && !showingLeaderboard ? (
-        <div className={cn("grid gap-3", q.options.length > 2 ? "sm:grid-cols-2" : "")}>
-          {q.options.map((o, i) => {
-            const reveal = view.reveal;
-            const correct = reveal?.correctOptionIds.includes(o.id);
-            return (
-              <AnswerTile
-                key={o.id}
-                index={i}
-                label={o.label}
-                text={o.text}
-                large
-                state={reveal ? (correct ? "correct" : "dimmed") : "idle"}
-                count={reveal ? (reveal.distribution[o.id] ?? 0) : undefined}
-              />
-            );
-          })}
-        </div>
-      ) : null}
-
-      {view.reveal && view.state === "ANSWER_REVEAL" ? (
-        <p className="text-center text-[14px] text-muted-foreground" aria-live="polite">
-          {view.reveal.answeredCount === 0 ? (
-            t("Nobody answered this one.")
-          ) : (
-            <>
-              {view.reveal.answeredCount === 1
-                ? t("{correct} of 1 answer correct", { correct: view.reveal.correctCount })
-                : t("{correct} of {total} answers correct", {
-                    correct: view.reveal.correctCount,
-                    total: view.reveal.answeredCount,
-                  })}{" "}
-              {view.playerCount > view.reveal.answeredCount
-                ? t("· {count} didn't answer", { count: view.playerCount - view.reveal.answeredCount })
-                : ""}
-            </>
-          )}
-        </p>
-      ) : null}
+      <div key={`${q?.sessionQuestionId}-${showingLeaderboard}`} className={cn("flex flex-1 flex-col gap-4", view.settings.animations && "play-slide-in")}>
+        <HostStage
+          view={view}
+          media={media}
+          clock={clock}
+          presentation={presentation}
+          onVideoEnded={canControl && video === "playing" ? () => onSlide("VIDEO_ENDED") : undefined}
+        />
+      </div>
 
       {/* Players' progress while the question runs */}
       {view.state === "QUESTION_ACTIVE" ? (
@@ -570,7 +524,7 @@ function Gameplay({
               <span className="text-[13px] text-muted-foreground" aria-live="polite">
                 {t("Moving on in {seconds}s", { seconds: autoNext.seconds })}</span>
             ) : null}
-            {view.settings.allowPause && (view.state === "ANSWER_REVEAL" || view.state === "LEADERBOARD") ? (
+            {view.settings.allowPause && view.state !== "QUESTION_ACTIVE" && !(board && podium < PODIUM_DONE) ? (
               view.timing.pausedAt ? (
                 <Button variant="outline" onClick={() => onAction("RESUME")} disabled={pending}>
                   <Play aria-hidden /> {" "}{t("Resume")}</Button>
@@ -579,9 +533,58 @@ function Gameplay({
                   <Pause aria-hidden /> {" "}{t("Pause")}</Button>
               )
             ) : null}
+            {/* What this slide can do, and nothing else. */}
+            {view.state === "PRESENTING" && !view.timing.pausedAt ? (
+              <>
+                {q && q.index > 0 && view.canGoBack ? (
+                  <Button variant="outline" onClick={() => onAction("PREVIOUS")} disabled={pending}>
+                    <SkipBack aria-hidden /> {t("Previous slide")}
+                  </Button>
+                ) : null}
+                {type === "VIDEO" ? (
+                  <>
+                    {video !== "idle" ? (
+                      <Button variant="outline" onClick={() => onSlide("VIDEO_RESTART")} disabled={pending}>
+                        <RotateCcw aria-hidden /> {t("Restart")}
+                      </Button>
+                    ) : null}
+                    <Button variant={video === "ended" ? "outline" : "default"} onClick={() => onSlide(video === "playing" ? "VIDEO_PAUSE" : "VIDEO_PLAY")} disabled={pending}>
+                      {video === "playing" ? <Pause aria-hidden /> : <Play aria-hidden />}
+                      {video === "playing" ? t("Pause video") : video === "paused" ? t("Resume video") : t("Play video")}
+                    </Button>
+                  </>
+                ) : null}
+                {type === "IMAGE" && q && readContent("IMAGE", q.content).caption ? (
+                  <Button variant="outline" onClick={() => onSlide(view.slideState.captionShown === false ? "CAPTION_SHOW" : "CAPTION_HIDE")} disabled={pending}>
+                    {view.slideState.captionShown === false ? t("Show caption") : t("Hide caption")}
+                  </Button>
+                ) : null}
+              </>
+            ) : null}
             {view.state === "QUESTION_ACTIVE" ? (
-              <Button size="lg" onClick={() => onAction("REVEAL")} loading={pending}>
-                {pending ? null : <Eye aria-hidden />} {timeUp || view.settings.revealMode === "MANUAL" ? t("Reveal answer") : t("Reveal now")}
+              <>
+                {(poll || view.settings.revealMode === "MANUAL") && !timeUp ? (
+                  <Button variant="outline" size="lg" onClick={() => onAction("CLOSE")} disabled={pending}>
+                    <Lock aria-hidden /> {poll ? t("Close the poll") : t("Stop answers")}
+                  </Button>
+                ) : null}
+                <Button size="lg" onClick={() => onAction("REVEAL")} loading={pending}>
+                  {pending ? null : <Eye aria-hidden />}{" "}
+                  {poll ? t("Show the results") : timeUp || view.settings.revealMode === "MANUAL" ? t("Reveal answer") : t("Reveal now")}
+                </Button>
+              </>
+            ) : board && podium < PODIUM_DONE ? (
+              <>
+                <Button variant="outline" onClick={() => onSlide("PODIUM_ALL")} disabled={pending}>
+                  {t("Show everything")}
+                </Button>
+                <Button size="lg" onClick={() => onSlide("PODIUM_NEXT")} loading={pending}>
+                  {pending ? null : <Trophy aria-hidden />} {podium >= 3 ? t("Show the full ranking") : t("Reveal the next place")}
+                </Button>
+              </>
+            ) : introSeconds && isPresentation(type) && !view.timing.phaseEndsAt ? (
+              <Button size="lg" onClick={() => onSlide("COUNTDOWN")} loading={pending} disabled={!!view.timing.pausedAt}>
+                {pending ? null : <Timer aria-hidden />} {t("Start the countdown")}
               </Button>
             ) : (
               <Button size="lg" onClick={() => onAction("NEXT")} loading={pending} disabled={!!view.timing.pausedAt}>

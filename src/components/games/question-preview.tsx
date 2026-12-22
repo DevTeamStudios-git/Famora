@@ -5,21 +5,49 @@
 
 import { Check, Clock3, ListChecks } from "lucide-react";
 
-import { OPTION_LABELS, type QuestionType } from "@/lib/games/constants";
+import { readContent, takesAnswers, type SlideType } from "@/lib/games/builder/slides";
+import { OPTION_LABELS } from "@/lib/games/constants";
+import { SlideMini, slideLabel } from "@/components/games/editor/slide-meta";
 import { OPTION_ACCENTS } from "@/components/games/editor/model";
 import { cn } from "@/lib/utils";
 import { useT } from "@/lib/i18n/client";
 
 export type PreviewQuestion = {
-  type: QuestionType;
+  type: SlideType;
   prompt: string;
+  description?: string | null;
+  content?: unknown;
   imageUrl?: string | null;
   timeLimitSeconds: number;
   points: number;
   options: { text: string; isCorrect?: boolean }[];
 };
 
-export function QuestionPreview({
+/** Slides players don't answer: what they are, and their words or picture. */
+function SlideCard({ question, index, total, className }: { question: PreviewQuestion; index: number; total: number; className?: string }) {
+  const t = useT();
+  return (
+    <div className={cn("mx-auto flex w-full max-w-[360px] flex-col gap-3 rounded-[28px] border border-border bg-background p-4", className)}>
+      <p className="text-[12px] font-medium text-muted-foreground">
+        {t("Slide {number} of {total}", { number: index + 1, total })} · {slideLabel(question.type, t)}
+      </p>
+      {question.imageUrl ? (
+        // eslint-disable-next-line @next/next/no-img-element -- signed Storage URL
+        <img src={question.imageUrl} alt="" className="aspect-video w-full rounded-2xl object-cover" />
+      ) : (
+        <SlideMini type={question.type} className="aspect-video w-full rounded-2xl bg-muted" />
+      )}
+      {question.prompt ? <p className="text-center text-[17px] font-semibold leading-snug">{question.prompt}</p> : null}
+      {question.description ? <p className="text-center text-[13.5px] text-muted-foreground">{question.description}</p> : null}
+    </div>
+  );
+}
+
+export function QuestionPreview(props: Parameters<typeof AnswerPreview>[0]) {
+  return takesAnswers(props.question.type) ? <AnswerPreview {...props} /> : <SlideCard {...props} />;
+}
+
+function AnswerPreview({
   question,
   index,
   total,
@@ -33,7 +61,9 @@ export function QuestionPreview({
   className?: string;
 }) {
   const t = useT();
-  const multi = question.type === "MULTIPLE_SELECT";
+  const multi = question.type === "MULTIPLE_SELECT" || (question.type === "POLL" && readContent("POLL", question.content).multiple);
+  // Only whoever may see answers gets a puzzle in its right order.
+  const ordered = question.type === "PUZZLE" && showCorrect;
   return (
     <div
       className={cn(
@@ -44,7 +74,8 @@ export function QuestionPreview({
     >
       <div className="flex items-center justify-between text-[12px] text-muted-foreground">
         <span className="font-medium tabular-nums">
-          {t("Question {number} of {total}", { number: index + 1, total: Math.max(total, index + 1) })}
+          {question.type === "POLL" || question.type === "PUZZLE" ? `${slideLabel(question.type, t)} · ` : ""}
+          {t("Slide {number} of {total}", { number: index + 1, total: Math.max(total, index + 1) })}
         </span>
         <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 tabular-nums">
           <Clock3 className="size-3.5" aria-hidden /> {t("{seconds}s", { seconds: question.timeLimitSeconds })}</span>
@@ -79,7 +110,7 @@ export function QuestionPreview({
                 )}
                 aria-hidden
               >
-                {OPTION_LABELS[i]}
+                {ordered ? i + 1 : OPTION_LABELS[i]}
               </span>
               <span className={cn("flex-1 text-[14.5px] font-medium", !option.text && "text-muted-foreground")}>
                 {option.text || t("Answer {label}", { label: OPTION_LABELS[i] })}

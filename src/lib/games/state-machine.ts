@@ -4,6 +4,12 @@
 //   final question:            ANSWER_REVEAL → LEADERBOARD → COMPLETED
 //   any non-terminal state → CANCELLED
 //
+// Slides that aren't questions follow the same path with fewer stops:
+//   title, image, video:       PRESENTING → next slide
+//   poll:                      QUESTION_ACTIVE → ANSWER_REVEAL → next slide
+//   final leaderboard:         LEADERBOARD (always the last slide)
+// `questionCount` and `currentIndex` count slides, whatever their type.
+//
 // When the leaderboard frequency skips a leaderboard, ANSWER_REVEAL goes
 // straight to the next QUESTION_ACTIVE. The final leaderboard is always shown.
 // With manual reveal, a question whose deadline passed stays QUESTION_ACTIVE
@@ -15,6 +21,7 @@
 // are applied by an idempotent sync request from any connected client.
 
 import { QUIZ_EVENTS, type QuizEvent } from "@/lib/realtime/channels";
+import { isPresentation, isScored, type SlideType } from "@/lib/games/builder/slides";
 import {
   ANSWER_GRACE_MS,
   TERMINAL_STATES,
@@ -39,7 +46,11 @@ export type SessionSnapshot = {
 export type GameEvent =
   | { type: "START"; playerCount: number }
   | { type: "REVEAL" }
+  // Stop answers now, without showing the results yet.
+  | { type: "CLOSE" }
   | { type: "NEXT" }
+  // Back to the presentation slide before this one.
+  | { type: "PREVIOUS" }
   | { type: "PAUSE" }
   | { type: "RESUME" }
   | { type: "END" }
@@ -57,6 +68,8 @@ export type TransitionContext = {
   settings: GameSettings;
   /** The snapshot question's own time limit (before the global timer setting). */
   questionTimeLimitSeconds: (index: number) => number;
+  /** Each slide's type; without it every slide is a question. */
+  slideType?: (index: number) => SlideType;
 };
 
 export type SessionPatch = {
@@ -86,7 +99,9 @@ export type TransitionResult =
 const HOST_EVENTS = new Set<GameEvent["type"]>([
   "START",
   "REVEAL",
+  "CLOSE",
   "NEXT",
+  "PREVIOUS",
   "PAUSE",
   "RESUME",
   "END",
@@ -137,11 +152,18 @@ export function pendingSystemEvent(
   snapshot: SessionSnapshot,
   settings: GameSettings,
   now: Date,
+  /** The current slide's type. */
+  type: SlideType = "SINGLE_CHOICE",
 ): "DEADLINE" | "AUTO_ADVANCE" | null {
   if (snapshot.state === "QUESTION_ACTIVE") {
+    // The host decides when a poll's results are shown.
+    if (type === "POLL") return null;
     const deadline = answerDeadline(snapshot);
     return settings.revealMode === "AUTO" && deadline && now >= deadline ? "DEADLINE" : null;
   }
+  // An intro countdown runs out whatever the auto-advance setting is.
+  if (snapshot.state === "PRESENTING")
+    return !snapshot.pausedAt && snapshot.phaseEndsAt && now >= snapshot.phaseEndsAt ? "AUTO_ADVANCE" : null;
   if (
     (snapshot.state === "ANSWER_REVEAL" || snapshot.state === "LEADERBOARD") &&
     settings.autoAdvance &&
@@ -166,11 +188,30 @@ export function transition(
   if (HOST_EVENTS.has(event.type) && actor === "SYSTEM")
     return fail("Only the host can do this.");
 
+  const typeAt = (index: number): SlideType => context.slideType?.(index) ?? "SINGLE_CHOICE";
+  const lastIndex = snapshot.questionCount - 1;
   const phaseEnd = () =>
     settings.autoAdvance ? new Date(now.getTime() + settings.autoAdvanceSeconds * 1000) : null;
 
   const startQuestion = (index: number, extra: Partial<SessionPatch> = {}): TransitionResult => {
-    const seconds = effectiveTimeLimitSeconds(context.questionTimeLimitSeconds(index), settings);
+    const type = typeAt(index);
+    if (isPresentation(type) || type === "LEADERBOARD")
+      return {
+        ok: true,
+        event: index === 0 && snapshot.state === "LOBBY" ? QUIZ_EVENTS.GAME_STARTED : QUIZ_EVENTS.SLIDE_STARTED,
+        startedIndex: index,
+        patch: {
+          state: type === "LEADERBOARD" ? "LEADERBOARD" : "PRESENTING",
+          currentIndex: index,
+          questionStartedAt: now,
+          questionEndsAt: null,
+          // A video plays for as long as it plays; the podium waits for the host.
+          phaseEndsAt: type === "TITLE" || type === "IMAGE" ? phaseEnd() : null,
+          pausedAt: null,
+          ...extra,
+        },
+      };
+    const seconds = type === "POLL" ? context.questionTimeLimitSeconds(index) : effectiveTimeLimitSeconds(context.questionTimeLimitSeconds(index), settings);
     return {
       ok: true,
       event: index === 0 ? QUIZ_EVENTS.GAME_STARTED : QUIZ_EVENTS.QUESTION_STARTED,
@@ -203,40 +244,50 @@ export function transition(
     },
   });
 
+  const complete = (): TransitionResult => ({
+    ok: true,
+    event: QUIZ_EVENTS.GAME_COMPLETED,
+    patch: { ...pick(snapshot), state: "COMPLETED", phaseEndsAt: null, pausedAt: null, completedAt: now },
+  });
+
+  /** After the last slide: the final ranking, if anything was scored. */
+  const finish = () => {
+    for (let i = 0; i <= lastIndex; i++) if (isScored(typeAt(i))) return standings();
+    return complete();
+  };
+
+  /** The standings between questions, or the closing ones after the last slide. */
+  const standings = (): TransitionResult => ({
+    ok: true,
+    event: QUIZ_EVENTS.LEADERBOARD_UPDATED,
+    patch: {
+      ...pick(snapshot),
+      state: "LEADERBOARD",
+      phaseEndsAt: snapshot.currentIndex >= lastIndex ? null : phaseEnd(),
+      pausedAt: null,
+    },
+  });
+  /** Whether the ranking is shown before moving on from a scored slide. */
+  const standingsDue = () => {
+    const index = snapshot.currentIndex;
+    // The final leaderboard slide comes next: don't show the ranking twice.
+    if (typeAt(index + 1) === "LEADERBOARD") return false;
+    let scoredBefore = 0;
+    for (let i = 0; i < index; i++) if (isScored(typeAt(i))) scoredBefore++;
+    return leaderboardDue(scoredBefore, Number.POSITIVE_INFINITY, settings.leaderboardFrequency);
+  };
+
   const advance = (): TransitionResult => {
     if (snapshot.pausedAt) return fail("Resume the game first.");
-    const isLast = snapshot.currentIndex >= snapshot.questionCount - 1;
+    const isLast = snapshot.currentIndex >= lastIndex;
+    if (snapshot.state === "PRESENTING") return isLast ? finish() : startQuestion(snapshot.currentIndex + 1);
     if (snapshot.state === "ANSWER_REVEAL") {
-      if (leaderboardDue(snapshot.currentIndex, snapshot.questionCount, settings.leaderboardFrequency))
-        return {
-          ok: true,
-          event: QUIZ_EVENTS.LEADERBOARD_UPDATED,
-          patch: {
-            state: "LEADERBOARD",
-            currentIndex: snapshot.currentIndex,
-            questionStartedAt: snapshot.questionStartedAt,
-            questionEndsAt: snapshot.questionEndsAt,
-            phaseEndsAt: isLast ? null : phaseEnd(),
-            pausedAt: null,
-          },
-        };
+      if (isLast) return finish();
+      if (isScored(typeAt(snapshot.currentIndex)) && standingsDue()) return standings();
       return startQuestion(snapshot.currentIndex + 1);
     }
     if (snapshot.state === "LEADERBOARD") {
-      if (isLast)
-        return {
-          ok: true,
-          event: QUIZ_EVENTS.GAME_COMPLETED,
-          patch: {
-            state: "COMPLETED",
-            currentIndex: snapshot.currentIndex,
-            questionStartedAt: snapshot.questionStartedAt,
-            questionEndsAt: snapshot.questionEndsAt,
-            phaseEndsAt: null,
-            pausedAt: null,
-            completedAt: now,
-          },
-        };
+      if (isLast) return complete();
       return startQuestion(snapshot.currentIndex + 1);
     }
     return fail("The next step is not available yet.");
@@ -256,7 +307,8 @@ export function transition(
 
     case "DEADLINE": {
       if (snapshot.state !== "QUESTION_ACTIVE") return fail("There is no running question.");
-      if (settings.revealMode !== "AUTO") return fail("Waiting for the host to reveal.");
+      if (settings.revealMode !== "AUTO" || typeAt(snapshot.currentIndex) === "POLL")
+        return fail("Waiting for the host to reveal.");
       const deadline = answerDeadline(snapshot);
       if (!deadline || now < deadline) return fail("The question is still running.");
       return reveal();
@@ -264,20 +316,36 @@ export function transition(
 
     case "ALL_ANSWERED":
       if (snapshot.state !== "QUESTION_ACTIVE") return fail("There is no running question.");
-      if (settings.revealMode !== "AUTO") return fail("Waiting for the host to reveal.");
+      if (settings.revealMode !== "AUTO" || typeAt(snapshot.currentIndex) === "POLL")
+        return fail("Waiting for the host to reveal.");
       return reveal();
+
+    case "CLOSE": {
+      if (!isAcceptingAnswers(snapshot, now)) return fail("Answers are already closed.");
+      // The grace period is for slow networks after a timer, not after this.
+      const closed = new Date(now.getTime() - ANSWER_GRACE_MS - 1);
+      return { ok: true, event: QUIZ_EVENTS.ANSWERS_CLOSED, patch: { ...pick(snapshot), questionEndsAt: closed } };
+    }
 
     case "NEXT":
       return advance();
 
+    case "PREVIOUS": {
+      // Only between presentation slides: a question is never reopened.
+      const index = snapshot.currentIndex - 1;
+      if (snapshot.state !== "PRESENTING" || index < 0 || !isPresentation(typeAt(index)))
+        return fail("You can only go back to a title, image or video slide.");
+      return startQuestion(index);
+    }
+
     case "AUTO_ADVANCE":
-      if (pendingSystemEvent(snapshot, settings, now) !== "AUTO_ADVANCE")
+      if (pendingSystemEvent(snapshot, settings, now, typeAt(snapshot.currentIndex)) !== "AUTO_ADVANCE")
         return fail("Not ready to advance.");
       return advance();
 
     case "PAUSE":
       if (!settings.allowPause) return fail("Pausing is turned off for this game.");
-      if (snapshot.state !== "ANSWER_REVEAL" && snapshot.state !== "LEADERBOARD")
+      if (snapshot.state !== "PRESENTING" && snapshot.state !== "ANSWER_REVEAL" && snapshot.state !== "LEADERBOARD")
         return fail("You can pause between questions.");
       if (snapshot.pausedAt) return fail("The game is already paused.");
       return {
@@ -291,22 +359,20 @@ export function transition(
       return {
         ok: true,
         event: QUIZ_EVENTS.GAME_RESUMED,
-        patch: { ...pick(snapshot), phaseEndsAt: phaseEnd(), pausedAt: null },
+        patch: {
+          ...pick(snapshot),
+          phaseEndsAt:
+            typeAt(snapshot.currentIndex) === "VIDEO" ||
+            (snapshot.state === "LEADERBOARD" && snapshot.currentIndex >= lastIndex)
+              ? null
+              : phaseEnd(),
+          pausedAt: null,
+        },
       };
 
     case "END":
       if (snapshot.state === "LOBBY") return fail("The game has not started; close the session instead.");
-      return {
-        ok: true,
-        event: QUIZ_EVENTS.GAME_COMPLETED,
-        patch: {
-          ...pick(snapshot),
-          state: "COMPLETED",
-          phaseEndsAt: null,
-          pausedAt: null,
-          completedAt: now,
-        },
-      };
+      return complete();
 
     case "CANCEL":
       return {

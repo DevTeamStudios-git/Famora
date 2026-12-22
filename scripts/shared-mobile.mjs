@@ -11,7 +11,7 @@ import path from "node:path";
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/(\w:)/, "$1")), "..");
 const FOLDERS = [
   { name: "avatar", files: ["catalog.ts", "config.ts", "render.ts", "index.ts"] },
-  { name: "builder", files: ["limits.ts", "rules.ts", "model.ts", "index.ts"] },
+  { name: "builder", files: ["limits.ts", "slides.ts", "rules.ts", "model.ts", "index.ts"] },
 ];
 const check = process.argv.includes("--check");
 

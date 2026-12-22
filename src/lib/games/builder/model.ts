@@ -7,22 +7,35 @@ import {
   DEFAULT_TIME_LIMIT_SECONDS,
   MIN_OPTIONS,
   type AccentColor,
-  type QuestionType,
   type QuizLanguage,
 } from "./limits";
+import { SLIDE_FACTS, defaultContent, isChoice, readContent, type SlideContent, type SlideType } from "./slides";
 
-export type EditorOption = { key: string; text: string; isCorrect: boolean };
+export type EditorOption = {
+  key: string;
+  text: string;
+  isCorrect: boolean;
+  /** Puzzle pieces only. */
+  description?: string;
+  imagePath?: string | null;
+  imageUrl?: string | null;
+};
 
 export type EditorQuestion = {
   key: string;
   id?: string;
-  type: QuestionType;
+  type: SlideType;
   prompt: string;
+  description: string;
   explanation: string;
   imagePath: string | null;
   imageUrl: string | null;
+  /** A short-lived link to an uploaded video, for previews only. */
+  videoUrl?: string | null;
   timeLimitSeconds: number;
   points: number;
+  /** The type's own options (see slides.ts). */
+  content: SlideContent;
   options: EditorOption[];
 };
 
@@ -48,13 +61,15 @@ export type DraftQuiz = {
   accentColor: AccentColor | null;
   questions: {
     id?: string;
-    type: QuestionType;
+    type: SlideType;
     prompt: string;
+    description: string | null;
     explanation: string | null;
     imagePath: string | null;
     timeLimitSeconds: number;
     points: number;
-    options: { text: string; isCorrect: boolean }[];
+    content: SlideContent;
+    options: { text: string; isCorrect: boolean; description: string | null; imagePath: string | null }[];
   }[];
 };
 
@@ -71,8 +86,19 @@ export function trueFalseOptions(language: QuizLanguage, correctIndex = 0): Edit
   return TRUE_FALSE[language].map((text, i) => ({ key: newKey(), text, isCorrect: i === correctIndex }));
 }
 
+/** The empty answers, poll choices or puzzle pieces a new slide starts with. */
+function startingOptions(type: SlideType, language: QuizLanguage): EditorOption[] {
+  if (!SLIDE_FACTS[type].answers) return [];
+  if (type === "TRUE_FALSE") return trueFalseOptions(language);
+  return Array.from({ length: 4 }, (_, i) => ({
+    key: newKey(),
+    text: "",
+    isCorrect: type === "SINGLE_CHOICE" && i === 0,
+  }));
+}
+
 export function newQuestion(
-  type: QuestionType,
+  type: SlideType,
   language: QuizLanguage,
   defaults?: { timeLimitSeconds?: number },
 ): EditorQuestion {
@@ -80,19 +106,14 @@ export function newQuestion(
     key: newKey(),
     type,
     prompt: "",
+    description: "",
     explanation: "",
     imagePath: null,
     imageUrl: null,
     timeLimitSeconds: defaults?.timeLimitSeconds ?? DEFAULT_TIME_LIMIT_SECONDS,
-    points: DEFAULT_POINTS,
-    options:
-      type === "TRUE_FALSE"
-        ? trueFalseOptions(language)
-        : Array.from({ length: 4 }, (_, i) => ({
-            key: newKey(),
-            text: "",
-            isCorrect: type === "SINGLE_CHOICE" && i === 0,
-          })),
+    points: SLIDE_FACTS[type].scored ? DEFAULT_POINTS : 0,
+    content: defaultContent(type),
+    options: startingOptions(type, language),
   };
 }
 
@@ -112,8 +133,17 @@ export function blankQuiz(category = "FAMILY_KNOWLEDGE", language: QuizLanguage 
 }
 
 /** Changes a question's type while keeping as much of it as makes sense. */
-export function changeType(question: EditorQuestion, type: QuestionType, language: QuizLanguage): EditorQuestion {
+export function changeType(question: EditorQuestion, type: SlideType, language: QuizLanguage): EditorQuestion {
   if (type === question.type) return question;
+  const from = question;
+  // Options both types know (such as the speed bonus) carry over.
+  question = {
+    ...from,
+    content: readContent(type, from.content),
+    points: !SLIDE_FACTS[type].scored ? 0 : SLIDE_FACTS[from.type].scored ? from.points : DEFAULT_POINTS,
+  };
+  if (!SLIDE_FACTS[type].answers) return { ...question, type, options: [] };
+  if (!SLIDE_FACTS[from.type].answers) return { ...question, type, options: startingOptions(type, language) };
   if (type === "TRUE_FALSE") {
     const correct = question.options.findIndex((o) => o.isCorrect);
     return { ...question, type, options: trueFalseOptions(language, correct === 1 ? 1 : 0) };
@@ -125,6 +155,7 @@ export function changeType(question: EditorQuestion, type: QuestionType, languag
     const first = options.findIndex((o) => o.isCorrect);
     options = options.map((o, i) => ({ ...o, isCorrect: i === (first < 0 ? 0 : first) }));
   }
+  if (!isChoice(type)) options = options.map((o) => ({ ...o, isCorrect: false }));
   return { ...question, type, options };
 }
 
@@ -180,10 +211,15 @@ export function moveItem<T>(list: readonly T[], from: number, to: number): T[] {
  */
 export function dropBlankOptions(question: EditorQuestion): EditorQuestion {
   if (question.type === "TRUE_FALSE") return question;
-  const filled = (o: EditorOption) => o.isCorrect || o.text.trim() !== "";
+  const filled = (o: EditorOption) => o.isCorrect || o.text.trim() !== "" || !!o.imagePath;
   let spare = MIN_OPTIONS - question.options.filter(filled).length;
   const options = question.options.filter((o) => filled(o) || spare-- > 0);
   return options.length === question.options.length ? question : { ...question, options };
+}
+
+/** The final leaderboard, if there is one, always closes the quiz. */
+export function leaderboardLast<T extends { type: SlideType }>(slides: readonly T[]): T[] {
+  return [...slides.filter((s) => s.type !== "LEADERBOARD"), ...slides.filter((s) => s.type === "LEADERBOARD")];
 }
 
 export function toDraft(quiz: EditorQuiz): DraftQuiz {
@@ -198,11 +234,18 @@ export function toDraft(quiz: EditorQuiz): DraftQuiz {
       ...(q.id ? { id: q.id } : {}),
       type: q.type,
       prompt: q.prompt.trim(),
+      description: q.description.trim() || null,
       explanation: q.explanation.trim() || null,
       imagePath: q.imagePath,
       timeLimitSeconds: q.timeLimitSeconds,
       points: q.points,
-      options: q.options.map((o) => ({ text: o.text.trim(), isCorrect: o.isCorrect })),
+      content: q.content,
+      options: q.options.map((o) => ({
+        text: o.text.trim(),
+        isCorrect: o.isCorrect,
+        description: o.description?.trim() || null,
+        imagePath: o.imagePath ?? null,
+      })),
     })),
   };
 }

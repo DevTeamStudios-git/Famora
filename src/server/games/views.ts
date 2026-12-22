@@ -8,9 +8,9 @@ import {
   HOST_IDLE_TAKEOVER_MS,
   OPTION_LABELS,
   type ParticipantStatus,
-  type QuestionType,
   type SessionState,
 } from "@/lib/games/constants";
+import { PODIUM_DONE, isPresentation, isScored, readContent, readSlideState, type SlideType } from "@/lib/games/builder/slides";
 import { rankParticipants } from "@/lib/games/leaderboard";
 import type {
   HostView,
@@ -25,7 +25,7 @@ import type {
 } from "@/lib/games/projections";
 import { personalStats } from "@/lib/games/scoring";
 import { parseGameSettings, participantSettings, type GameSettings } from "@/lib/games/settings";
-import { isTerminal } from "@/lib/games/state-machine";
+import { isTerminal, leaderboardDue } from "@/lib/games/state-machine";
 import { parseAvatar } from "@/lib/games/avatar";
 
 export type LoadedParticipant = {
@@ -52,23 +52,34 @@ export type LoadedParticipant = {
 
 export type LoadedAnswer = {
   participantId: string;
-  isCorrect: boolean;
+  /** Null for a poll vote. */
+  isCorrect: boolean | null;
   points: number;
   responseMs: number;
-  selections: { optionId: string }[];
+  selections: { optionId: string; position?: number | null }[];
 };
 
 export type LoadedQuestion = {
   id: string;
   position: number;
-  type: QuestionType;
+  type: SlideType;
   prompt: string;
+  description?: string | null;
+  content?: unknown;
   explanation: string | null;
   imagePath: string | null;
   timeLimitSeconds: number;
   points: number;
   revealedAt: Date | null;
-  options: { id: string; text: string; isCorrect: boolean; position: number }[];
+  options: {
+    id: string;
+    text: string;
+    isCorrect: boolean;
+    position: number;
+    description?: string | null;
+    imagePath?: string | null;
+    correctPosition?: number | null;
+  }[];
   answers: LoadedAnswer[];
 };
 
@@ -82,6 +93,9 @@ export type LoadedSession = {
   currentIndex: number;
   questionCount: number;
   settings: unknown;
+  slideState?: unknown;
+  /** Every slide of the started game, in order (empty in the lobby). */
+  slides?: { type: SlideType; content?: unknown; timeLimitSeconds?: number }[];
   hostMemberId: string | null;
   hostName: string;
   hostLastSeenAt: Date;
@@ -155,34 +169,62 @@ export function buildStandings(
   }));
 }
 
-function questionView(question: LoadedQuestion, total: number): QuestionView {
+/** A puzzle's pieces in the right order. */
+const inRightOrder = (question: LoadedQuestion) =>
+  [...question.options].sort((a, b) => (a.correctPosition ?? 0) - (b.correctPosition ?? 0));
+
+/** What someone picked; for a puzzle, in the order they put it. */
+const selectedIds = (answer: LoadedAnswer) =>
+  [...answer.selections].sort((a, b) => (a.position ?? 0) - (b.position ?? 0)).map((s) => s.optionId);
+
+function questionView(question: LoadedQuestion, total: number, number: number | null): QuestionView {
   return {
     sessionQuestionId: question.id,
     index: question.position,
     total,
+    number,
     type: question.type,
     prompt: question.prompt,
+    description: question.description ?? null,
+    content: readContent(question.type, question.content),
     imagePath: question.imagePath,
     timeLimitSeconds: question.timeLimitSeconds,
     points: question.points,
-    // Deliberately no `isCorrect`.
+    // Deliberately no `isCorrect` and no `correctPosition`.
     options: [...question.options]
       .sort((a, b) => a.position - b.position)
-      .map((o, i) => ({ id: o.id, label: OPTION_LABELS[i] ?? String(i + 1), text: o.text })),
+      .map((o, i) => ({ id: o.id, label: OPTION_LABELS[i] ?? String(i + 1), text: o.text, description: o.description ?? null, hasImage: !!o.imagePath })),
   };
 }
 
-function revealView(question: LoadedQuestion, settings: GameSettings): RevealView {
+function countVotes(question: LoadedQuestion): Record<string, number> {
   const distribution: Record<string, number> = Object.fromEntries(
     question.options.map((o) => [o.id, 0]),
   );
   for (const answer of question.answers)
     for (const s of answer.selections)
       distribution[s.optionId] = (distribution[s.optionId] ?? 0) + 1;
+  return distribution;
+}
+
+function revealView(question: LoadedQuestion, settings: GameSettings, voterName: ((id: string) => string) | null): RevealView {
+  const named = voterName && question.type === "POLL" && !readContent("POLL", question.content).anonymous;
   return {
-    correctOptionIds: question.options.filter((o) => o.isCorrect).map((o) => o.id),
+    correctOptionIds:
+      question.type === "PUZZLE"
+        ? inRightOrder(question).map((o) => o.id)
+        : question.options.filter((o) => o.isCorrect).map((o) => o.id),
     explanation: settings.showExplanations ? question.explanation : null,
-    distribution,
+    // Counting picks says nothing about a puzzle, where everyone picks all.
+    distribution: question.type === "PUZZLE" ? {} : countVotes(question),
+    voters: named
+      ? Object.fromEntries(
+          question.options.map((o) => [
+            o.id,
+            question.answers.filter((a) => a.selections.some((s) => s.optionId === o.id)).map((a) => voterName(a.participantId)),
+          ]),
+        )
+      : null,
     answeredCount: question.answers.length,
     correctCount: question.answers.filter((a) => a.isCorrect).length,
   };
@@ -190,6 +232,7 @@ function revealView(question: LoadedQuestion, settings: GameSettings): RevealVie
 
 function myResult(answer: LoadedAnswer | undefined): MyResult {
   if (!answer) return { status: "UNANSWERED", points: 0 };
+  if (answer.isCorrect === null) return { status: "VOTED", points: 0 };
   return { status: answer.isCorrect ? "CORRECT" : "INCORRECT", points: answer.points };
 }
 
@@ -213,7 +256,8 @@ export function buildSessionView(
   const live =
     question !== null &&
     question.position === session.currentIndex &&
-    (session.state === "QUESTION_ACTIVE" ||
+    (session.state === "PRESENTING" ||
+      session.state === "QUESTION_ACTIVE" ||
       session.state === "ANSWER_REVEAL" ||
       session.state === "LEADERBOARD");
   const revealed =
@@ -221,7 +265,21 @@ export function buildSessionView(
     question!.revealedAt !== null &&
     (session.state === "ANSWER_REVEAL" || session.state === "LEADERBOARD");
   const showStandings = session.state === "LEADERBOARD" || session.state === "COMPLETED";
-  const standings = buildStandings(session.participants, settings, viewer, now);
+  const slideState = readSlideState(session.slideState);
+  const slides = session.slides ?? [];
+  const scoredCount = slides.length ? slides.filter((s) => isScored(s.type)).length : session.questionCount;
+  // The final leaderboard slide is revealed step by step. Places the host
+  // hasn't shown yet never leave the server, not even to the host's screen.
+  const board = live && session.state === "LEADERBOARD" && question!.type === "LEADERBOARD";
+  const step = board ? (slideState.podiumStep ?? PODIUM_DONE) : PODIUM_DONE;
+  const shownRank = (rank: number) => step >= PODIUM_DONE || (rank <= 3 && rank >= 4 - step);
+  const everyone = buildStandings(session.participants, settings, viewer, now);
+  const standings = everyone.filter((row) => shownRank(row.rank));
+  const name = (id: string) => {
+    const p = session.participants.find((x) => x.id === id);
+    return p ? playerName(p, settings) : "";
+  };
+  const seesVotes = isHost || !me;
 
   const base = {
     sessionId: session.id,
@@ -231,7 +289,8 @@ export function buildSessionView(
     stateVersion: session.stateVersion,
     hostName: session.hostName,
     language: settings.language,
-    questionCount: session.questionCount,
+    questionCount: scoredCount,
+    slideCount: session.questionCount,
     playerCount: session.participants.filter((p) => p.status !== "LEFT").length,
     answeredCount: live ? question!.answers.length : 0,
     players: session.participants
@@ -244,8 +303,19 @@ export function buildSessionView(
       phaseEndsAt: iso(session.phaseEndsAt),
       pausedAt: iso(session.pausedAt),
     },
-    question: live ? questionView(question!, session.questionCount) : null,
-    reveal: revealed ? revealView(question!, settings) : null,
+    question: live
+      ? questionView(
+          question!,
+          session.questionCount,
+          isScored(question!.type)
+            ? slides.length
+              ? slides.slice(0, question!.position + 1).filter((s) => isScored(s.type)).length
+              : question!.position + 1
+            : null,
+        )
+      : null,
+    slideState: live ? slideState : {},
+    reveal: revealed ? revealView(question!, settings, seesVotes ? name : null) : null,
     standings: showStandings ? standings : null,
     lobby: {
       locked: session.lobbyLocked,
@@ -260,6 +330,25 @@ export function buildSessionView(
       role: "HOST",
       isHost,
       settings,
+      canGoBack:
+        session.state === "PRESENTING" && session.currentIndex > 0 && !!slides[session.currentIndex - 1] && isPresentation(slides[session.currentIndex - 1].type),
+      leaderboardNext:
+        session.state === "ANSWER_REVEAL" &&
+        live &&
+        isScored(question!.type) &&
+        slides[session.currentIndex + 1]?.type !== "LEADERBOARD" &&
+        leaderboardDue(
+          slides.slice(0, session.currentIndex).filter((s) => isScored(s.type)).length,
+          Number.POSITIVE_INFINITY,
+          settings.leaderboardFrequency,
+        ),
+      liveVotes:
+        live &&
+        session.state === "QUESTION_ACTIVE" &&
+        question!.type === "POLL" &&
+        readContent("POLL", question!.content).liveResults
+          ? countVotes(question!)
+          : null,
       identities: session.participants
         .filter((p) => p.status !== "LEFT")
         .map((p) => ({
@@ -290,7 +379,7 @@ export function buildSessionView(
       score: me.score,
       streak: me.streak,
       rank: showStandings ? (standings.find((s) => s.participantId === me.id)?.rank ?? null) : null,
-      submittedOptionIds: myAnswer ? myAnswer.selections.map((s) => s.optionId) : null,
+      submittedOptionIds: myAnswer ? selectedIds(myAnswer) : null,
       lastResult: revealed ? myResult(myAnswer) : null,
     },
   };
@@ -306,7 +395,8 @@ export function buildResultsView(
 ): ResultsView {
   const settings = parseGameSettings(session.settings);
   // Only questions that were revealed count (an early end skips the open one).
-  const scored = questions.filter((q) => q.revealedAt !== null).sort((a, b) => a.position - b.position);
+  const shown = questions.filter((q) => q.revealedAt !== null).sort((a, b) => a.position - b.position);
+  const scored = shown.filter((q) => isScored(q.type));
   const standings = buildStandings(session.participants, settings, viewer, now).map((row) => {
     const p = session.participants.find((x) => x.id === row.participantId)!;
     return { ...row, status: "ACTIVE" as const, stats: personalStats(p, scored.length) };
@@ -322,23 +412,30 @@ export function buildResultsView(
     isHost: session.hostMemberId === viewer.memberId,
     questionCount: scored.length,
     standings,
-    winners: session.state === "COMPLETED" ? standings.filter((s) => s.rank === 1).map((w) => w.name) : [],
+    winners: session.state === "COMPLETED" && scored.length ? standings.filter((s) => s.rank === 1).map((w) => w.name) : [],
     me: me ? (standings.find((s) => s.participantId === me.id) ?? null) : null,
     questions: scored.map((q) => {
-      const options = [...q.options].sort((a, b) => a.position - b.position);
+      const options = q.type === "PUZZLE" ? inRightOrder(q) : [...q.options].sort((a, b) => a.position - b.position);
+      // A puzzle piece may be a picture with no words.
+      const label = (id: string) => {
+        const i = options.findIndex((o) => o.id === id);
+        return options[i]?.text || OPTION_LABELS[i] || "";
+      };
       const mine = me ? q.answers.find((a) => a.participantId === me.id) : undefined;
       return {
         index: q.position,
         prompt: q.prompt,
         type: q.type,
-        correctAnswers: options.filter((o) => o.isCorrect).map((o) => o.text),
+        correctAnswers: options.filter((o) => q.type === "PUZZLE" || o.isCorrect).map((o) => label(o.id)),
         explanation: q.explanation,
         answeredCount: q.answers.length,
         correctCount: q.answers.filter((a) => a.isCorrect).length,
         myAnswer: me
           ? {
               optionTexts: mine
-                ? options.filter((o) => mine.selections.some((s) => s.optionId === o.id)).map((o) => o.text)
+                ? q.type === "PUZZLE"
+                  ? selectedIds(mine).map(label)
+                  : options.filter((o) => mine.selections.some((s) => s.optionId === o.id)).map((o) => o.text)
                 : [],
               status: myResult(mine).status,
               points: mine?.points ?? 0,
@@ -346,5 +443,18 @@ export function buildResultsView(
           : null,
       };
     }),
+    polls: shown
+      .filter((q) => q.type === "POLL")
+      .map((q) => {
+        const votes = countVotes(q);
+        return {
+          index: q.position,
+          prompt: q.prompt,
+          answeredCount: q.answers.length,
+          options: [...q.options]
+            .sort((a, b) => a.position - b.position)
+            .map((o) => ({ text: o.text, votes: votes[o.id] ?? 0 })),
+        };
+      }),
   };
 }

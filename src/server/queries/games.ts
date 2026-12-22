@@ -14,10 +14,10 @@ import {
   TERMINAL_STATES,
   categoryLabel,
   estimateQuizDurationSeconds,
-  type QuestionType,
   type QuizStatus,
 } from "@/lib/games/constants";
 import { rankParticipants } from "@/lib/games/leaderboard";
+import { readContent, takesAnswers, type SlideContent, type SlideType } from "@/lib/games/builder/slides";
 import type { ResultsView, SessionView } from "@/lib/games/projections";
 import { parseGameSettings } from "@/lib/games/settings";
 import {
@@ -44,7 +44,9 @@ export type QuizCard = {
   status: QuizStatus;
   creatorName: string;
   isMine: boolean;
+  /** Scored slides and polls. */
   questionCount: number;
+  slideCount: number;
   estimatedSeconds: number;
   completedSessions: number;
   lastPlayedAt: string | null;
@@ -63,14 +65,23 @@ export type QuizDetail = Omit<QuizCard, "completedSessions" | "lastPlayedAt"> & 
   includesAnswers: boolean;
   questions: {
     id: string;
-    type: QuestionType;
+    type: SlideType;
     prompt: string;
+    description: string | null;
+    content: SlideContent;
     explanation: string | null;
     imagePath: string | null;
     timeLimitSeconds: number;
     points: number;
     position: number;
-    options: { id: string; text: string; position: number; isCorrect?: boolean }[];
+    options: {
+      id: string;
+      text: string;
+      position: number;
+      isCorrect?: boolean;
+      description: string | null;
+      imagePath: string | null;
+    }[];
   }[];
 };
 
@@ -132,7 +143,7 @@ export async function listQuizLibrary(
     take: 200,
     include: {
       createdBy: { select: { user: { select: { displayName: true } } } },
-      questions: { select: { timeLimitSeconds: true } },
+      questions: { select: { type: true, content: true, timeLimitSeconds: true } },
       sessions: {
         where: { state: "COMPLETED" },
         select: { completedAt: true },
@@ -157,7 +168,8 @@ export async function listQuizLibrary(
     status: quiz.status,
     creatorName: quiz.createdBy?.user.displayName ?? "Former member",
     isMine: quiz.createdByMemberId === access.memberId,
-    questionCount: quiz.questions.length,
+    questionCount: quiz.questions.filter((q) => takesAnswers(q.type)).length,
+    slideCount: quiz.questions.length,
     estimatedSeconds: estimateQuizDurationSeconds(quiz.questions),
     completedSessions: quiz.sessions.length,
     lastPlayedAt: quiz.sessions[0]?.completedAt?.toISOString() ?? null,
@@ -204,7 +216,8 @@ export async function getQuiz(quizId: string, mode: "preview" | "edit" = "previe
     status: quiz.status,
     creatorName: quiz.createdBy?.user.displayName ?? "Former member",
     isMine: quiz.createdByMemberId === access.memberId,
-    questionCount: quiz.questions.length,
+    questionCount: quiz.questions.filter((q) => takesAnswers(q.type)).length,
+    slideCount: quiz.questions.length,
     estimatedSeconds: estimateQuizDurationSeconds(quiz.questions),
     updatedAt: quiz.updatedAt.toISOString(),
     ...flags,
@@ -213,15 +226,23 @@ export async function getQuiz(quizId: string, mode: "preview" | "edit" = "previe
       id: q.id,
       type: q.type,
       prompt: q.prompt,
+      description: q.description,
+      content: readContent(q.type, q.content),
       explanation: canEdit ? q.explanation : null,
       imagePath: q.imagePath,
       timeLimitSeconds: q.timeLimitSeconds,
       points: q.points,
       position: q.position,
-      options: q.options.map((o) => ({
+      // A puzzle's own order is its answer: readers get it mixed (by id).
+      options: (q.type === "PUZZLE" && !canEdit
+        ? [...q.options].sort((a, b) => (a.id < b.id ? -1 : 1))
+        : q.options
+      ).map((o, position) => ({
         id: o.id,
         text: o.text,
-        position: o.position,
+        position,
+        description: o.description,
+        imagePath: o.imagePath,
         ...(canEdit ? { isCorrect: o.isCorrect } : {}),
       })),
     })),
@@ -274,6 +295,7 @@ export async function listRecentGames(limit = 10): Promise<RecentGame[]> {
           gameName: true,
           score: true,
           correctCount: true,
+          answeredCount: true,
           totalResponseMs: true,
         },
       },
@@ -289,7 +311,7 @@ export async function listRecentGames(limit = 10): Promise<RecentGame[]> {
       quizTitle: session.quizTitle,
       completedAt: (session.completedAt ?? new Date(0)).toISOString(),
       playerCount: ranked.length,
-      winnerNames: ranked.filter((r) => r.rank === 1).map((r) => r.name),
+      winnerNames: ranked.filter((r) => r.rank === 1 && ranked.some((x) => x.answeredCount > 0)).map((r) => r.name),
       topScores: ranked.slice(0, 5).map((r) => ({ name: r.name, score: r.score, rank: r.rank })),
     };
   });

@@ -9,6 +9,7 @@ export {
   blankQuiz,
   changeType,
   duplicateQuestion,
+  leaderboardLast,
   markCorrect,
   moveItem,
   newKey,

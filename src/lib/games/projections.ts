@@ -3,7 +3,8 @@
 // other players' scores only on leaderboards, and the mapping between a real
 // member and a randomized game name only in the host/moderator view.
 
-import type { ParticipantStatus, QuestionType, SessionState } from "@/lib/games/constants";
+import type { SlideContent, SlideState, SlideType } from "@/lib/games/builder/slides";
+import type { ParticipantStatus, SessionState } from "@/lib/games/constants";
 import type { GameSettings, ParticipantSettings } from "@/lib/games/settings";
 
 import type { AvatarConfig } from "@/lib/games/avatar";
@@ -31,25 +32,35 @@ export type StandingRow = PlayerCard & {
   streak: number;
 };
 
+/** The slide on screen (a question, or any other type). */
 export type QuestionView = {
   sessionQuestionId: string;
+  /** Place among all the slides, and how many there are. */
   index: number;
   total: number;
-  type: QuestionType;
+  /** "Question 3 of 10": counts scored slides only; null for the others. */
+  number: number | null;
+  type: SlideType;
   prompt: string;
+  description: string | null;
+  content: SlideContent;
   imagePath: string | null;
   timeLimitSeconds: number;
   points: number;
-  options: { id: string; label: string; text: string }[];
+  /** A puzzle's pieces come scrambled; nothing here hints at the order. */
+  options: { id: string; label: string; text: string; description: string | null; hasImage: boolean }[];
 };
 
 export type RevealView = {
+  /** Right answers; for a puzzle, every piece in the right order. */
   correctOptionIds: string[];
   explanation: string | null;
   /** Count of selections per option id. */
   distribution: Record<string, number>;
   answeredCount: number;
   correctCount: number;
+  /** Who chose what in a named poll. Host only; null otherwise. */
+  voters: Record<string, string[]> | null;
 };
 
 export type TimingView = {
@@ -63,7 +74,9 @@ export type TimingView = {
 
 export type MyResult =
   | { status: "CORRECT" | "INCORRECT"; points: number }
-  | { status: "UNANSWERED"; points: 0 };
+  | { status: "UNANSWERED"; points: 0 }
+  /** A poll: taken part, nothing to win or lose. */
+  | { status: "VOTED"; points: 0 };
 
 type SessionBase = {
   sessionId: string;
@@ -73,12 +86,17 @@ type SessionBase = {
   stateVersion: number;
   hostName: string;
   language: GameSettings["language"];
+  /** Scored slides in this game. */
   questionCount: number;
+  /** All slides in this game. */
+  slideCount: number;
   playerCount: number;
   answeredCount: number;
   players: PlayerCard[];
   timing: TimingView;
   question: QuestionView | null;
+  /** What the host did on this slide: video playback, caption, podium. */
+  slideState: SlideState;
   reveal: RevealView | null;
   standings: StandingRow[] | null;
   /** Lobby state everyone may see: whether new players can still join. */
@@ -111,6 +129,12 @@ export type HostView = SessionBase & {
   /** False for a moderator watching someone else's game. */
   isHost: boolean;
   settings: GameSettings;
+  /** The slide before this one is a presentation slide too. */
+  canGoBack: boolean;
+  /** Moving on from here shows the ranking before the next slide. */
+  leaderboardNext: boolean;
+  /** Votes so far, while a poll with live results is open. */
+  liveVotes: Record<string, number> | null;
   /** Host/moderator-only identity mapping for randomized names. */
   identities: { participantId: string; memberName: string; gameName: string | null }[];
 };
@@ -142,11 +166,13 @@ export type ResultsView = {
   questions: {
     index: number;
     prompt: string;
-    type: QuestionType;
+    type: SlideType;
     correctAnswers: string[];
     explanation: string | null;
     answeredCount: number;
     correctCount: number;
     myAnswer: { optionTexts: string[]; status: MyResult["status"]; points: number } | null;
   }[];
+  /** Polls held during the game, totals only. */
+  polls: { index: number; prompt: string; answeredCount: number; options: { text: string; votes: number }[] }[];
 };

@@ -31,7 +31,7 @@ const m = vi.hoisted(() => {
     quizSession: { findFirst: fn(), updateMany: fn(), update: fn(), create: fn() },
     quizSessionQuestion: { findUnique: fn(), findMany: fn(), update: fn(), deleteMany: fn(), create: fn() },
     quizParticipant: { create: fn(), update: fn(), updateMany: fn() },
-    quizAnswer: { create: fn(), updateMany: fn() },
+    quizAnswer: { create: fn(), updateMany: fn(), deleteMany: fn() },
     activityEvent: { create: fn() },
     auditLog: { create: fn() },
     notification: { create: fn() },
@@ -62,6 +62,7 @@ vi.mock("@/lib/prisma/client", () => ({ prisma: m.db }));
 import {
   checkGameCode,
   hostGameAction,
+  hostSlideAction,
   joinGameSession,
   setLobbyLock,
   updateMyGameAvatar,
@@ -628,5 +629,114 @@ describe("checking a code before joining", () => {
     seed({ state: "CANCELLED" });
     expect(await checkGameCode({ code: "7KQ9MP" })).toEqual({ ok: true, data: { status: "finished", game: null } });
     expect(await checkGameCode({ code: "ZZZZZZ" })).toEqual({ ok: true, data: { status: "not_found", game: null } });
+  });
+});
+
+describe("slides", () => {
+  /** Puts a slide of this type on screen. */
+  const show = (type: string, patch: Record<string, unknown> = {}, session: Record<string, unknown> = {}) => {
+    seed({ questions: [{ type, content: patch.content ?? null, timeLimitSeconds: 20 }], questionCount: 1, ...session });
+    Object.assign(m.state.question!, { type, ...patch });
+    m.db.quizSessionQuestion.findMany.mockResolvedValue([{ position: 0, type, content: patch.content ?? null, timeLimitSeconds: 20 }]);
+    m.db.quizSession.update.mockImplementation(async ({ data }: { data: Record<string, unknown> }) => {
+      const s = m.state.session!;
+      Object.assign(s, { ...data, stateVersion: (s.stateVersion as number) + 1 });
+      return s;
+    });
+  };
+  const plain = [
+    { id: OPT_A, text: "A", isCorrect: false, position: 0 },
+    { id: OPT_B, text: "B", isCorrect: false, position: 1 },
+  ];
+  const answer = (optionIds: string[]) => submitGameAnswer({ sessionId: SESSION, sessionQuestionId: SQ, optionIds });
+  const mine = [{ participantId: "pa", isCorrect: null, points: 0, responseMs: 1, selections: [{ optionId: OPT_A }] }];
+
+  it("stores a vote without a right answer or points, and doesn't reveal by itself", async () => {
+    show("POLL", { options: plain, answers: [{ ...mine[0], participantId: "pb" }] });
+    expect((await answer([OPT_B])).ok).toBe(true);
+    const { data } = m.db.quizAnswer.create.mock.calls[0][0];
+    expect(data).toMatchObject({ isCorrect: null, points: 0 });
+    // Everyone voted, but only the host shows a poll's results.
+    expect(m.state.session!.state).toBe("QUESTION_ACTIVE");
+  });
+
+  it("replaces a changed vote, unless the poll locks votes", async () => {
+    show("POLL", { options: plain, answers: mine });
+    expect((await answer([OPT_B])).ok).toBe(true);
+    expect(m.db.quizAnswer.deleteMany).toHaveBeenCalledWith({ where: { sessionQuestionId: SQ, participantId: "pa" } });
+    m.db.quizAnswer.create.mockClear();
+    show("POLL", { options: plain, answers: mine, content: { allowChange: false } });
+    expect(await answer([OPT_B])).toEqual({ ok: false, error: "You already answered this question." });
+    expect(m.db.quizAnswer.create).not.toHaveBeenCalled();
+  });
+
+  it("allows several choices only when the poll does", async () => {
+    show("POLL", { options: plain });
+    expect(await answer([OPT_A, OPT_B])).toEqual({ ok: false, error: "Choose one answer." });
+    show("POLL", { options: plain, content: { multiple: true } });
+    expect((await answer([OPT_A, OPT_B])).ok).toBe(true);
+  });
+
+  it("closes a poll for good when the host says so, and leaves scores alone at the reveal", async () => {
+    show("POLL", { options: plain, answers: mine });
+    as(HOST, { "games.host": true });
+    expect((await hostGameAction({ sessionId: SESSION, action: "CLOSE" })).ok).toBe(true);
+    as(BOB);
+    expect(await answer([OPT_A])).toEqual({ ok: false, error: "Time's up. Your answer arrived too late." });
+    as(HOST, { "games.host": true });
+    expect((await hostGameAction({ sessionId: SESSION, action: "REVEAL" })).ok).toBe(true);
+    expect(m.db.quizSessionQuestion.update).toHaveBeenCalled();
+    expect(m.db.quizParticipant.update).not.toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ score: expect.anything() }) }));
+  });
+
+  const pieces = [
+    { ...plain[0], correctPosition: 1 },
+    { ...plain[1], correctPosition: 0 },
+  ];
+  it("scores a puzzle on the server and keeps the order given", async () => {
+    show("PUZZLE", { options: pieces, content: { speedBonus: false } });
+    expect((await answer([OPT_B, OPT_A])).ok).toBe(true);
+    expect(m.db.quizAnswer.create.mock.calls[0][0].data).toMatchObject({
+      isCorrect: true,
+      points: 1000,
+      selections: { create: [{ optionId: OPT_B, position: 0 }, { optionId: OPT_A, position: 1 }] },
+    });
+    show("PUZZLE", { options: pieces });
+    expect((await answer([OPT_A, OPT_B])).ok).toBe(true);
+    expect(m.db.quizAnswer.create.mock.calls[1][0].data).toMatchObject({ isCorrect: false, points: 0 });
+  });
+
+  it("wants every puzzle piece, once", async () => {
+    show("PUZZLE", { options: pieces });
+    expect(await answer([OPT_A])).toEqual({ ok: false, error: "Put every item in order first." });
+    expect((await answer([OPT_A, OPT_A])).ok).toBe(false);
+    expect(m.db.quizAnswer.create).not.toHaveBeenCalled();
+  });
+
+  const presenting = { state: "PRESENTING", questionEndsAt: null };
+  it("lets only the host drive a video, and only the slide on screen", async () => {
+    show("VIDEO", { options: [] }, presenting);
+    expect(await hostSlideAction({ sessionId: SESSION, slideId: SQ, action: "VIDEO_PLAY" })).toEqual({
+      ok: false,
+      error: "Only the host can control this game.",
+    });
+    as(HOST, { "games.host": true });
+    const played = await hostSlideAction({ sessionId: SESSION, slideId: SQ, action: "VIDEO_PLAY" });
+    expect(played).toMatchObject({ ok: true, data: { state: "PRESENTING", slideState: { video: { status: "playing" } } } });
+    expect((await hostSlideAction({ sessionId: SESSION, slideId: OPT_A, action: "VIDEO_PAUSE" })).ok).toBe(false);
+  });
+
+  it("pauses the video together with the game", async () => {
+    show("VIDEO", { options: [] }, { ...presenting, slideState: { video: { status: "playing", positionMs: 0, at: "2026-12-18T12:00:00.000Z" } } });
+    as(HOST, { "games.host": true });
+    const paused = await hostGameAction({ sessionId: SESSION, action: "PAUSE" });
+    expect(paused).toMatchObject({ ok: true, data: { slideState: { video: { status: "paused", positionMs: 5000 } } } });
+    expect(await hostSlideAction({ sessionId: SESSION, slideId: SQ, action: "VIDEO_PLAY" })).toEqual({ ok: false, error: "Resume the game first." });
+  });
+
+  it("refuses answers to a slide that asks nothing", async () => {
+    show("IMAGE", { options: [] }, presenting);
+    expect((await answer([OPT_A])).ok).toBe(false);
+    expect(m.db.quizAnswer.create).not.toHaveBeenCalled();
   });
 });

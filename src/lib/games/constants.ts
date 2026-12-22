@@ -18,14 +18,13 @@ export {
   MIN_TIME_LIMIT_SECONDS,
   OPTION_LABELS,
   POINT_PRESETS,
-  QUESTION_OVERHEAD_SECONDS,
   QUESTION_TYPES,
   QUIZ_LANGUAGES,
   QUIZ_LANGUAGE_CODES,
   TIMER_PRESETS,
   categoryLabel,
-  estimateQuizDurationSeconds,
 } from "./builder/limits";
+export { QUESTION_OVERHEAD_SECONDS, SLIDE_TYPES, estimateQuizDurationSeconds, type SlideType } from "./builder/slides";
 export type { AccentColor, BuiltInCategoryKey, QuestionType, QuizLanguage } from "./builder/limits";
 
 export const QUIZ_STATUSES = ["DRAFT", "PUBLISHED", "ARCHIVED"] as const;
@@ -33,6 +32,8 @@ export type QuizStatus = (typeof QUIZ_STATUSES)[number];
 
 export const SESSION_STATES = [
   "LOBBY",
+  // A title, image or video slide is on screen.
+  "PRESENTING",
   "QUESTION_ACTIVE",
   "ANSWER_REVEAL",
   "LEADERBOARD",

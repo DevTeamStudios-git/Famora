@@ -17,36 +17,14 @@ import {
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { AlertCircle, CircleDot, GripVertical, ListChecks, Plus, Settings2, ToggleLeft } from "lucide-react";
+import { AlertCircle, GripVertical, Plus, Settings2 } from "lucide-react";
 
-import type { QuestionType } from "@/lib/games/constants";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
+import { AddSlideMenu } from "@/components/games/editor/add-slide-menu";
+import { SLIDE_ICONS, slideLabel } from "@/components/games/editor/slide-meta";
+import { slideSeconds, takesAnswers, type SlideType } from "@/lib/games/builder/slides";
 import { cn } from "@/lib/utils";
 import type { EditorQuestion } from "@/components/games/editor/model";
 import { useT } from "@/lib/i18n/client";
-import type { Translator } from "@/lib/i18n/types";
-
-export const TYPE_META: Record<QuestionType, { label: string; icon: typeof CircleDot }> = {
-  SINGLE_CHOICE: { label: "Single choice", icon: CircleDot },
-  TRUE_FALSE: { label: "True or false", icon: ToggleLeft },
-  MULTIPLE_SELECT: { label: "Multiple select", icon: ListChecks },
-};
-
-export function questionTypeLabel(type: QuestionType, t: Translator): string {
-  switch (type) {
-    case "SINGLE_CHOICE":
-      return t("Single choice");
-    case "TRUE_FALSE":
-      return t("True or false");
-    case "MULTIPLE_SELECT":
-      return t("Multiple select");
-  }
-}
 
 function Row({
   question,
@@ -63,7 +41,7 @@ function Row({
 }) {
   const t = useT();
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: question.key });
-  const Icon = TYPE_META[question.type].icon;
+  const Icon = SLIDE_ICONS[question.type];
   return (
     <li
       ref={setNodeRef}
@@ -89,10 +67,11 @@ function Row({
           <span className="w-5 shrink-0 text-[12px] font-semibold tabular-nums text-muted-foreground">{index + 1}</span>
           <span className="min-w-0 flex-1">
             <span className={cn("block truncate text-[13px]", !question.prompt && "italic text-muted-foreground")}>
-              {question.prompt || t("Untitled question")}
+              {question.prompt || (takesAnswers(question.type) ? t("Untitled question") : slideLabel(question.type, t))}
             </span>
             <span className="flex items-center gap-1 text-[11.5px] text-muted-foreground">
-              <Icon className="size-3" aria-hidden /> {questionTypeLabel(question.type, t)} · {t("{seconds}s", { seconds: question.timeLimitSeconds })}</span>
+              <Icon className="size-3" aria-hidden /> {slideLabel(question.type, t)}
+              {takesAnswers(question.type) || question.type === "VIDEO" ? <> · {t("{seconds}s", { seconds: takesAnswers(question.type) ? question.timeLimitSeconds : Math.round(slideSeconds(question) - 5) })}</> : null}</span>
           </span>
           {hasIssues ? (
             <AlertCircle className="size-4 shrink-0 text-warning" aria-label={t("Needs attention")} />
@@ -117,7 +96,7 @@ export function QuestionNavigator({
   issueKeys: Set<string>;
   onSelect: (key: string) => void;
   onReorder: (questions: EditorQuestion[]) => void;
-  onAdd: (type: QuestionType) => void;
+  onAdd: (type: SlideType) => void;
   detailsHasIssues: boolean;
 }) {
   const t = useT();
@@ -133,7 +112,7 @@ export function QuestionNavigator({
     onReorder(arrayMove(questions, from, to));
   };
   return (
-    <nav aria-label={t("Questions")} className="space-y-2">
+    <nav aria-label={t("Slides")} className="space-y-2">
       <button
         type="button"
         onClick={() => onSelect("details")}
@@ -148,9 +127,7 @@ export function QuestionNavigator({
         {detailsHasIssues ? <AlertCircle className="size-4 text-warning" aria-label={t("Needs attention")} /> : null}
       </button>
       <p className="px-1 pt-2 text-[12px] font-medium text-muted-foreground">
-        {questions.length === 1
-          ? t("{count} question", { count: questions.length })
-          : t("{count} questions", { count: questions.length })}
+        {questions.length === 1 ? t("1 slide") : t("{count} slides", { count: questions.length })}
       </p>
       <DndContext
         sensors={sensors}
@@ -193,25 +170,14 @@ export function QuestionNavigator({
           </ol>
         </SortableContext>
       </DndContext>
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <button
-            type="button"
-            className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-input py-2.5 text-[13px] font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
-          >
-            <Plus className="size-4" aria-hidden /> {" "}{t("Add question")}</button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="start" className="w-56">
-          {(Object.keys(TYPE_META) as QuestionType[]).map((type) => {
-            const Icon = TYPE_META[type].icon;
-            return (
-              <DropdownMenuItem key={type} onSelect={() => onAdd(type)}>
-                <Icon aria-hidden /> {questionTypeLabel(type, t)}
-              </DropdownMenuItem>
-            );
-          })}
-        </DropdownMenuContent>
-      </DropdownMenu>
+      <AddSlideMenu onAdd={onAdd} hasLeaderboard={questions.some((q) => q.type === "LEADERBOARD")}>
+        <button
+          type="button"
+          className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-input py-2.5 text-[13px] font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
+        >
+          <Plus className="size-4" aria-hidden /> {t("Add a slide")}
+        </button>
+      </AddSlideMenu>
     </nav>
   );
 }

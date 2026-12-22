@@ -126,3 +126,24 @@ html[data-larger-text="true"] .famora-play.quizora-workspace {
 @media (prefers-reduced-motion: reduce) {
   .quizora-avatar-idle, .quizora-avatar-pop { animation: none; }
 }
+
+/* Slides ------------------------------------------------------------------ */
+
+/* A presentation slide on one of the accents. */
+.play-slide-accent { background: var(--pa); color: #fff; }
+.dark .play-slide-accent { color: #141c29; }
+
+/* Each slide eases in once; the intro countdown ticks. */
+@keyframes play-slide-in { from { opacity: 0; transform: translateY(10px); } }
+@keyframes play-count { from { opacity: 0; transform: scale(1.35); } }
+@keyframes play-bar { from { width: 0; } }
+@keyframes play-confetti { to { transform: translateY(90vh) rotate(540deg); opacity: 0.2; } }
+.play-slide-in { animation: play-slide-in 0.32s var(--ease-out-quiet, ease-out) both; }
+.play-count { animation: play-count 0.3s var(--ease-out-quiet, ease-out) both; }
+.play-bar { animation: play-bar 0.6s var(--ease-out-quiet, ease-out) both; }
+.play-confetti > span { animation: play-confetti 3.4s ease-in 2 both; }
+
+@media (prefers-reduced-motion: reduce) {
+  .play-slide-in, .play-count, .play-bar { animation: none; }
+  .play-confetti { display: none; }
+}

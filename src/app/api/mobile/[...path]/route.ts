@@ -100,6 +100,8 @@ import {
   getQuizSharing,
   saveQuizSharing,
   uploadQuizImage,
+  createVideoUpload,
+  confirmQuizVideo,
 } from "@/server/actions/games";
 import {
   createGameSession,
@@ -108,6 +110,9 @@ import {
   updateGameSettings,
   rerollGameNamesAction,
   hostGameAction,
+  hostSlideAction,
+  signCurrentSlideMedia,
+  usesNewSlides,
   takeOverGameHost,
   submitGameAnswer,
   leaveGameSession,
@@ -117,6 +122,8 @@ import {
   updateMyGameAvatar,
   setLobbyLock,
 } from "@/server/actions/game-session";
+import { tKey } from "@/lib/games/builder/limits";
+import type { VideoContent } from "@/lib/games/builder/slides";
 import { GameError, type GameResult } from "@/server/games/access";
 
 export const runtime = "nodejs";
@@ -138,6 +145,9 @@ const objectForm = (value: Record<string, unknown> = {}) => {
   return form;
 };
 class PayloadTooLarge extends Error {}
+/** Apps that can show every slide type send this header. */
+const SLIDES_HEADER = "x-famora-slides";
+const UPDATE_APP = tKey("Update the Famora app to use this quiz.");
 // Keep native multipart requests below the hosting platform's 4.5 MB limit.
 // Enforce the bound while streaming too, including requests without Content-Length.
 async function boundedBody(request: NextRequest) {
@@ -175,6 +185,7 @@ async function jsonBody(request: NextRequest): Promise<unknown> {
 async function handle(request: NextRequest, context: Context) {
   const { path } = await context.params;
   const t = await getT();
+  const oldApp = !request.headers.get(SLIDES_HEADER);
   if (request.method === "GET" && path.join("/") === "config")
     return json({
       supabaseUrl: env.NEXT_PUBLIC_SUPABASE_URL,
@@ -269,12 +280,23 @@ async function handle(request: NextRequest, context: Context) {
           // A quiz's page (preview) or the builder's copy with its answers
           // (edit: creator or moderator only), with short-lived image links.
           if ((target === "quiz" || target === "edit") && path[2]) {
+            if (target === "edit" && oldApp && (await usesNewSlides({ quizId: path[2] })))
+              return json({ error: t(UPDATE_APP), reason: "UPDATE_APP" }, 400);
             const quiz = await getQuiz(path[2], target === "edit" ? "edit" : "preview");
             const images = await signQuizImages([
               quiz.coverImagePath,
-              ...quiz.questions.map((q) => q.imagePath),
+              ...quiz.questions.flatMap((q) => {
+                const source = q.type === "VIDEO" ? (q.content as VideoContent).source : null;
+                return [q.imagePath, ...q.options.map((o) => o.imagePath), source?.kind === "upload" ? source.path : null];
+              }),
             ]);
             return json({ ...quiz, images });
+          }
+          // Links to the current slide's image, puzzle pictures or video.
+          if (target === "media" && path[2]) {
+            const result = await signCurrentSlideMedia({ sessionId: path[2] });
+            if (!result.ok) return json({ error: t(result.error) }, 400);
+            return json(result.data);
           }
           if (target === "categories") return json(await listQuizCategories());
           if (target === "sharing" && path[2]) {
@@ -504,6 +526,17 @@ async function handle(request: NextRequest, context: Context) {
           const { action, data = {}, value = "" } = input;
           const target = input.id ?? "";
           let result: unknown;
+          // Apps from before slides can't show them: say so up front rather
+          // than leaving someone on an empty screen mid-game.
+          if (
+            oldApp &&
+            (action === "game-session-create" || action === "game-session-join") &&
+            (await usesNewSlides({
+              quizId: typeof data.quizId === "string" ? data.quizId : undefined,
+              code: typeof data.code === "string" ? data.code : undefined,
+            }))
+          )
+            return json({ error: t(UPDATE_APP), reason: "UPDATE_APP" }, 400);
           switch (action) {
             // value: "draft" (keep as a draft), "publish" (check every rule,
             // then publish) or "save" (keep the current status; the default).
@@ -531,6 +564,12 @@ async function handle(request: NextRequest, context: Context) {
             case "game-quiz-delete":
               result = await deleteQuiz(target);
               break;
+            case "game-video-upload":
+              result = await createVideoUpload(data);
+              break;
+            case "game-video-confirm":
+              result = await confirmQuizVideo(data);
+              break;
             case "game-session-create":
               result = await createGameSession(data);
               break;
@@ -555,6 +594,8 @@ async function handle(request: NextRequest, context: Context) {
             case "game-session-pause":
             case "game-session-end":
             case "game-session-cancel":
+            case "game-session-close":
+            case "game-session-previous":
               result = await hostGameAction({
                 sessionId: target || data.sessionId,
                 action: ({
@@ -564,12 +605,17 @@ async function handle(request: NextRequest, context: Context) {
                   "game-session-pause": "PAUSE",
                   "game-session-end": "END",
                   "game-session-cancel": "CANCEL",
-                } as Record<string, "START" | "REVEAL" | "NEXT" | "PAUSE" | "END" | "CANCEL">)[action],
+                  "game-session-close": "CLOSE",
+                  "game-session-previous": "PREVIOUS",
+                } as Record<string, string>)[action],
                 ...(typeof data.expectedVersion === "number" ? { expectedVersion: data.expectedVersion } : {}),
               });
               break;
             case "game-session-leaderboard":
               result = await syncGameSession({ sessionId: target || data.sessionId });
+              break;
+            case "game-session-slide":
+              result = await hostSlideAction({ sessionId: target || data.sessionId, slideId: data.slideId, action: data.action });
               break;
             case "game-session-resume":
               result = await hostGameAction({ sessionId: target || data.sessionId, action: "RESUME" });

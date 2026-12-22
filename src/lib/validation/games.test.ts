@@ -8,7 +8,7 @@ import {
   type QuizDraft,
 } from "@/lib/validation/games";
 
-const opt = (text: string, isCorrect = false) => ({ text, isCorrect });
+const opt = (text: string, isCorrect = false) => ({ text, isCorrect, description: null, imagePath: null });
 
 const valid: QuizDraft = {
   title: "The Great Family Quiz",
@@ -21,6 +21,8 @@ const valid: QuizDraft = {
     {
       type: "SINGLE_CHOICE",
       prompt: "Which planet has the most moons?",
+      description: null,
+      content: { speedBonus: true, keepOrder: false },
       explanation: "Saturn has the most confirmed moons.",
       imagePath: null,
       timeLimitSeconds: 20,
@@ -30,6 +32,8 @@ const valid: QuizDraft = {
     {
       type: "TRUE_FALSE",
       prompt: "The sun is a star.",
+      description: null,
+      content: { speedBonus: true, keepOrder: false },
       explanation: null,
       imagePath: null,
       timeLimitSeconds: 10,
@@ -39,6 +43,8 @@ const valid: QuizDraft = {
     {
       type: "MULTIPLE_SELECT",
       prompt: "Which are fruits?",
+      description: null,
+      content: { speedBonus: true, keepOrder: false },
       explanation: null,
       imagePath: null,
       timeLimitSeconds: 30,

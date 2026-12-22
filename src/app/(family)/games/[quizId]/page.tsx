@@ -121,7 +121,7 @@ export default async function QuizDetailsPage({ params }: { params: Promise<{ qu
       <section className="space-y-4" aria-labelledby="questions-heading">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h2 id="questions-heading" className="text-[17px] font-semibold">
-            {t("Questions")}</h2>
+            {quiz.slideCount === quiz.questionCount ? t("Questions") : t("Slides")}</h2>
           <p className="text-[13px] text-muted-foreground">
             {quiz.includesAnswers ? t("Correct answers are marked. Only people who can edit this quiz see them.") : t("Answers stay hidden until you play.")}
           </p>

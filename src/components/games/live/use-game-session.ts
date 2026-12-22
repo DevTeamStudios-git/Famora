@@ -9,6 +9,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import type { GameClock } from "@/components/games/live/use-countdown";
 import type { SessionView } from "@/lib/games/projections";
 import { REALTIME_CHANNELS, type QuizEventPayload } from "@/lib/realtime/channels";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
@@ -19,10 +20,7 @@ const DEBOUNCE_MS = 120;
 /** Extra wait after a deadline so the server's grace period has passed. */
 const DEADLINE_SLACK_MS = 1_300;
 
-export type GameClock = {
-  /** Current server time in ms (local clock corrected by the last offset). */
-  now: () => number;
-};
+export { useCountdown, type GameClock } from "@/components/games/live/use-countdown";
 
 export type ConnectionState = "connecting" | "live" | "reconnecting";
 
@@ -126,9 +124,11 @@ export function useGameSession<V extends SessionView>(initial: V) {
   // Deadline-driven resync: question end (auto reveal) and auto-advance.
   const { questionEndsAt, phaseEndsAt } = view.timing;
   useEffect(() => {
-    const targets = [questionEndsAt, phaseEndsAt]
-      .filter((t): t is string => !!t)
-      .map((t) => Date.parse(t) + DEADLINE_SLACK_MS - (Date.now() + offsetRef.current));
+    // Only answers have a grace period; an intro countdown moves on at once.
+    const targets = [
+      ...(questionEndsAt ? [Date.parse(questionEndsAt) + DEADLINE_SLACK_MS] : []),
+      ...(phaseEndsAt ? [Date.parse(phaseEndsAt) + 150] : []),
+    ].map((time) => time - (Date.now() + offsetRef.current));
     const due = targets.filter((ms) => ms > -5_000);
     if (!due.length) return;
     const id = window.setTimeout(() => void refresh(), Math.max(0, Math.min(...due)));
@@ -138,19 +138,6 @@ export function useGameSession<V extends SessionView>(initial: V) {
   const clock = useMemo<GameClock>(() => ({ now: () => Date.now() + offsetRef.current }), []);
 
   return { view, accept, refresh, clock, connection, lastError };
-}
-
-/** Seconds left until an ISO deadline, ticking ~4×/s; null without a deadline. */
-export function useCountdown(deadline: string | null, clock: GameClock): { msLeft: number; seconds: number } | null {
-  const [, force] = useState(0);
-  useEffect(() => {
-    if (!deadline) return;
-    const id = window.setInterval(() => force((n) => n + 1), 250);
-    return () => window.clearInterval(id);
-  }, [deadline]);
-  if (!deadline) return null;
-  const msLeft = Math.max(0, Date.parse(deadline) - clock.now());
-  return { msLeft, seconds: Math.ceil(msLeft / 1000) };
 }
 
 /** True when the user (or the game's own setting) asks for less motion. */

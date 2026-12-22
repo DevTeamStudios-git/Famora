@@ -237,3 +237,96 @@ describe("session views", () => {
     expect(results.questions[0].myAnswer).toEqual({ optionTexts: ["Saturn"], status: "CORRECT", points: 1400 });
   });
 });
+
+describe("what each viewer sees of a slide", () => {
+  const host: Viewer = { memberId: HOST, canModerate: false, canHost: true };
+  const alice: Viewer = { memberId: ALICE, canModerate: false, canHost: false };
+  const option = (id: string, position: number, correctPosition: number | null = null) => ({
+    id,
+    text: id.toUpperCase(),
+    isCorrect: false,
+    position,
+    correctPosition,
+  });
+  const vote = (participantId: string, optionId: string) => ({ participantId, isCorrect: null, points: 0, responseMs: 1, selections: [{ optionId }] });
+
+  it("never hints at a puzzle's order before the reveal", () => {
+    const puzzle = question({ type: "PUZZLE", options: [option("c", 0, 2), option("a", 1, 0), option("b", 2, 1)] });
+    for (const viewer of [host, alice]) {
+      const text = JSON.stringify(buildSessionView(session({ slides: [{ type: "PUZZLE" }] }), puzzle, viewer, now));
+      expect(text).not.toContain("correctPosition");
+      expect(text).not.toContain("isCorrect");
+    }
+    const shown = buildSessionView(session({ state: "ANSWER_REVEAL" }), { ...puzzle, revealedAt: now }, alice, now)!;
+    expect(shown.reveal!.correctOptionIds).toEqual(["a", "b", "c"]);
+  });
+
+  it("shows my puzzle in the order I put it", () => {
+    const puzzle = question({
+      type: "PUZZLE",
+      options: [option("a", 0, 0), option("b", 1, 1)],
+      answers: [{ participantId: "pa", isCorrect: false, points: 0, responseMs: 1, selections: [{ optionId: "a", position: 1 }, { optionId: "b", position: 0 }] }],
+    });
+    const view = buildSessionView(session(), puzzle, alice, now)!;
+    expect(view.role === "PARTICIPANT" && view.me.submittedOptionIds).toEqual(["b", "a"]);
+  });
+
+  it("keeps an anonymous poll anonymous, and a named one between the host and the voters", () => {
+    const poll = (anonymous: boolean) =>
+      question({ type: "POLL", content: { anonymous }, revealedAt: now, options: [option("a", 0), option("b", 1)], answers: [vote("pa", "a"), vote("pb", "a")] });
+    const at = session({ state: "ANSWER_REVEAL", settings: { ...DEFAULT_GAME_SETTINGS, nameMode: "RANDOM" } });
+    expect(buildSessionView(at, poll(true), host, now)!.reveal).toMatchObject({ voters: null, distribution: { a: 2, b: 0 } });
+    expect(buildSessionView(at, poll(false), alice, now)!.reveal!.voters).toBeNull();
+    // Even the host's screen shows game names in a random-name game.
+    expect(buildSessionView(at, poll(false), host, now)!.reveal!.voters).toEqual({ a: ["Curious Panda", "Cosmic Fox"], b: [] });
+    const mine = buildSessionView(at, poll(true), alice, now)!;
+    expect(mine.role === "PARTICIPANT" && mine.me.lastResult).toEqual({ status: "VOTED", points: 0 });
+  });
+
+  it("shows live votes to the host only, and only when the poll allows it", () => {
+    const poll = (liveResults: boolean) => question({ type: "POLL", content: { liveResults }, options: [option("a", 0)], answers: [vote("pa", "a")] });
+    const seen = buildSessionView(session(), poll(true), host, now)!;
+    expect(seen.role === "HOST" && seen.liveVotes).toEqual({ a: 1 });
+    const hidden = buildSessionView(session(), poll(false), host, now)!;
+    expect(hidden.role === "HOST" && hidden.liveVotes).toBeNull();
+    expect(JSON.stringify(buildSessionView(session(), poll(true), alice, now))).not.toContain("liveVotes");
+  });
+
+  it("holds back podium places until the host reveals them", () => {
+    const board = question({ type: "LEADERBOARD", options: [] });
+    const at = (podiumStep: number) => session({ state: "LEADERBOARD", slideState: { podiumStep }, slides: [{ type: "LEADERBOARD" }] });
+    for (const viewer of [host, alice]) {
+      expect(buildSessionView(at(0), board, viewer, now)!.standings).toEqual([]);
+      expect(buildSessionView(at(2), board, viewer, now)!.standings!.map((r) => r.rank)).toEqual([2]);
+      expect(buildSessionView(at(4), board, viewer, now)!.standings!.map((r) => r.rank)).toEqual([1, 2]);
+    }
+    const early = buildSessionView(at(2), board, alice, now)!;
+    expect(early.role === "PARTICIPANT" && early.me.rank).toBeNull();
+  });
+
+  it("numbers questions apart from slides", () => {
+    const slides = [{ type: "TITLE" as const }, { type: "SINGLE_CHOICE" as const }, { type: "POLL" as const }, { type: "PUZZLE" as const }];
+    const base = { slides, questionCount: 4 };
+    const second = buildSessionView(session({ ...base, currentIndex: 3 }), question({ position: 3, type: "PUZZLE" }), alice, now)!;
+    expect(second).toMatchObject({ questionCount: 2, slideCount: 4, question: { index: 3, total: 4, number: 2 } });
+    const title = buildSessionView(session({ ...base, state: "PRESENTING" }), question({ type: "TITLE" }), alice, now)!;
+    expect(title.question).toMatchObject({ index: 0, number: null });
+  });
+
+  it("lists polls apart from scored questions in the results", () => {
+    const done = { ...session({ state: "COMPLETED", completedAt: now }), state: "COMPLETED" as const };
+    const results = buildResultsView(
+      done,
+      [
+        question({ revealedAt: now }),
+        question({ id: "p", position: 1, type: "POLL", revealedAt: now, options: [option("a", 0), option("b", 1)], answers: [vote("pa", "b")] }),
+        question({ id: "i", position: 2, type: "IMAGE", options: [] }),
+      ],
+      alice,
+      now,
+    );
+    expect(results.questionCount).toBe(1);
+    expect(results.questions).toHaveLength(1);
+    expect(results.polls).toEqual([{ index: 1, prompt: "Which planet has the most moons?", answeredCount: 1, options: [{ text: "A", votes: 0 }, { text: "B", votes: 1 }] }]);
+  });
+});

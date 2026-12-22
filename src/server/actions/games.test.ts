@@ -97,8 +97,8 @@ describe("quiz library actions", () => {
     });
     expect(m.db.quizQuestionOption.createMany).toHaveBeenCalledWith({
       data: [
-        { questionId: "q-new", text: "Grandma", isCorrect: true, position: 0 },
-        { questionId: "q-new", text: "Uncle Joe", isCorrect: false, position: 1 },
+        { questionId: "q-new", text: "Grandma", isCorrect: true, description: null, imagePath: null, position: 0 },
+        { questionId: "q-new", text: "Uncle Joe", isCorrect: false, description: null, imagePath: null, position: 1 },
       ],
     });
     expect(m.db.activityEvent.create).toHaveBeenCalledTimes(1);
@@ -184,7 +184,7 @@ describe("quiz queries", () => {
     const card = (id: string, status: string, owner: string) => ({
       id, title: id, description: null, category: "MUSIC", language: "en", accentColor: null, coverImagePath: null,
       status, createdByMemberId: owner, updatedAt: new Date(), createdBy: { user: { displayName: "X" } },
-      questions: [{ timeLimitSeconds: 20 }], sessions: [],
+      questions: [{ type: "SINGLE_CHOICE", timeLimitSeconds: 20 }], sessions: [],
     });
     m.db.quiz.findMany.mockResolvedValue([
       card("shared", "PUBLISHED", OTHER),
@@ -235,5 +235,25 @@ describe("quiz queries", () => {
     expect(quiz.questions).toEqual([]);
     expect(quiz.questionCount).toBe(1);
     expect(quiz.canPreview).toBe(false);
+  });
+});
+
+describe("slides in a quiz", () => {
+  const FAMILY_FILE = `${m.access.familyId}/quizzes/00000000-0000-4000-8000-000000000009`;
+  const video = (path: string) => ({
+    ...draft,
+    questions: [
+      ...draft.questions,
+      { type: "VIDEO", prompt: "", explanation: null, imagePath: null, timeLimitSeconds: 20, points: 0, options: [],
+        content: { source: { kind: "upload", path }, durationSeconds: null, autoplay: false, hostControlled: true, playerControls: false, advanceOnEnd: false } },
+    ],
+  });
+  it("refuses a video from outside the family's own folder", async () => {
+    const other = "00000000-0000-4000-8000-0000000000ff/quizzes/00000000-0000-4000-8000-000000000009.mp4";
+    expect(await saveQuiz(null, video(other), "draft")).toEqual({
+      ok: false,
+      error: "One of the images or videos could not be found. Upload it again.",
+    });
+    expect((await saveQuiz(null, video(`${FAMILY_FILE}.mp4`), "draft")).ok).toBe(true);
   });
 });

@@ -8,6 +8,7 @@ import { QuizAvatar } from "@/components/games/avatar/quiz-avatar";
 import type { AvatarConfig } from "@/lib/games/avatar";
 import { ArrowDown, ArrowUp, Check, Flame, Minus, WifiOff, X } from "lucide-react";
 
+import { SLIDE_FACTS, type SlideType } from "@/lib/games/builder/slides";
 import type { AccentColor } from "@/lib/games/constants";
 import type { PlayerCard, StandingRow } from "@/lib/games/projections";
 import { cn } from "@/lib/utils";
@@ -147,6 +148,7 @@ export function AnswerTile({
   index,
   state = "idle",
   count,
+  share,
   large = false,
   as = "div",
   className,
@@ -158,6 +160,8 @@ export function AnswerTile({
   state?: TileState;
   /** Distribution count shown on reveal. */
   count?: number;
+  /** Percentage of answers, shown with the count. */
+  share?: number;
   large?: boolean;
   as?: "div" | "button";
   className?: string;
@@ -191,6 +195,7 @@ export function AnswerTile({
       </span>
       {typeof count === "number" ? (
         <span className="shrink-0 rounded-full bg-background/70 px-2.5 py-0.5 text-[13px] font-semibold tabular-nums">
+          {share === undefined ? null : `${share}% · `}
           {count}
           <span className="sr-only"> {count === 1 ? t("player") : t("players")}</span>
         </span>
@@ -342,7 +347,7 @@ export function stageAnnouncement(
   view: {
     state: string;
     questionCount: number;
-    question: { index: number; prompt: string } | null;
+    question: { index: number; number?: number | null; type?: SlideType; prompt: string } | null;
     timing: { pausedAt: string | null };
   },
   t: Translator = passthrough,
@@ -352,15 +357,18 @@ export function stageAnnouncement(
     case "LOBBY":
       return t("Waiting room. The game hasn't started yet.");
     case "QUESTION_ACTIVE":
+      if (view.question?.type === "POLL") return t("Poll: {prompt}", { prompt: view.question.prompt });
       return view.question
         ? t("Question {number} of {total}: {prompt}", {
-            number: view.question.index + 1,
+            number: view.question.number ?? view.question.index + 1,
             total: view.questionCount,
             prompt: view.question.prompt,
           })
         : "";
+    case "PRESENTING":
+      return view.question?.prompt || (view.question?.type ? t(SLIDE_FACTS[view.question.type].label) : "");
     case "ANSWER_REVEAL":
-      return t("Answer revealed.");
+      return view.question?.type === "POLL" ? t("The poll results are in.") : t("Answer revealed.");
     case "LEADERBOARD":
       return t("Leaderboard.");
     case "COMPLETED":

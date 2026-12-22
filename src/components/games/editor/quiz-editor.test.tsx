@@ -11,6 +11,8 @@ vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
 vi.mock("@/server/actions/games", () => ({
   saveQuiz: (...args: unknown[]) => saveQuiz(...args),
   uploadQuizImage: vi.fn(),
+  createVideoUpload: vi.fn(),
+  confirmQuizVideo: vi.fn(),
 }));
 
 import { QuizEditor } from "@/components/games/editor/quiz-editor";
@@ -76,6 +78,78 @@ describe("QuizEditor", () => {
     await user.click(screen.getByRole("radio", { name: "Answer C is correct" }));
     const checked = screen.getAllByRole("radio", { checked: true, name: /is correct/ });
     expect(checked.map((el) => el.getAttribute("aria-label"))).toEqual(["Answer C is correct"]);
+  });
+});
+
+describe("slides", () => {
+  const open = async (add?: string) => {
+    const user = userEvent.setup();
+    render(<QuizEditor quizId={null} initial={quiz({ title: "Night" })} initialStatus="DRAFT" categories={categories} />);
+    if (add) {
+      await user.click(screen.getByRole("button", { name: "Add a slide" }));
+      await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: new RegExp(`^${add}`) }));
+    }
+    return user;
+  };
+  const saved = async (user: ReturnType<typeof userEvent.setup>) => {
+    saveQuiz.mockResolvedValue({ ok: true, data: { id: "q", status: "DRAFT", questionIds: [] } });
+    await user.click(screen.getByRole("button", { name: /save draft/i }));
+    return saveQuiz.mock.calls[0][1].questions;
+  };
+
+  it("offers every type, and says which ones are scored", async () => {
+    const user = await open();
+    await user.click(screen.getByRole("button", { name: "Add a slide" }));
+    const dialog = screen.getByRole("dialog");
+    for (const name of ["Single choice", "Multiple select", "True or false", "Puzzle", "Poll", "Title", "Image", "Video", "Final leaderboard"])
+      expect(within(dialog).getByRole("button", { name: new RegExp(`^${name}`) })).toBeInTheDocument();
+    expect(within(dialog).getAllByText("Scored")).toHaveLength(4);
+  });
+
+  it("shows only what the slide type has", async () => {
+    await open("Poll");
+    expect(screen.queryByRole("radiogroup", { name: "Points" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("radio", { name: /is correct/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("switch", { name: "Anonymous" })).toBeChecked();
+    expect(screen.getByRole("radiogroup", { name: "Time limit" })).toBeInTheDocument();
+  });
+
+  it("keeps a title slide free of answers, timers and points", async () => {
+    const user = await open("Title");
+    for (const name of ["Time limit", "Points", "Question type"]) expect(screen.queryByRole("radiogroup", { name })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("radio", { name: "Geography adventure" }));
+    await user.type(screen.getByLabelText("Subtitle"), "Round one");
+    const slides = await saved(user);
+    expect(slides[1]).toMatchObject({ type: "TITLE", points: 0, options: [], content: { template: "atlas", background: "teal", subtitle: "Round one" } });
+  });
+
+  it("reorders a puzzle with its arrows", async () => {
+    const user = await open("Puzzle");
+    await user.type(screen.getByRole("textbox", { name: "Item 1" }), "Venus");
+    await user.type(screen.getByRole("textbox", { name: "Item 2" }), "Mercury");
+    await user.click(screen.getByRole("button", { name: "Move Item 2 up" }));
+    const slides = await saved(user);
+    expect(slides[1].options.map((o: { text: string }) => o.text).slice(0, 2)).toEqual(["Mercury", "Venus"]);
+  });
+
+  it("takes a video link, and explains a bad one", async () => {
+    const user = await open("Video");
+    await user.type(screen.getByLabelText("Video link"), "https://example.com/video");
+    await user.click(screen.getByRole("button", { name: "Use link" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("That isn't a YouTube or Vimeo video link.");
+    await user.clear(screen.getByLabelText("Video link"));
+    await user.type(screen.getByLabelText("Video link"), "https://youtu.be/dQw4w9WgXcQ{Enter}");
+    const slides = await saved(user);
+    expect(slides[1].content.source).toEqual({ kind: "youtube", videoId: "dQw4w9WgXcQ" });
+  });
+
+  it("keeps the final leaderboard last and allows only one", async () => {
+    const user = await open("Final leaderboard");
+    await user.click(screen.getByRole("button", { name: "Add a slide" }));
+    expect(within(screen.getByRole("dialog")).getByRole("button", { name: /^Final leaderboard/ })).toBeDisabled();
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: /^Image/ }));
+    const slides = await saved(user);
+    expect(slides.map((s: { type: string }) => s.type)).toEqual(["SINGLE_CHOICE", "IMAGE", "LEADERBOARD"]);
   });
 });
 

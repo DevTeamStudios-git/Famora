@@ -32,7 +32,7 @@ const participantSelect = {
 const questionInclude = {
   options: {
     orderBy: { position: "asc" },
-    select: { id: true, text: true, isCorrect: true, position: true },
+    select: { id: true, text: true, isCorrect: true, position: true, description: true, imagePath: true, correctPosition: true },
   },
   answers: {
     select: {
@@ -40,7 +40,7 @@ const questionInclude = {
       isCorrect: true,
       points: true,
       responseMs: true,
-      selections: { select: { optionId: true } },
+      selections: { select: { optionId: true, position: true } },
     },
   },
 } as const;
@@ -55,11 +55,12 @@ export async function loadSession(
     include: {
       host: { select: { user: { select: { displayName: true } } } },
       participants: { orderBy: { joinedAt: "asc" }, select: participantSelect },
+      questions: { orderBy: { position: "asc" }, select: { type: true, content: true, timeLimitSeconds: true } },
     },
   });
   if (!row) return null;
-  const { host, ...session } = row;
-  return { ...session, hostName: host?.user.displayName ?? "Host" };
+  const { host, questions, ...session } = row;
+  return { ...session, slides: questions, hostName: host?.user.displayName ?? "Host" };
 }
 
 export async function loadQuestion(
@@ -75,6 +76,8 @@ export async function loadQuestion(
       position: true,
       type: true,
       prompt: true,
+      description: true,
+      content: true,
       explanation: true,
       imagePath: true,
       timeLimitSeconds: true,
@@ -94,6 +97,8 @@ export async function loadAllQuestions(db: Db, sessionId: string): Promise<Loade
       position: true,
       type: true,
       prompt: true,
+      description: true,
+      content: true,
       explanation: true,
       imagePath: true,
       timeLimitSeconds: true,

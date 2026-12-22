@@ -19,7 +19,9 @@ import { translateIssue, type PublishIssue } from "@/lib/validation/games";
 import { cn } from "@/lib/utils";
 import { FieldLabel, ImageField, NumberField, Segmented } from "@/components/games/editor/fields";
 import { OPTION_ACCENTS, newKey, type EditorQuestion } from "@/components/games/editor/model";
-import { TYPE_META, questionTypeLabel } from "@/components/games/editor/question-navigator";
+import { SLIDE_ICONS, slideLabel } from "@/components/games/editor/slide-meta";
+import { SlideOptions, TextField } from "@/components/games/editor/slide-panels";
+import { CONTENT_LIMITS, SLIDE_TYPES, isScored, takesAnswers, type SlideType } from "@/lib/games/builder/slides";
 import { useT } from "@/lib/i18n/client";
 
 /** Center pane: question text and answers. */
@@ -69,6 +71,14 @@ export function QuestionContent({
           <p className="text-[12.5px] text-warning">{translateIssue(issueFor("prompt")!, t)}</p>
         ) : null}
       </div>
+
+      <TextField
+        label={t("Description")}
+        hint={t("Optional")}
+        value={question.description}
+        max={CONTENT_LIMITS.description}
+        onChange={(description) => onChange({ ...question, description })}
+      />
 
       <fieldset className="space-y-2">
         <legend className="flex w-full items-baseline justify-between gap-2 text-[13px] font-medium">
@@ -174,7 +184,7 @@ export function QuestionSettings({
 }: {
   question: EditorQuestion;
   onChange: (next: EditorQuestion) => void;
-  onTypeChange: (type: QuestionType) => void;
+  onTypeChange: (type: SlideType) => void;
   onDuplicate: () => void;
   onDelete: () => void;
   canDelete: boolean;
@@ -186,22 +196,25 @@ export function QuestionSettings({
   const customPoints = !POINT_PRESETS.includes(question.points);
   return (
     <div className="space-y-6">
-      <div className="space-y-2">
-        <FieldLabel>{t("Question type")}</FieldLabel>
-        <Segmented
-          label={t("Question type")}
-          value={question.type}
-          onChange={onTypeChange}
-          size="sm"
-          options={(Object.keys(TYPE_META) as QuestionType[])
-            .filter((type) => allowMultipleSelect || type !== "MULTIPLE_SELECT" || question.type === type)
-            .map((type) => {
-              const Icon = TYPE_META[type].icon;
-              return { value: type, label: <><Icon className="size-3.5" aria-hidden /> {questionTypeLabel(type, t)}</> };
+      {takesAnswers(question.type) ? (
+        <div className="space-y-2">
+          <FieldLabel>{t("Question type")}</FieldLabel>
+          <Segmented
+            label={t("Question type")}
+            value={question.type}
+            onChange={onTypeChange}
+            size="sm"
+            options={SLIDE_TYPES.filter((type) => takesAnswers(type) && (allowMultipleSelect || type !== "MULTIPLE_SELECT" || question.type === type)).map((type) => {
+              const Icon = SLIDE_ICONS[type];
+              return { value: type, label: <><Icon className="size-3.5" aria-hidden /> {slideLabel(type, t)}</> };
             })}
-        />
-      </div>
+          />
+        </div>
+      ) : null}
 
+      <SlideOptions question={question} onChange={onChange} />
+
+      {takesAnswers(question.type) ? (
       <div className="space-y-2">
         <FieldLabel hint={`${MIN_TIME_LIMIT_SECONDS}–${MAX_TIME_LIMIT_SECONDS} s`}>{t("Time limit")}</FieldLabel>
         <Segmented
@@ -223,6 +236,9 @@ export function QuestionSettings({
           {t("seconds")}</label>
       </div>
 
+      ) : null}
+
+      {isScored(question.type) ? (
       <div className="space-y-2">
         <FieldLabel hint={`0–${MAX_POINTS}`}>{t("Points")}</FieldLabel>
         <Segmented
@@ -245,12 +261,18 @@ export function QuestionSettings({
         </label>
       </div>
 
+      ) : null}
+
+      {takesAnswers(question.type) ? (
       <ImageField
         label={t("Question image")}
         imageUrl={question.imageUrl}
         onChange={(image) => onChange({ ...question, imagePath: image?.path ?? null, imageUrl: image?.url ?? null })}
       />
 
+      ) : null}
+
+      {isScored(question.type) ? (
       <div className="space-y-2">
         <FieldLabel htmlFor={explanationId} hint={t("Shown after the reveal")}>
           {t("Explanation")}</FieldLabel>
@@ -265,8 +287,10 @@ export function QuestionSettings({
         />
       </div>
 
+      ) : null}
+
       <div className="flex gap-2 border-t border-border pt-4">
-        <Button type="button" variant="outline" size="sm" onClick={onDuplicate}>
+        <Button type="button" variant="outline" size="sm" onClick={onDuplicate} disabled={question.type === "LEADERBOARD"}>
           <Copy aria-hidden /> {" "}{t("Duplicate")}</Button>
         <Button type="button" variant="ghost" size="sm" onClick={onDelete} disabled={!canDelete} className="text-destructive hover:text-destructive">
           <Trash2 aria-hidden /> {" "}{t("Delete")}</Button>

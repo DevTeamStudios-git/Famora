@@ -13,13 +13,17 @@ import {
   MIN_OPTIONS,
   MIN_POINTS,
   MIN_TIME_LIMIT_SECONDS,
-  QUESTION_TYPES,
   QUIZ_LANGUAGE_CODES,
   type QuestionType,
 } from "@/lib/games/constants";
+import { CONTENT_LIMITS, SLIDE_ACTIONS, SLIDE_TYPES, isChoice, isScored, takesAnswers } from "@/lib/games/builder/slides";
+import { parseSlideContent } from "@/lib/validation/slides";
 import { isValidJoinCode, normalizeJoinCode } from "@/lib/games/codes";
 import { gameSettingsPatchSchema } from "@/lib/games/settings";
 import { validateAvatar, type AvatarConfig } from "@/lib/games/avatar";
+
+/** The most Supabase Storage accepts in one file on this project. */
+export const MAX_VIDEO_BYTES = 50 * 1024 * 1024;
 
 const uuid = z.string().uuid();
 const optionalText = (max: number) =>
@@ -48,12 +52,15 @@ export const quizOptionDraftSchema = z.object({
   id: uuid.optional(),
   text: z.string().trim().max(200, "Answers are at most 200 characters."),
   isCorrect: z.boolean(),
+  description: optionalText(CONTENT_LIMITS.itemDescription),
+  imagePath: storagePath.optional().nullable().transform((v) => v ?? null),
 });
 
 export const quizQuestionDraftSchema = z.object({
   id: uuid.optional(),
-  type: z.enum(QUESTION_TYPES),
+  type: z.enum(SLIDE_TYPES),
   prompt: z.string().trim().max(500, "Questions are at most 500 characters."),
+  description: optionalText(CONTENT_LIMITS.description),
   explanation: optionalText(1000),
   imagePath: storagePath.optional().nullable().transform((v) => v ?? null),
   timeLimitSeconds: z
@@ -62,7 +69,30 @@ export const quizQuestionDraftSchema = z.object({
     .min(MIN_TIME_LIMIT_SECONDS, "Time limits are at least 5 seconds.")
     .max(MAX_TIME_LIMIT_SECONDS, "Time limits are at most 120 seconds."),
   points: z.number().int().min(MIN_POINTS).max(MAX_POINTS, "Points are at most 2000."),
+  // Missing from quizzes saved by apps that predate slides.
+  content: z.unknown().optional(),
   options: z.array(quizOptionDraftSchema).max(MAX_OPTIONS, "At most 6 answers."),
+}).transform((slide, ctx) => {
+  const content = parseSlideContent(slide.type, slide.content);
+  if (!content.success) {
+    const issue = content.error.issues[0];
+    ctx.addIssue({ code: "custom", path: ["content", ...issue.path], message: issue.message });
+    return z.NEVER;
+  }
+  // What the type can't have is dropped here, so a poll can never carry a
+  // right answer or points, nor a title slide answers.
+  return {
+    ...slide,
+    content: content.data,
+    points: isScored(slide.type) ? slide.points : 0,
+    options: !takesAnswers(slide.type)
+      ? []
+      : slide.options.map((option) =>
+          slide.type === "PUZZLE"
+            ? { ...option, isCorrect: false }
+            : { ...option, isCorrect: isChoice(slide.type) && option.isCorrect, description: null, imagePath: null },
+        ),
+  };
 });
 
 export const quizDraftSchema = z.object({
@@ -159,10 +189,23 @@ export const updateSessionSettingsSchema = z.object({
 
 export const hostActionSchema = z.object({
   sessionId: uuid,
-  action: z.enum(["START", "REVEAL", "NEXT", "PAUSE", "RESUME", "END", "CANCEL"]),
+  action: z.enum(["START", "CLOSE", "REVEAL", "NEXT", "PREVIOUS", "PAUSE", "RESUME", "END", "CANCEL"]),
   /** The state version the host acted on; stale clicks are rejected. */
   expectedVersion: z.number().int().min(0).optional(),
 });
+
+export const slideActionSchema = z.object({
+  sessionId: uuid,
+  /** The slide acted on, so a late click can't touch the next one. */
+  slideId: uuid,
+  action: z.enum(SLIDE_ACTIONS),
+});
+
+export const videoUploadSchema = z.object({
+  contentType: z.enum(["video/mp4", "video/webm"], "Use an MP4 or WebM video."),
+  size: z.number().int().positive().max(MAX_VIDEO_BYTES, "Videos must be 50 MB or smaller."),
+});
+export const confirmVideoSchema = z.object({ path: storagePath });
 
 export const submitAnswerSchema = z.object({
   sessionId: uuid,

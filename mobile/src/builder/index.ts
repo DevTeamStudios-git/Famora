@@ -2,5 +2,6 @@
 // change the original and run the script (android:apk runs it too).
 
 export * from "./limits";
+export * from "./slides";
 export * from "./rules";
 export * from "./model";

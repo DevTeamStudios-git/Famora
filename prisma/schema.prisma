@@ -1466,6 +1466,12 @@ enum QuizQuestionType {
   SINGLE_CHOICE
   TRUE_FALSE
   MULTIPLE_SELECT
+  TITLE
+  IMAGE
+  POLL
+  VIDEO
+  PUZZLE
+  LEADERBOARD
 
   @@map("quiz_question_type")
 }
@@ -1477,6 +1483,7 @@ enum QuizSessionState {
   LEADERBOARD
   COMPLETED
   CANCELLED
+  PRESENTING
 
   @@map("quiz_session_state")
 }
@@ -1585,6 +1592,9 @@ model QuizQuestion {
   quizId           String           @db.Uuid
   type             QuizQuestionType @default(SINGLE_CHOICE)
   prompt           String           @db.VarChar(500)
+  description      String?          @db.VarChar(600)
+  // The slide type's own options, validated by src/lib/validation/slides.ts.
+  content          Json?
   explanation      String?          @db.VarChar(1000)
   imagePath        String?
   timeLimitSeconds Int              @default(20)
@@ -1605,6 +1615,9 @@ model QuizQuestionOption {
   questionId String  @db.Uuid
   text       String  @db.VarChar(200)
   isCorrect  Boolean @default(false)
+  // Puzzle pieces only; their position is the right order.
+  description String? @db.VarChar(120)
+  imagePath  String?
   position   Int
 
   question QuizQuestion @relation(fields: [questionId], references: [id], onDelete: Cascade)
@@ -1630,6 +1643,8 @@ model QuizSession {
   questionCount     Int              @default(0)
   // Versioned, Zod-validated game settings (src/lib/games/settings.ts).
   settings          Json
+  // What the host did on the slide on screen (src/lib/games/slide-state.ts).
+  slideState        Json?
   questionStartedAt DateTime?        @db.Timestamptz(6)
   questionEndsAt    DateTime?        @db.Timestamptz(6)
   phaseEndsAt       DateTime?        @db.Timestamptz(6)
@@ -1666,6 +1681,8 @@ model QuizSessionQuestion {
   position         Int
   type             QuizQuestionType
   prompt           String           @db.VarChar(500)
+  description      String?          @db.VarChar(600)
+  content          Json?
   explanation      String?          @db.VarChar(1000)
   imagePath        String?
   timeLimitSeconds Int
@@ -1688,7 +1705,11 @@ model QuizSessionQuestionOption {
   sourceOptionId    String? @db.Uuid
   text              String  @db.VarChar(200)
   isCorrect         Boolean
+  description       String? @db.VarChar(120)
+  imagePath         String?
   position          Int
+  // A puzzle piece's right place. Never sent to players before the reveal.
+  correctPosition   Int?
 
   sessionQuestion QuizSessionQuestion   @relation(fields: [sessionQuestionId], references: [id], onDelete: Cascade)
   selections      QuizAnswerSelection[]
@@ -1757,7 +1778,8 @@ model QuizAnswer {
   // Server (database) time; never supplied by a client.
   submittedAt       DateTime @default(now()) @db.Timestamptz(6)
   responseMs        Int
-  isCorrect         Boolean
+  // Null for a poll vote: there is no right answer.
+  isCorrect         Boolean?
   points            Int
   // Set when the answer's points were applied to participant totals (reveal).
   scoredAt          DateTime? @db.Timestamptz(6)
@@ -1776,6 +1798,8 @@ model QuizAnswer {
 model QuizAnswerSelection {
   answerId String @db.Uuid
   optionId String @db.Uuid
+  // Where the player put this puzzle piece.
+  position Int?
 
   answer QuizAnswer                @relation(fields: [answerId], references: [id], onDelete: Cascade)
   option QuizSessionQuestionOption @relation(fields: [optionId], references: [id], onDelete: Cascade)

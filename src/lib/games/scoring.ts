@@ -7,7 +7,7 @@
 // The speed bonus shrinks linearly as the remaining time shrinks. Every part
 // is clamped so an unusual timing condition can never produce an outsized score.
 
-import { MAX_POINTS, type QuestionType } from "@/lib/games/constants";
+import { MAX_POINTS, type SlideType } from "@/lib/games/constants";
 import type { GameSettings } from "@/lib/games/settings";
 
 /** Hard ceiling for a single answer, whatever the configuration. */
@@ -67,6 +67,8 @@ export type AnswerScoreInput = {
   /** Participant's consecutive correct answers before this question. */
   streakBefore: number;
   rules: ScoringRules;
+  /** False when this slide's author turned the speed bonus off. */
+  speedBonus?: boolean;
 };
 
 export type AnswerScore = {
@@ -85,7 +87,7 @@ export function scoreAnswer(input: AnswerScoreInput): AnswerScore {
   const limit = Math.max(1, input.timeLimitMs);
   const elapsed = clamp(input.responseMs, 0, limit);
   const remainingRatio = 1 - elapsed / limit;
-  const speedBonus = Math.round(basePoints * clamp(rules.speedBonusRatio, 0, 1) * remainingRatio);
+  const speedBonus = Math.round(basePoints * (input.speedBonus === false ? 0 : clamp(rules.speedBonusRatio, 0, 1)) * remainingRatio);
   const streakBonus =
     rules.streakBonusPoints > 0
       ? Math.round(
@@ -102,7 +104,7 @@ export function scoreAnswer(input: AnswerScoreInput): AnswerScore {
  * true/false accept exactly one selection.
  */
 export function isAnswerCorrect(
-  type: QuestionType,
+  type: SlideType,
   selectedOptionIds: readonly string[],
   correctOptionIds: readonly string[],
 ): boolean {
@@ -113,6 +115,11 @@ export function isAnswerCorrect(
   if (selected.size !== correct.size || correct.size === 0) return false;
   for (const id of selected) if (!correct.has(id)) return false;
   return true;
+}
+
+/** A puzzle is right only when every item is in its place. */
+export function isPuzzleCorrect(submittedOptionIds: readonly string[], correctOrder: readonly string[]): boolean {
+  return correctOrder.length > 1 && submittedOptionIds.length === correctOrder.length && correctOrder.every((id, i) => submittedOptionIds[i] === id);
 }
 
 export type ParticipantTotals = {

@@ -12,10 +12,11 @@
 
 import { revalidatePath } from "next/cache";
 
+import type { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma/client";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
 import { hasPermission } from "@/lib/authorization/authorization";
-import { generateJoinCode } from "@/lib/games/codes";
+import { generateJoinCode, normalizeJoinCode } from "@/lib/games/codes";
 import {
   DISCONNECTED_AFTER_MS,
   HEARTBEAT_WRITE_INTERVAL_MS,
@@ -28,7 +29,9 @@ import { rankParticipants } from "@/lib/games/leaderboard";
 import { drawAvatarToken, drawGameName, rerollGameNames } from "@/lib/games/names";
 import type { SessionView } from "@/lib/games/projections";
 import { secureRandomSource } from "@/lib/games/random";
-import { applyQuestionResult, isAnswerCorrect, scoreAnswer, scoringRules } from "@/lib/games/scoring";
+import { isNewSlide, isScored, readContent, readSlideState, takesAnswers, type QuestionContent, type SlideType } from "@/lib/games/builder/slides";
+import { applySlideAction, initialSlideState } from "@/lib/games/slide-state";
+import { applyQuestionResult, isAnswerCorrect, isPuzzleCorrect, scoreAnswer, scoringRules } from "@/lib/games/scoring";
 import {
   DEFAULT_GAME_SETTINGS,
   applySettingsPatch,
@@ -56,6 +59,7 @@ import {
   lobbyLockSchema,
   saveAvatarSchema,
   sessionIdSchema,
+  slideActionSchema,
   submitAnswerSchema,
   updateMyGameAvatarSchema,
   updateSessionSettingsSchema,
@@ -120,6 +124,11 @@ async function currentView(tx: Tx, access: GameAccess, sessionId: string, now?: 
   const view = buildSessionView(session, question, viewerFor(access), now ?? (await dbNow(tx)));
   if (!view) throw new GameError("Join this game with its code first.");
   return view;
+}
+
+/** The type of the slide on screen (a question when nothing is running). */
+function currentType(session: LoadedSession): SlideType {
+  return session.slides?.[session.currentIndex]?.type ?? "SINGLE_CHOICE";
 }
 
 function activeParticipants(session: LoadedSession) {
@@ -210,6 +219,8 @@ async function freezeQuiz(tx: Tx, session: LoadedSession, settings: GameSettings
         position: q.position,
         type: q.type,
         prompt: q.prompt,
+        description: q.description,
+        content: q.content as Prisma.InputJsonObject,
         explanation: q.explanation,
         imagePath: q.imagePath,
         timeLimitSeconds: q.timeLimitSeconds,
@@ -225,9 +236,11 @@ async function scoreQuestion(tx: Tx, session: LoadedSession, index: number, now:
   const question = await loadQuestion(tx, session.id, index);
   if (!question || question.revealedAt) return;
   await tx.quizSessionQuestion.update({ where: { id: question.id }, data: { revealedAt: now } });
+  // Polls never touch scores, streaks or ranks.
+  if (!isScored(question.type)) return;
   const totals = session.participants.map((p) => {
     const answer = question.answers.find((a) => a.participantId === p.id) ?? null;
-    return { p, next: applyQuestionResult(p, answer) };
+    return { p, next: applyQuestionResult(p, answer && { ...answer, isCorrect: answer.isCorrect === true }) };
   });
   const ranked = rankParticipants(
     totals.map(({ p, next }) => ({ id: p.id, score: next.score, correctCount: next.correctCount, totalResponseMs: next.totalResponseMs })),
@@ -238,6 +251,12 @@ async function scoreQuestion(tx: Tx, session: LoadedSession, index: number, now:
       data: { ...next, previousRank: p.rank, rank: ranked.find((r) => r.id === p.id)?.rank ?? null },
     });
   await tx.quizAnswer.updateMany({ where: { sessionQuestionId: question.id }, data: { scoredAt: now } });
+}
+
+function pausedVideo(session: LoadedSession, now: Date) {
+  const state = readSlideState(session.slideState);
+  const paused = applySlideAction(session.slides?.[session.currentIndex], state, "VIDEO_PAUSE", now);
+  return paused.ok ? paused.state : state;
 }
 
 /**
@@ -259,18 +278,17 @@ async function applyTransition(
     if (session.state !== "LOBBY") throw new GameError("The game has already started.");
     questionCount = await freezeQuiz(tx, session, settings);
   }
-  const limits = new Map(
-    (
-      await tx.quizSessionQuestion.findMany({
-        where: { sessionId: session.id },
-        select: { position: true, timeLimitSeconds: true },
-      })
-    ).map((q) => [q.position, q.timeLimitSeconds]),
-  );
+  const slides = await tx.quizSessionQuestion.findMany({
+    where: { sessionId: session.id },
+    orderBy: { position: "asc" },
+    select: { position: true, type: true, content: true, timeLimitSeconds: true },
+  });
+  const slideAt = (index: number) => slides.find((s) => s.position === index);
   const result = transition({ ...snapshotOf(session), questionCount }, event, actor, {
     now,
     settings,
-    questionTimeLimitSeconds: (index) => limits.get(index) ?? settings.timerSeconds,
+    questionTimeLimitSeconds: (index) => slideAt(index)?.timeLimitSeconds ?? settings.timerSeconds,
+    slideType: (index) => slideAt(index)?.type ?? "SINGLE_CHOICE",
   });
   if (!result.ok) {
     if (actor === "SYSTEM") return null;
@@ -286,6 +304,12 @@ async function applyTransition(
       ...result.patch,
       questionCount,
       stateVersion: { increment: 1 },
+      // Each slide starts fresh. Pausing the game pauses its video too.
+      ...(result.startedIndex !== undefined
+        ? { slideState: initialSlideState(slideAt(result.startedIndex), now) }
+        : event.type === "PAUSE" && currentType(session) === "VIDEO"
+          ? { slideState: pausedVideo(session, now) }
+          : {}),
       ...(autoLock ? { lobbyLocked: true, lobbyLockedAt: now } : {}),
     },
   });
@@ -391,13 +415,13 @@ export async function createGameSession(
         language: true,
         status: true,
         createdByMemberId: true,
-        _count: { select: { questions: true } },
+        questions: { select: { type: true } },
       },
     });
     if (!quiz) throw new GameError("Choose a published quiz to host.");
     // The quiz owner decides who may host it.
     await assertQuizCan(prisma, access, quiz, "HOST");
-    if (quiz._count.questions === 0) throw new GameError("This quiz has no questions.");
+    if (quiz.questions.length === 0) throw new GameError("This quiz has no questions.");
 
     const language = (QUIZ_LANGUAGE_CODES as readonly string[]).includes(quiz.language)
       ? (quiz.language as GameSettings["language"])
@@ -426,7 +450,8 @@ export async function createGameSession(
             hostMemberId: access.memberId,
             code: generateJoinCode(),
             quizTitle: quiz.title || "Untitled quiz",
-            questionCount: quiz._count.questions,
+            // Counts questions until the game starts and its slides are fixed.
+            questionCount: quiz.questions.filter((q) => isScored(q.type)).length,
             settings: settings.settings,
           },
           select: { id: true, code: true },
@@ -703,11 +728,11 @@ export async function syncGameSession(rawInput: unknown): Promise<GameResult<Ses
       if (!isHost && !me && !canModerateGames(access))
         throw new GameError("Join this game with its code first.");
 
-      if (pendingSystemEvent(snapshotOf(session), parseGameSettings(session.settings), now)) {
+      if (pendingSystemEvent(snapshotOf(session), parseGameSettings(session.settings), now, currentType(session))) {
         await lockSession(tx, sessionId);
         session = await requireSession(tx, access, sessionId);
         now = await dbNow(tx);
-        const pending = pendingSystemEvent(snapshotOf(session), parseGameSettings(session.settings), now);
+        const pending = pendingSystemEvent(snapshotOf(session), parseGameSettings(session.settings), now, currentType(session));
         if (pending) await applyTransition(tx, access, session, { type: pending }, "SYSTEM", now);
       }
 
@@ -874,6 +899,69 @@ export async function hostGameAction(rawInput: unknown): Promise<GameResult<Sess
 }
 
 /**
+ * What the host does on the slide that is showing: play or pause its video,
+ * show the caption, start the countdown, reveal the podium.
+ */
+export async function hostSlideAction(rawInput: unknown): Promise<GameResult<SessionView>> {
+  return runGameAction(async () => {
+    const access = await requireGameAccess("games.play");
+    const input = slideActionSchema.parse(rawInput);
+    return prisma.$transaction(async (tx) => {
+      const session = await lockedSession(tx, access, input.sessionId);
+      if (session.hostMemberId !== access.memberId || !hasPermission(access.membership, "games.host"))
+        throw new GameError("Only the host can control this game.");
+      const slide = await loadQuestion(tx, session.id, session.currentIndex);
+      const board = slide?.type === "LEADERBOARD";
+      if (!slide || slide.id !== input.slideId || session.state !== (board ? "LEADERBOARD" : "PRESENTING"))
+        throw new GameError(MOVED_ON);
+      if (session.pausedAt) throw new GameError("Resume the game first.");
+      const now = await dbNow(tx);
+      const ranks = board
+        ? rankParticipants(session.participants.filter((p) => p.status !== "LEFT" || p.answeredCount > 0)).map((r) => r.rank)
+        : [];
+      const result = applySlideAction(slide, readSlideState(session.slideState), input.action, now, ranks);
+      if (!result.ok) throw new GameError(result.error);
+      await tx.quizSession.update({
+        where: { id: session.id },
+        data: {
+          slideState: result.state,
+          ...(result.phaseEndsAt ? { phaseEndsAt: result.phaseEndsAt } : {}),
+          stateVersion: { increment: 1 },
+        },
+      });
+      if (result.advance) {
+        const updated = await requireSession(tx, access, session.id);
+        await applyTransition(tx, access, updated, { type: "NEXT" }, "HOST", now);
+      } else await publishQuizEvent(tx, session.id, QUIZ_EVENTS.SLIDE_UPDATED, session.stateVersion + 1);
+      return currentView(tx, access, session.id, now);
+    });
+  }, "Couldn't update the slide.");
+}
+
+/**
+ * Whether a quiz or game uses slides that older installed apps can't show.
+ * The mobile API asks this for apps that don't announce slide support.
+ */
+export async function usesNewSlides(ref: { quizId?: string; sessionId?: string; code?: string }): Promise<boolean> {
+  const access = await requireGameAccess("games.read");
+  let quizId = ref.quizId;
+  if (!quizId) {
+    const session = await prisma.quizSession.findFirst({
+      where: { familyId: access.familyId, ...(ref.sessionId ? { id: ref.sessionId } : { code: normalizeJoinCode(ref.code ?? "") }) },
+      select: { quizId: true, questions: { select: { type: true } } },
+    });
+    if (session?.questions.length) return session.questions.some((q) => isNewSlide(q.type));
+    quizId = session?.quizId ?? undefined;
+  }
+  if (!quizId) return false;
+  const slides = await prisma.quizQuestion.findMany({
+    where: { quizId, quiz: { familyId: access.familyId } },
+    select: { type: true },
+  });
+  return slides.some((q) => isNewSlide(q.type));
+}
+
+/**
  * Host recovery: a games moderator may take over at any time; a participant
  * with games.host may take over once the host has been idle long enough.
  */
@@ -915,13 +1003,23 @@ export async function takeOverGameHost(rawInput: unknown): Promise<GameResult<Se
   }, "Couldn't take over hosting.");
 }
 
+export type SlideMedia = {
+  /** The slide's image, or a video's thumbnail. */
+  url: string | null;
+  videoUrl: string | null;
+  /** Puzzle pictures, by piece. */
+  optionUrls: Record<string, string>;
+};
+const NO_MEDIA: SlideMedia = { url: null, videoUrl: null, optionUrls: {} };
+
 /**
- * Short-lived signed URL for the image of the question that is live right
- * now. Only the current question's image is signed (never a future one), only
+ * Short-lived signed URLs for the media of the slide that is live right now:
+ * its image, a puzzle's pictures, an uploaded video. Only the current slide's
+ * media is signed (never a future one), only
  * for the host, a registered player or a moderator, and only inside the
  * family's storage folder.
  */
-export async function signCurrentQuestionImage(rawInput: unknown): Promise<GameResult<{ url: string | null }>> {
+export async function signCurrentSlideMedia(rawInput: unknown): Promise<GameResult<SlideMedia>> {
   return runGameAction(async () => {
     const access = await requireGameAccess("games.play");
     const { sessionId } = sessionIdSchema.parse(rawInput);
@@ -930,12 +1028,27 @@ export async function signCurrentQuestionImage(rawInput: unknown): Promise<GameR
     const allowed =
       session.hostMemberId === access.memberId || !!myParticipant(session, access) || canModerateGames(access);
     if (!allowed) throw new GameError("Join this game with its code first.");
-    if (session.state === "LOBBY" || isTerminal(session.state)) return { url: null };
+    if (session.state === "LOBBY" || isTerminal(session.state)) return NO_MEDIA;
     const question = await loadQuestion(prisma, sessionId, session.currentIndex);
-    const path = question?.imagePath;
-    if (!path || !path.startsWith(`${access.familyId}/quizzes/`)) return { url: null };
-    const { data } = await (await getSupabaseServerClient()).storage.from("families").createSignedUrl(path, 60 * 30);
-    return { url: data?.signedUrl ?? null };
+    if (!question) return NO_MEDIA;
+    const source = question.type === "VIDEO" ? readContent("VIDEO", question.content).source : null;
+    const video = source?.kind === "upload" ? source.path : null;
+    const prefix = `${access.familyId}/quizzes/`;
+    const paths = [question.imagePath, video, ...question.options.map((o) => o.imagePath ?? null)].filter(
+      (path): path is string => !!path && path.startsWith(prefix),
+    );
+    if (!paths.length) return NO_MEDIA;
+    const { data } = await (await getSupabaseServerClient()).storage
+      .from("families")
+      .createSignedUrls([...new Set(paths)], 60 * 60 * 2);
+    const urls = new Map((data ?? []).flatMap((d) => (d.path && d.signedUrl ? [[d.path, d.signedUrl] as const] : [])));
+    return {
+      url: urls.get(question.imagePath ?? "") ?? null,
+      videoUrl: urls.get(video ?? "") ?? null,
+      optionUrls: Object.fromEntries(
+        question.options.flatMap((o) => (o.imagePath && urls.has(o.imagePath) ? [[o.id, urls.get(o.imagePath)!]] : [])),
+      ),
+    };
   });
 }
 
@@ -964,20 +1077,34 @@ export async function submitGameAnswer(
         const snapshot = snapshotOf(session);
         if (!isAcceptingAnswers(snapshot, now))
           throw new GameError("Time's up. Your answer arrived too late.");
-        if (question.answers.some((a) => a.participantId === me.id)) throw new GameError(ANSWER_LOCKED);
+        if (!takesAnswers(question.type)) throw new GameError("This slide has nothing to answer.");
+        const poll = question.type === "POLL" ? readContent("POLL", question.content) : null;
+        const already = question.answers.some((a) => a.participantId === me.id);
+        if (already && !poll?.allowChange) throw new GameError(ANSWER_LOCKED);
 
         const validIds = new Set(question.options.map((o) => o.id));
         if (!input.optionIds.every((id) => validIds.has(id)))
           throw new GameError("That answer is not part of this question.");
-        if (question.type !== "MULTIPLE_SELECT" && input.optionIds.length !== 1)
+        const puzzle = question.type === "PUZZLE";
+        if (puzzle && input.optionIds.length !== question.options.length)
+          throw new GameError("Put every item in order first.");
+        if (!puzzle && question.type !== "MULTIPLE_SELECT" && !poll?.multiple && input.optionIds.length !== 1)
           throw new GameError("Choose one answer.");
+        const selections = {
+          create: input.optionIds.map((optionId, position) => (puzzle ? { optionId, position } : { optionId })),
+        };
 
         const settings = parseGameSettings(session.settings);
-        const correct = isAnswerCorrect(
-          question.type,
-          input.optionIds,
-          question.options.filter((o) => o.isCorrect).map((o) => o.id),
-        );
+        const correct = puzzle
+          ? isPuzzleCorrect(
+              input.optionIds,
+              [...question.options].sort((a, b) => (a.correctPosition ?? 0) - (b.correctPosition ?? 0)).map((o) => o.id),
+            )
+          : isAnswerCorrect(
+              question.type,
+              input.optionIds,
+              question.options.filter((o) => o.isCorrect).map((o) => o.id),
+            );
         const elapsed = responseMs(snapshot, now);
         const { points } = scoreAnswer({
           isCorrect: correct,
@@ -986,7 +1113,11 @@ export async function submitGameAnswer(
           timeLimitMs: snapshot.questionEndsAt!.getTime() - snapshot.questionStartedAt!.getTime(),
           streakBefore: me.streak,
           rules: scoringRules(settings),
+          speedBonus: isScored(question.type) && (readContent(question.type, question.content) as QuestionContent).speedBonus,
         });
+        // Changing a vote replaces it, so nobody is ever counted twice.
+        if (already)
+          await tx.quizAnswer.deleteMany({ where: { sessionQuestionId: question.id, participantId: me.id } });
         await tx.quizAnswer.create({
           data: {
             sessionId: session.id,
@@ -994,9 +1125,9 @@ export async function submitGameAnswer(
             sessionQuestionId: question.id,
             submittedAt: now,
             responseMs: elapsed,
-            isCorrect: correct,
-            points,
-            selections: { create: input.optionIds.map((optionId) => ({ optionId })) },
+            isCorrect: poll ? null : correct,
+            points: poll ? 0 : points,
+            selections,
           },
         });
         await tx.quizParticipant.update({ where: { id: me.id }, data: { lastSeenAt: now } });
