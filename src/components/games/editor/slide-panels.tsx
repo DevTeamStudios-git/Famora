@@ -137,7 +137,7 @@ function TitlePanel({ question, issues, onChange }: PanelProps) {
               aria-checked={c.template === template.id}
               onClick={() => set({ template: template.id, background: template.background })}
               className={cn(
-                "overflow-hidden rounded-xl border-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                "flex flex-col overflow-hidden rounded-xl border-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                 c.template === template.id ? "border-primary" : "border-border hover:border-primary/50",
               )}
             >

@@ -2,6 +2,8 @@
 
 // Title, image and video slides: shown by the host, seen by everyone.
 
+import { useState } from "react";
+
 import { useCountdown, type GameClock } from "@/components/games/live/use-countdown";
 import { TitleArt } from "@/components/games/live/slides/title-art";
 import { VideoPlayer } from "@/components/games/live/slides/video-player";
@@ -58,7 +60,7 @@ export function TitleSlide({ view, media, clock, big }: SlideProps) {
   const player = view.role === "PARTICIPANT" ? (view as ParticipantView).me : null;
   const countdown = useCountdown(c.countdownSeconds ? view.timing.phaseEndsAt : null, clock);
   return (
-    <SlideSurface background={c.background} imageUrl={media.url} className={cn("items-center justify-center gap-4 px-6 py-10 text-center", big && "sm:min-h-[56vh]")}>
+    <SlideSurface background={c.background} imageUrl={media.url} className={cn("items-center justify-center text-center", big ? "gap-[min(1rem,2vh)] px-6 py-[min(2.5rem,3vh)]" : "gap-4 px-6 py-10")}>
       {countdown && countdown.seconds > 0 ? (
         <p key={countdown.seconds} className="play-count text-[112px] font-bold leading-none tabular-nums sm:text-[160px]" role="timer" aria-live="assertive">
           {countdown.seconds}
@@ -71,10 +73,10 @@ export function TitleSlide({ view, media, clock, big }: SlideProps) {
               <QuizAvatar avatar={player.avatar} variant="full" className="h-auto w-full" />
             </div>
           ) : media.url ? null : (
-            <TitleArt template={c.template} className={cn("h-auto", big ? "w-64 sm:w-80" : "w-44")} />
+            <TitleArt template={c.template} className={cn("w-auto", big ? "h-[min(24vh,15rem)]" : "h-32")} />
           )}
-          <h2 className={cn("max-w-4xl text-balance font-bold leading-[1.1]", big ? "text-[34px] sm:text-[60px]" : "text-[28px]")}>{q.prompt}</h2>
-          {c.subtitle ? <p className={cn("max-w-2xl text-balance font-medium opacity-90", big ? "text-[18px] sm:text-[26px]" : "text-[17px]")}>{c.subtitle}</p> : null}
+          <h2 className={cn("max-w-4xl text-balance font-bold leading-[1.1]", big ? "text-[clamp(30px,8vh,64px)]" : "text-[28px]")}>{q.prompt}</h2>
+          {c.subtitle ? <p className={cn("max-w-2xl text-balance font-medium opacity-90", big ? "text-[clamp(17px,3.4vh,28px)]" : "text-[17px]")}>{c.subtitle}</p> : null}
           {q.description ? <p className={cn("max-w-2xl whitespace-pre-line opacity-80", big ? "text-[16px] sm:text-[19px]" : "text-[15px]")}>{q.description}</p> : null}
           <p className="text-[14px] opacity-80 sm:text-[15px]">
             {[
@@ -110,7 +112,7 @@ export function ImageSlide({ view, media, big }: SlideProps) {
   const alt = q.prompt || c.caption || t("Picture shown by the host");
   if (c.fit === "background")
     return (
-      <SlideSurface background="stage" className={cn("min-h-[52vh]", big && "sm:min-h-[62vh]")}>
+      <SlideSurface background="stage" className={big ? "min-h-[max(300px,calc(100dvh-18rem))]" : "min-h-[52vh]"}>
         {media.url ? (
           // eslint-disable-next-line @next/next/no-img-element -- short-lived signed storage URL
           <img src={media.url} alt={alt} className="absolute inset-0 size-full object-cover" />
@@ -127,7 +129,7 @@ export function ImageSlide({ view, media, big }: SlideProps) {
           <img
             src={media.url}
             alt={alt}
-            className={cn("max-w-full object-contain", c.fit === "cover" ? "w-full" : "rounded-2xl", big ? "max-h-[62vh]" : "max-h-[56vh]")}
+            className={cn("max-w-full object-contain", c.fit === "cover" ? "w-full" : "rounded-2xl", big ? "max-h-[max(220px,calc(100dvh-26rem))]" : "max-h-[56vh]")}
           />
         ) : (
           <div className="h-[36vh] w-full" role="status" aria-label={t("Loading…")} />
@@ -145,8 +147,9 @@ export function VideoSlide({ view, media, clock, big, onEnded }: SlideProps & { 
   const player = view.role === "PARTICIPANT";
   const status = view.slideState.video?.status ?? "idle";
   const follow = !player || c.hostControlled;
+  const [failed, setFailed] = useState("");
   return (
-    <SlideSurface background="stage" className="gap-3 p-4 sm:p-6">
+    <SlideSurface background="stage" className={cn("gap-3 p-4 sm:p-6", player && "flex-none")}>
       <VideoPlayer
         key={q.sessionQuestionId}
         source={c.source}
@@ -159,11 +162,12 @@ export function VideoSlide({ view, media, clock, big, onEnded }: SlideProps & { 
         follow={follow}
         controls={player && !c.hostControlled ? true : player && c.playerControls}
         onEnded={onEnded}
-        className={cn("mx-auto", big && "max-w-[calc(66vh*16/9)]")}
+        onFailed={() => setFailed(q.sessionQuestionId)}
+        className={cn("mx-auto", big && "max-w-[max(300px,calc((100dvh-24rem)*16/9))]")}
       />
       {q.prompt ? <h2 className={cn("font-semibold", big ? "text-[22px] sm:text-[30px]" : "text-[20px]")}>{q.prompt}</h2> : null}
       {q.description ? <p className="whitespace-pre-line text-[15px] opacity-85">{q.description}</p> : null}
-      {follow && status !== "playing" ? (
+      {follow && failed !== q.sessionQuestionId && status !== "playing" ? (
         <p className="text-[14px] opacity-80" aria-live="polite">
           {status === "ended"
             ? t("The video is over.")

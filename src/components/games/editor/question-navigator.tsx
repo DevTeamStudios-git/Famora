@@ -130,6 +130,7 @@ export function QuestionNavigator({
         {questions.length === 1 ? t("1 slide") : t("{count} slides", { count: questions.length })}
       </p>
       <DndContext
+        id="quiz-slides"
         sensors={sensors}
         collisionDetection={closestCenter}
         onDragEnd={onDragEnd}

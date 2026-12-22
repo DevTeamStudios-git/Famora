@@ -14,9 +14,9 @@ import { useT } from "@/lib/i18n/client";
 import { cn } from "@/lib/utils";
 
 const LEDGES = [
-  { rank: 2, height: "h-24 sm:h-32", accent: "teal" },
-  { rank: 1, height: "h-36 sm:h-48", accent: "amber" },
-  { rank: 3, height: "h-16 sm:h-20", accent: "coral" },
+  { rank: 2, height: "h-24 sm:h-[min(8rem,12vh)]", accent: "teal" },
+  { rank: 1, height: "h-36 sm:h-[min(12rem,19vh)]", accent: "amber" },
+  { rank: 3, height: "h-16 sm:h-[min(5rem,7vh)]", accent: "coral" },
 ] as const;
 
 function Ledge({ rank, rows, height, accent }: { rank: number; rows: StandingRow[]; height: string; accent: string }) {
@@ -27,13 +27,12 @@ function Ledge({ rank, rows, height, accent }: { rank: number; rows: StandingRow
         {rows.slice(0, 3).map((row) => (
           <div key={row.participantId} className="quizora-avatar-pop flex min-w-0 max-w-full flex-col items-center">
             {row.avatar ? (
-              <QuizAvatar avatar={row.avatar} variant="full" className={cn("h-auto", rows.length > 1 ? "w-12 sm:w-20" : rank === 1 ? "w-20 sm:w-36" : "w-16 sm:w-28")} />
+              <QuizAvatar avatar={row.avatar} variant="full" className={cn("w-auto", rows.length > 1 ? "h-[min(6rem,13vh)]" : rank === 1 ? "h-[min(11rem,21vh)]" : "h-[min(8.5rem,16vh)]")} />
             ) : (
               <PlayerAvatar token={row.avatarToken} imageUrl={row.avatarPath} name={row.name} size={64} className="mb-2" />
             )}
             <p className="max-w-full truncate text-[14px] font-semibold sm:text-[18px]">
               {row.name}
-              {row.isYou ? ` ${t("(you)")}` : ""}
             </p>
             <p className="text-[13px] tabular-nums opacity-80 sm:text-[15px]">{t("{points} points", { points: row.score.toLocaleString() })}</p>
           </div>
@@ -85,12 +84,12 @@ export function Podium({ view, big }: { view: SessionView; big?: boolean }) {
   const list = c.size === 0 ? rest : rest.slice(0, Math.max(0, c.size - 3));
   return (
     <div className="flex flex-1 flex-col gap-4">
-      <SlideSurface background="stage" className="px-3 pt-6 sm:px-10">
+      <SlideSurface background="stage" className={cn("px-3 sm:px-10", big ? "pt-[min(1.5rem,2.5vh)]" : "pt-6")}>
         {winnersShown && c.confetti && view.settings.animations ? <Confetti /> : null}
         <div className="relative text-center">
           {me ? null : <QuizoraMark className="mx-auto mb-2 justify-center" />}
           <p className="text-[14px] opacity-75">{view.quizTitle}</p>
-          <h2 className={cn("font-bold", big ? "text-[28px] sm:text-[44px]" : "text-[25px]")}>{q.prompt || t("Final standings")}</h2>
+          <h2 className={cn("font-bold", big ? "text-[clamp(26px,5vh,44px)]" : "text-[25px]")}>{q.prompt || t("Final standings")}</h2>
           {q.description ? <p className="mx-auto mt-1 max-w-2xl text-[15px] opacity-80">{q.description}</p> : null}
           <p className="mt-2 min-h-6 text-[15px] font-medium" aria-live="polite">
             {mine
@@ -100,7 +99,7 @@ export function Podium({ view, big }: { view: SessionView; big?: boolean }) {
                 : ""}
           </p>
         </div>
-        <ol className="relative mx-auto mt-6 flex w-full max-w-3xl flex-1 items-end justify-center gap-1 sm:gap-3" aria-label={t("Podium")}>
+        <ol className="relative mx-auto mt-4 flex w-full max-w-3xl flex-1 items-end justify-center gap-1 sm:gap-3" aria-label={t("Podium")}>
           {[1, 2, 3].map((rank) => {
             const ledge = LEDGES.find((l) => l.rank === rank)!;
             return <Ledge key={rank} rank={rank} rows={rows.filter((r) => r.rank === rank)} height={ledge.height} accent={ledge.accent} />;

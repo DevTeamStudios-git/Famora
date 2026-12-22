@@ -35,6 +35,7 @@ export function VideoPlayer({
   follow,
   controls,
   onEnded,
+  onFailed,
   className,
 }: {
   source: VideoSource | null;
@@ -49,6 +50,8 @@ export function VideoPlayer({
   /** Show the video's own controls. */
   controls: boolean;
   onEnded?: () => void;
+  /** The video can't be shown at all. */
+  onFailed?: () => void;
   className?: string;
 }) {
   const t = useT();
@@ -61,9 +64,14 @@ export function VideoPlayer({
   const [muted, setMuted] = useState(role === "player");
   const position = useRef(0);
   const ended = useRef(onEnded);
+  const failed = useRef(onFailed);
   useEffect(() => {
     ended.current = onEnded;
+    failed.current = onFailed;
   });
+  useEffect(() => {
+    if (phase === "error" || !source) failed.current?.();
+  }, [phase, source]);
 
   const kind = source?.kind;
   const origin = kind === "youtube" || kind === "vimeo" ? ORIGINS[kind] : null;

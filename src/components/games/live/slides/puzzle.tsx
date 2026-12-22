@@ -108,7 +108,8 @@ export function PuzzleInput({
 export function PuzzleOrder({ items, order, urls, answer, columns }: { items: Item[]; order: string[]; urls: Record<string, string>; answer?: string[]; columns?: boolean }) {
   const t = useT();
   return (
-    <ol className={cn("grid gap-2.5", columns && order.length > 3 && "sm:grid-flow-col sm:grid-cols-2 sm:grid-rows-3")}>
+    <ol className={cn("grid gap-2.5", columns && order.length > 3 && "sm:grid-flow-col sm:grid-cols-2 sm:[grid-template-rows:repeat(var(--rows),auto)]")}
+      style={{ "--rows": Math.ceil(order.length / 2) } as React.CSSProperties}>
       {order.map((id, index) => {
         const item = items.find((o) => o.id === id);
         if (!item) return null;
