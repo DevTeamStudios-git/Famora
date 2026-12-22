@@ -113,6 +113,9 @@ export default function Famora() {
       : ['home', 'chat', 'agenda'].includes(route.name)
       ? route.name
       : 'more';
+  // The quiz builder brings its own bars and uses the whole screen.
+  const fullScreen =
+    route.name === 'game-quiz-edit' && permitted('games.create', 'games');
   const content = () => {
     switch (route.name) {
       case 'home':
@@ -207,6 +210,7 @@ export default function Famora() {
           <QuizBuilder
             key={route.id ?? 'new'}
             id={route.id}
+            onClose={back}
             setBackGuard={setBackGuard}
           />
         ) : (
@@ -368,62 +372,64 @@ export default function Famora() {
         </ScrollView>
       ) : (
         <>
-          <View
-            style={[
-              styles.row,
-              {
-                paddingHorizontal: 12,
-                paddingVertical: 6,
-                minHeight: 60,
-                borderBottomWidth: 1,
-                borderBottomColor: c.line,
-              },
-            ]}
-          >
-            {stack.length > 1 ? (
+          {fullScreen ? null : (
+            <View
+              style={[
+                styles.row,
+                {
+                  paddingHorizontal: 12,
+                  paddingVertical: 6,
+                  minHeight: 60,
+                  borderBottomWidth: 1,
+                  borderBottomColor: c.line,
+                },
+              ]}
+            >
+              {stack.length > 1 ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={t('Back')}
+                  onPress={back}
+                  style={{
+                    width: 44,
+                    height: 44,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    transform: [{ rotate: '180deg' }],
+                  }}
+                >
+                  <Icon name="chevron-right" color={c.text} />
+                </Pressable>
+              ) : null}
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel={t('Back')}
-                onPress={back}
-                style={{
-                  width: 44,
-                  height: 44,
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  transform: [{ rotate: '180deg' }],
-                }}
+                accessibilityLabel={t('Famora home')}
+                onPress={() => tab('home')}
+                style={[styles.row, { flex: 1 }]}
               >
-                <Icon name="chevron-right" color={c.text} />
+                <FamoraMark />
+                <Text style={{ color: c.text, fontSize: 18, fontWeight: '500' }}>
+                  {t('Famora')}
+                </Text>
               </Pressable>
-            ) : null}
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={t('Famora home')}
-              onPress={() => tab('home')}
-              style={[styles.row, { flex: 1 }]}
-            >
-              <FamoraMark />
-              <Text style={{ color: c.text, fontSize: 18, fontWeight: '500' }}>
-                {t('Famora')}
-              </Text>
-            </Pressable>
-            <IconButton
-              icon="search"
-              label={t('Search')}
-              onPress={() => navigate({ name: 'search' })}
-            />
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={t('Your profile and settings')}
-              onPress={() => navigate({ name: 'settings' })}
-            >
-              <Avatar
-                name={session.user.displayName}
-                url={session.user.avatarUrl}
-                size={34}
+              <IconButton
+                icon="search"
+                label={t('Search')}
+                onPress={() => navigate({ name: 'search' })}
               />
-            </Pressable>
-          </View>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={t('Your profile and settings')}
+                onPress={() => navigate({ name: 'settings' })}
+              >
+                <Avatar
+                  name={session.user.displayName}
+                  url={session.user.avatarUrl}
+                  size={34}
+                />
+              </Pressable>
+            </View>
+          )}
           {error ? (
             <View style={{ paddingHorizontal: 16, paddingBottom: 8 }}>
               <ErrorBanner message={error} />
@@ -437,76 +443,78 @@ export default function Famora() {
           >
             {content()}
           </View>
-          <View
-            style={{
-              flexDirection: 'row',
-              paddingVertical: 6,
-              paddingHorizontal: 8,
-              borderTopWidth: 1,
-              borderTopColor: c.line,
-              backgroundColor: c.background,
-            }}
-          >
-            {[
-              { key: 'home', label: t('Home'), icon: 'home' as const, show: true },
-              {
-                key: 'chat',
-                label: t('Chat'),
-                icon: 'chat' as const,
-                show: permitted('chat.read', 'chat'),
-              },
-              {
-                key: 'agenda',
-                label: t('Agenda'),
-                icon: 'calendar' as const,
-                show: permitted('agenda.read', 'agenda'),
-              },
-              { key: 'more', label: t('More'), icon: 'more' as const, show: true },
-            ]
-              .filter(item => item.show)
-              .map(item => (
-                <Pressable
-                  key={item.key}
-                  accessibilityRole="tab"
-                  accessibilityLabel={item.label}
-                  accessibilityState={{ selected: active === item.key }}
-                  testID={`tab-${item.key}`}
-                  onPress={() => tab(item.key)}
-                  style={{
-                    flex: 1,
-                    alignItems: 'center',
-                    gap: 3,
-                    paddingVertical: 4,
-                  }}
-                >
-                  <View
+          {fullScreen ? null : (
+            <View
+              style={{
+                flexDirection: 'row',
+                paddingVertical: 6,
+                paddingHorizontal: 8,
+                borderTopWidth: 1,
+                borderTopColor: c.line,
+                backgroundColor: c.background,
+              }}
+            >
+              {[
+                { key: 'home', label: t('Home'), icon: 'home' as const, show: true },
+                {
+                  key: 'chat',
+                  label: t('Chat'),
+                  icon: 'chat' as const,
+                  show: permitted('chat.read', 'chat'),
+                },
+                {
+                  key: 'agenda',
+                  label: t('Agenda'),
+                  icon: 'calendar' as const,
+                  show: permitted('agenda.read', 'agenda'),
+                },
+                { key: 'more', label: t('More'), icon: 'more' as const, show: true },
+              ]
+                .filter(item => item.show)
+                .map(item => (
+                  <Pressable
+                    key={item.key}
+                    accessibilityRole="tab"
+                    accessibilityLabel={item.label}
+                    accessibilityState={{ selected: active === item.key }}
+                    testID={`tab-${item.key}`}
+                    onPress={() => tab(item.key)}
                     style={{
-                      position: 'absolute',
-                      top: -7,
-                      width: 24,
-                      height: 2,
-                      borderBottomLeftRadius: 2,
-                      borderBottomRightRadius: 2,
-                      backgroundColor:
-                        active === item.key ? c.primary : 'transparent',
-                    }}
-                  />
-                  <Icon
-                    name={item.icon}
-                    color={active === item.key ? c.text : c.muted}
-                  />
-                  <Text
-                    style={{
-                      fontSize: 12,
-                      fontWeight: active === item.key ? '500' : '400',
-                      color: active === item.key ? c.text : c.muted,
+                      flex: 1,
+                      alignItems: 'center',
+                      gap: 3,
+                      paddingVertical: 4,
                     }}
                   >
-                    {item.label}
-                  </Text>
-                </Pressable>
-              ))}
-          </View>
+                    <View
+                      style={{
+                        position: 'absolute',
+                        top: -7,
+                        width: 24,
+                        height: 2,
+                        borderBottomLeftRadius: 2,
+                        borderBottomRightRadius: 2,
+                        backgroundColor:
+                          active === item.key ? c.primary : 'transparent',
+                      }}
+                    />
+                    <Icon
+                      name={item.icon}
+                      color={active === item.key ? c.text : c.muted}
+                    />
+                    <Text
+                      style={{
+                        fontSize: 12,
+                        fontWeight: active === item.key ? '500' : '400',
+                        color: active === item.key ? c.text : c.muted,
+                      }}
+                    >
+                      {item.label}
+                    </Text>
+                  </Pressable>
+                ))}
+            </View>
+          )}
         </>
       )}
       {serverEditor ? (

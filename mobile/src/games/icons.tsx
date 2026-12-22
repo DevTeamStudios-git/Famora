@@ -19,7 +19,12 @@ export type QuizIconName =
   | 'play'
   | 'clock'
   | 'star'
-  | 'alert';
+  | 'alert'
+  | 'more'
+  | 'check'
+  | 'close'
+  | 'settings'
+  | 'chevron';
 
 export function QuizIcon({
   name,
@@ -132,6 +137,39 @@ export function QuizIcon({
           <Path d="M12 7.5v5.5M12 16.5v.01" {...stroke} />
         </>
       );
+      break;
+    case 'more':
+      body = (
+        <>
+          {[5, 12, 19].map(y => (
+            <Circle key={y} cx={12} cy={y} r={1.8} fill={color} />
+          ))}
+        </>
+      );
+      break;
+    case 'check':
+      body = <Path d="M5 12.5l4.5 4.5L19 7.5" {...stroke} strokeWidth={2.6} />;
+      break;
+    case 'close':
+      body = <Path d="M6 6l12 12M18 6L6 18" {...stroke} />;
+      break;
+    case 'settings':
+      // A gear: eight blunt teeth around a ring.
+      body = (
+        <>
+          <Path
+            d="M12 1.8V5M12 19v3.2M1.8 12H5M19 12h3.2M4.8 4.8L7 7M17 17l2.2 2.2M19.2 4.8L17 7M7 17l-2.2 2.2"
+            {...stroke}
+            strokeWidth={4}
+            strokeLinecap="butt"
+          />
+          <Circle cx={12} cy={12} r={6.8} {...stroke} />
+          <Circle cx={12} cy={12} r={2.6} {...stroke} />
+        </>
+      );
+      break;
+    case 'chevron':
+      body = <Path d="M6 9.5l6 6 6-6" {...stroke} />;
       break;
   }
   return (

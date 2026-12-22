@@ -18,11 +18,13 @@ export {
   MIN_TIME_LIMIT_SECONDS,
   OPTION_LABELS,
   POINT_PRESETS,
+  QUESTION_OVERHEAD_SECONDS,
   QUESTION_TYPES,
   QUIZ_LANGUAGES,
   QUIZ_LANGUAGE_CODES,
   TIMER_PRESETS,
   categoryLabel,
+  estimateQuizDurationSeconds,
 } from "./builder/limits";
 export type { AccentColor, BuiltInCategoryKey, QuestionType, QuizLanguage } from "./builder/limits";
 
@@ -52,18 +54,6 @@ export const ANSWER_GRACE_MS = 1000;
 
 /** Idle time after which participants may offer to take over hosting. */
 export const HOST_IDLE_TAKEOVER_MS = 3 * 60 * 1000;
-
-/** Rough per-question overhead (reveal, leaderboard, transitions). */
-export const QUESTION_OVERHEAD_SECONDS = 10;
-
-export function estimateQuizDurationSeconds(
-  questions: readonly { timeLimitSeconds: number }[],
-): number {
-  return questions.reduce(
-    (total, q) => total + q.timeLimitSeconds + QUESTION_OVERHEAD_SECONDS,
-    0,
-  );
-}
 
 /** A participant not seen for this long shows as disconnected (keeps score). */
 export const DISCONNECTED_AFTER_MS = 45 * 1000;

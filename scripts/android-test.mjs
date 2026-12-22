@@ -48,14 +48,14 @@ try {
   mkdirSync(path.join(root, 'test-results'), {recursive: true});
   run(['pull', '/sdcard/Android/data/com.famora.mobile/files/native-last.png', path.join(root, 'test-results', 'android-last.png')], {allowFailure: true});
   run(['pull', '/sdcard/Android/data/com.famora.mobile/files/native-hierarchy.xml', path.join(root, 'test-results', 'android-hierarchy.xml')], {allowFailure: true});
-  if (/FAILURES!!!|INSTRUMENTATION_FAILED|Process crashed|INSTRUMENTATION_CODE: 0|shortMsg=/.test(result) || !/OK \(\d+ tests?\)/.test(result))
-    throw new Error('Android instrumentation did not pass.');
-  mkdirSync(path.join(root, 'test-results'), {recursive: true});
+  // Before the verdict: they show how far a failed run got.
   const shots = authenticated
-    ? ['native-workspace.png', 'native-builder-details.png', 'native-builder-question.png', 'native-builder-preview.png', 'native-builder-reorder.png', 'native-builder-published.png', 'native-library.png']
+    ? ['native-workspace.png', ...['overview', 'settings', 'empty-question', 'typing', 'answer', 'time', 'question', 'menu', 'preview', 'true-false', 'question-landscape', 'overview-landscape', 'answer-landscape', 'question-dark', 'overview-dark', 'question-tablet', 'overview-tablet', 'reorder', 'list', 'published'].map(name => `native-builder-${name}.png`), 'native-library.png']
     : ['native-launch.png'];
   for (const shot of shots)
     run(['pull', `/sdcard/Android/data/com.famora.mobile/files/${shot}`, path.join(root, 'test-results', shot.replace(/^native-/, 'android-'))], {allowFailure: true, quiet: true});
+  if (/FAILURES!!!|INSTRUMENTATION_FAILED|Process crashed|INSTRUMENTATION_CODE: 0|shortMsg=/.test(result) || !/OK \(\d+ tests?\)/.test(result))
+    throw new Error('Android instrumentation did not pass.');
 } finally {
   // Keep disposable test credentials out of the emulator after the test.
   run(['shell', 'pm', 'clear', 'com.famora.mobile'], {allowFailure: true, quiet: true});

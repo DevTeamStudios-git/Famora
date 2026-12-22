@@ -5,6 +5,7 @@
 import {
   DEFAULT_POINTS,
   DEFAULT_TIME_LIMIT_SECONDS,
+  MIN_OPTIONS,
   type AccentColor,
   type QuestionType,
   type QuizLanguage,
@@ -170,6 +171,19 @@ export function moveItem<T>(list: readonly T[], from: number, to: number): T[] {
   const [item] = next.splice(from, 1);
   next.splice(target, 0, item);
   return next;
+}
+
+/**
+ * Leaves out answers nobody filled in, for builders that offer them as
+ * optional. Two answers always stay, and so does a blank one marked correct:
+ * the publish rules then report it instead of losing the author's choice.
+ */
+export function dropBlankOptions(question: EditorQuestion): EditorQuestion {
+  if (question.type === "TRUE_FALSE") return question;
+  const filled = (o: EditorOption) => o.isCorrect || o.text.trim() !== "";
+  let spare = MIN_OPTIONS - question.options.filter(filled).length;
+  const options = question.options.filter((o) => filled(o) || spare-- > 0);
+  return options.length === question.options.length ? question : { ...question, options };
 }
 
 export function toDraft(quiz: EditorQuiz): DraftQuiz {

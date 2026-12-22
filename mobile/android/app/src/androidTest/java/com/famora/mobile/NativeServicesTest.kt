@@ -36,6 +36,8 @@ class NativeServicesTest {
     device.takeScreenshot(File(context.getExternalFilesDir(null), "native-last.png"))
     device.dumpWindowHierarchy(File(context.getExternalFilesDir(null), "native-hierarchy.xml"))
     device.unfreezeRotation()
+    device.executeShellCommand("wm size reset")
+    device.executeShellCommand("settings delete secure show_ime_with_hard_keyboard")
   }
   private fun clickFresh(device: UiDevice, selector: BySelector) {
     val deadline = System.currentTimeMillis() + 15000
@@ -56,6 +58,8 @@ class NativeServicesTest {
     device.wakeUp()
     // The tests expect a phone held upright, whatever the emulator remembers.
     device.setOrientationNatural()
+    // Emulators hide the on-screen keyboard when the computer has one.
+    device.executeShellCommand("settings put secure show_ime_with_hard_keyboard 1")
     device.pressHome()
     // Only the debuggable test APK declares LAN access, for its isolated backend.
     if (Build.VERSION.SDK_INT >= 37) {
@@ -163,6 +167,18 @@ class NativeServicesTest {
     device.swipe(x, start.centerY(), x, end.centerY(), 60)
     device.waitForIdle()
   }
+  /** Writes an answer in the sheet its tile opens. */
+  private fun answer(device: UiDevice, letter: String, text: String) {
+    scrollTo("answer-$letter")
+    clickFresh(device, By.res("answer-$letter"))
+    assertTrue("The sheet for answer $letter should open", device.wait(Until.hasObject(By.res("answer-text")), 5000))
+    device.findObject(By.res("answer-text")).text = text
+    device.waitForIdle()
+  }
+  private fun closeSheet(device: UiDevice) {
+    clickFresh(device, By.res("sheet-done"))
+    assertTrue("The sheet should close", device.wait(Until.gone(By.res("sheet-done")), 5000))
+  }
   private fun evidence(device: UiDevice, name: String) {
     device.waitForIdle()
     Thread.sleep(500) // let React draw the latest input first
@@ -187,46 +203,109 @@ class NativeServicesTest {
     scrollTo("games-create")
     clickFresh(device, By.res("games-create"))
 
-    // Details.
-    assertTrue("The builder should open on the quiz details", device.wait(Until.hasObject(By.res("builder-title")), 20000))
+    // The overview: title, and what is left to fix.
+    assertTrue("The builder should open on the quiz overview", device.wait(Until.hasObject(By.res("builder-title")), 20000))
+    assertFalse("The builder should use the whole screen", device.hasObject(By.res("tab-more")))
     val title = "Android quiz ${System.currentTimeMillis()}"
     device.findObject(By.res("builder-title")).text = title
-    evidence(device, "native-builder-details.png")
+    evidence(device, "native-builder-overview.png")
+    clickFresh(device, By.res("builder-settings"))
+    assertTrue("The settings sheet should open", device.wait(Until.hasObject(By.text("New category")), 5000))
+    evidence(device, "native-builder-settings.png")
+    clickFresh(device, By.text("Close"))
 
-    // First question: prompt, four answers, B correct, 30 seconds.
-    clickFresh(device, By.res("builder-question-1"))
+    // Fix opens the first question: prompt, three of the answers, B correct, 30 seconds.
+    clickFresh(device, By.res("builder-fix"))
     assertTrue("The question editor should open", device.wait(Until.hasObject(By.res("question-prompt")), 10000))
+    evidence(device, "native-builder-empty-question.png")
+    // A tap opens the keyboard; everything still has to be reachable above it.
+    clickFresh(device, By.res("question-prompt"))
     device.findObject(By.res("question-prompt")).text = "Which planet is closest to the sun?"
-    for ((letter, answer) in listOf("A" to "Venus", "B" to "Mercury", "C" to "Mars", "D" to "Earth")) {
-      scrollTo("answer-$letter")
-      device.wait(Until.findObject(By.res("answer-$letter")), 5000).text = answer
+    assertTrue("The strip should make room for the keyboard", device.wait(Until.gone(By.res("builder-add")), 10000))
+    evidence(device, "native-builder-typing.png")
+    assertTrue("The question stays visible while typing", device.hasObject(By.res("question-prompt")))
+    device.pressBack() // closes the keyboard only
+    assertTrue("The strip should come back", device.wait(Until.hasObject(By.res("builder-add")), 5000))
+    assertTrue("The question should still be open", device.hasObject(By.res("question-prompt")))
+    answer(device, "A", "Venus")
+    val shown = System.currentTimeMillis() + 5000
+    while (!device.executeShellCommand("dumpsys input_method").contains("mInputShown=true")) {
+      assertTrue("The keyboard should open with the answer", System.currentTimeMillis() < shown)
+      Thread.sleep(200)
     }
-    scrollTo("answer-B-correct")
-    clickFresh(device, By.res("answer-B-correct"))
-    scrollTo("question-time-30")
+    Thread.sleep(500)
+    assertTrue("Next stays above the keyboard", device.hasObject(By.res("answer-next")))
+    evidence(device, "native-builder-answer.png")
+    clickFresh(device, By.res("answer-next"))
+    assertTrue("Next should move to answer B", device.wait(Until.hasObject(By.text("Answer B")), 5000))
+    device.findObject(By.res("answer-text")).text = "Mercury"
+    clickFresh(device, By.res("answer-correct"))
+    closeSheet(device)
+    answer(device, "C", "Mars")
+    closeSheet(device)
+    assertTrue("B should be ticked", device.wait(Until.hasObject(By.res("answer-B-correct").checked(true)), 5000))
+    scrollTo("question-time")
+    clickFresh(device, By.res("question-time"))
     clickFresh(device, By.res("question-time-30"))
-    scrollTo("answer-A")
+    evidence(device, "native-builder-time.png")
+    closeSheet(device)
     evidence(device, "native-builder-question.png")
+    clickFresh(device, By.res("question-menu"))
+    assertTrue("The menu should open", device.wait(Until.hasObject(By.res("builder-preview")), 5000))
+    evidence(device, "native-builder-menu.png")
 
     // What players will see.
-    scrollTo("builder-preview")
     clickFresh(device, By.res("builder-preview"))
-    assertTrue("The participant preview should open", device.wait(Until.hasObject(By.res("builder-preview").desc("Back to editing")), 10000))
-    assertTrue("The preview shows the question", device.wait(Until.hasObject(By.text("Which planet is closest to the sun?")), 5000))
+    assertTrue("The participant preview should open", device.wait(Until.hasObject(By.text("Worth up to 1000 points")), 10000))
+    assertTrue("The preview shows the question", device.hasObject(By.text("Which planet is closest to the sun?")))
     evidence(device, "native-builder-preview.png")
-    scrollTo("builder-preview")
-    clickFresh(device, By.res("builder-preview"))
+    clickFresh(device, By.text("Close"))
 
-    // Two more questions, then reorder all three by dragging, down and up.
+    // Two more questions from the strip, then reorder all three by dragging, down and up.
     for (prompt in listOf("The Sun is a star.", "Venus is a planet.")) {
-      scrollTo("builder-add")
       clickFresh(device, By.res("builder-add"))
-      scrollTo("question-type-TRUE_FALSE")
-      clickFresh(device, By.res("question-type-TRUE_FALSE"))
-      scrollTo("question-prompt")
-      device.wait(Until.findObject(By.res("question-prompt")), 5000).text = prompt
+      clickFresh(device, By.res("add-TRUE_FALSE"))
+      assertTrue("The new question should open empty", device.wait(Until.hasObject(By.res("question-prompt").text("What would you like to ask?")), 5000))
+      device.findObject(By.res("question-prompt")).text = prompt
       device.waitForIdle()
     }
+    evidence(device, "native-builder-true-false.png")
+
+    // On its side, and as large as a tablet, both screens stay usable.
+    fun bothScreens(name: String) {
+      Thread.sleep(2500)
+      assertTrue("$name: the question editor", device.wait(Until.hasObject(By.res("question-done")), 10000))
+      assertTrue("$name: the time limit", device.hasObject(By.res("question-time")))
+      evidence(device, "native-builder-question-$name.png")
+      clickFresh(device, By.res("question-done"))
+      assertTrue("$name: the overview", device.wait(Until.hasObject(By.res("builder-save")), 10000))
+      assertTrue("$name: Add question stays in reach", device.hasObject(By.res("builder-add")))
+      evidence(device, "native-builder-overview-$name.png")
+      scrollTo("overview-question-1")
+      clickFresh(device, By.res("overview-question-1"))
+    }
+    device.setOrientationLeft()
+    bothScreens("landscape")
+    scrollTo("answer-A")
+    clickFresh(device, By.res("answer-A"))
+    assertTrue("landscape: the answer sheet", device.wait(Until.hasObject(By.res("answer-text")), 10000))
+    Thread.sleep(1500)
+    evidence(device, "native-builder-answer-landscape.png")
+    closeSheet(device)
+    device.setOrientationNatural()
+    device.executeShellCommand("wm size 2100x3360") // 800 x 1280 dp at the emulator's density
+    bothScreens("tablet")
+    device.executeShellCommand("wm size reset")
+    val night = if (device.executeShellCommand("cmd uimode night").contains("yes")) "yes" else "no"
+    try {
+      device.executeShellCommand("cmd uimode night yes")
+      bothScreens("dark")
+    } finally { device.executeShellCommand("cmd uimode night $night") }
+    Thread.sleep(2500)
+
+    // Back leads to the overview, where the list can be reordered.
+    device.pressBack()
+    assertTrue("Back should return to the overview", device.wait(Until.hasObject(By.res("builder-save")), 10000))
     scrollTo("builder-reorder")
     clickFresh(device, By.res("builder-reorder"))
     assertTrue("The reorder sheet should open", device.wait(Until.hasObject(By.res("reorder-row-3")), 10000))
@@ -237,8 +316,11 @@ class NativeServicesTest {
     assertTrue("Dragging up should move it to the middle", device.wait(Until.hasObject(By.res("reorder-row-2").desc(Pattern.compile(".*closest to the sun.*"))), 5000))
     evidence(device, "native-builder-reorder.png")
     clickFresh(device, By.res("reorder-done"))
+    Thread.sleep(800)
+    evidence(device, "native-builder-list.png")
 
-    // Publish.
+    // Publish. The fourth answer, optional and left blank, doesn't stand in the way.
+    scrollTo("builder-publish")
     clickFresh(device, By.res("builder-publish"))
     assertTrue("Publishing should confirm", device.wait(Until.hasObject(By.text("Published")), 30000))
     evidence(device, "native-builder-published.png")
@@ -269,6 +351,7 @@ class NativeServicesTest {
     assertTrue("Back should return to the Playroom", device.wait(Until.hasObject(By.res("games-join")), 15000))
     scrollTo("games-library")
     clickFresh(device, By.res("games-library"))
+    assertTrue("The library should open", device.wait(Until.hasObject(By.res("library-create")), 15000))
     assertTrue("The new quiz should be in the library", device.wait(Until.hasObject(By.text(title)), 20000))
     evidence(device, "native-library.png")
   }
