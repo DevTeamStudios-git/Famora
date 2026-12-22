@@ -5,7 +5,7 @@ import { SectionHeader } from "@/components/core/page-header";
 import { ActiveGamesList, RecentGamesList } from "@/components/games/game-history";
 import { PlayroomUnavailable } from "@/components/games/playroom-unavailable";
 import { QuizCard } from "@/components/games/quiz-card";
-import { HeroIllustration, QuizoraMark, categoryStyle } from "@/components/games/visuals";
+import { HeroIllustration, QuizoraMark, categoryStyle, quizAccent } from "@/components/games/visuals";
 import { hasPermission } from "@/lib/authorization/authorization";
 import { GameError, requireGameAccess } from "@/server/games/access";
 import {
@@ -187,12 +187,12 @@ export default async function PlayroomPage() {
               ...categories.builtIn.map((c) => ({ key: c.key, label: c.label })),
               ...categories.custom.map((c) => ({ key: c.name, label: c.name })),
             ].map((category) => {
-              const { icon: Icon, accent } = categoryStyle(category.key);
+              const { icon: Icon } = categoryStyle(category.key);
               return (
                 <li key={category.key}>
                   <Link
                     href={`/games/library?category=${encodeURIComponent(category.key)}`}
-                    data-accent={accent}
+                    data-accent={quizAccent(category.key, null)}
                     className="inline-flex h-9 items-center gap-2 rounded-full border border-border bg-card pl-2 pr-3 text-[13px] hover:border-[var(--pa)]"
                   >
                     <span className="flex size-6 items-center justify-center rounded-full bg-[var(--pa-soft)] text-[var(--pa)]">

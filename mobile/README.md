@@ -33,7 +33,7 @@ For a standalone debug build suitable for instrumentation:
 npm run android:apk:debug
 ```
 
-Native device tests require a running emulator or connected Android development device (on an emulator with little free storage, build only its architecture: `FAMORA_ANDROID_ARCHS=x86_64`; the signed-in tests expect portrait orientation):
+Native device tests require a running emulator or connected Android development device (on an emulator with little free storage, build only its architecture: `FAMORA_ANDROID_ARCHS=x86_64`):
 
 ```powershell
 node scripts/android-apk.mjs --debug --instrumentation

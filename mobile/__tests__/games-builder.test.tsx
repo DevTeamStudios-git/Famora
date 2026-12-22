@@ -45,7 +45,7 @@ jest.mock('react-native-safe-area-context', () => ({
   SafeAreaView: jest.requireActual('react-native').View,
 }));
 
-import { QuizBuilder } from '../src/games/builder';
+import { QuizBuilder, dropIndex } from '../src/games/builder';
 import { QuizLibrary, QuizPage } from '../src/games/library';
 
 type View = ReactTestRenderer.ReactTestRenderer;
@@ -63,7 +63,11 @@ const type = async (view: View, id: string, text: string) => {
   if (!input) throw new Error(`No input ${id}`);
   await ReactTestRenderer.act(async () => input.props.onChangeText(text));
 };
-const flush = () => ReactTestRenderer.act(async () => {});
+// Long enough for the library's zero-delay load timer.
+const flush = () =>
+  ReactTestRenderer.act(async () => {
+    await new Promise<void>(resolve => setTimeout(resolve, 20));
+  });
 const mounted: View[] = [];
 const mount = async (element: React.ReactElement) => {
   let view!: View;
@@ -143,6 +147,27 @@ describe('quiz library', () => {
     expect(navigate).toHaveBeenCalledWith({ name: 'game-quiz', id: 'q2' });
     await press(view, 'library-create');
     expect(navigate).toHaveBeenCalledWith({ name: 'game-quiz-edit' });
+  });
+});
+
+describe('custom categories', () => {
+  it('removes one I may delete, after asking', async () => {
+    mockLibrary.mockResolvedValue({ items: [quizCard()] });
+    mockGameAction.mockResolvedValue({ id: 'c1' });
+    const view = await mount(<QuizLibrary navigate={jest.fn()} />);
+    await flush();
+    expect(byTestId(view, 'library-remove-category')).toBeUndefined();
+    const chip = view.root.findAll(
+      node => node.props.accessibilityLabel === 'Cousins' && typeof node.props.onPress === 'function',
+    )[0];
+    await ReactTestRenderer.act(async () => chip.props.onPress());
+    await press(view, 'library-remove-category');
+    expect(mockGameAction).not.toHaveBeenCalled();
+    mockCategories.mockResolvedValue({ ...CATEGORIES, custom: [] });
+    const buttons = (Alert.alert as jest.Mock).mock.calls.at(-1)[2];
+    await ReactTestRenderer.act(async () => buttons[1].onPress());
+    expect(mockGameAction).toHaveBeenCalledWith('game-category-delete', 'c1');
+    expect(texts(view)).not.toContain('Cousins');
   });
 });
 
@@ -329,5 +354,66 @@ describe('quiz builder', () => {
     const [, , draft, intent] = mockGameAction.mock.calls[0];
     expect(intent).toBe('draft');
     expect(draft.questions.map((q: { prompt: string }) => q.prompt)).toEqual(['Second', 'First']);
+  });
+
+  it('drops a dragged row where the finger lifts, inside the list', () => {
+    expect(dropIndex(0, 20, 3)).toBe(0);
+    expect(dropIndex(0, 130, 3)).toBe(2);
+    expect(dropIndex(2, -70, 3)).toBe(1);
+    expect(dropIndex(1, 900, 3)).toBe(2);
+    expect(dropIndex(1, -900, 3)).toBe(0);
+  });
+
+  it('moves a published quiz to drafts, and never offers to save it while broken', async () => {
+    mockEdit.mockResolvedValue({
+      ...quizCard({ canEdit: true, canManage: true }),
+      includesAnswers: true,
+      images: {},
+      questions: [
+        {
+          id: 'x1',
+          type: 'TRUE_FALSE',
+          prompt: 'The Sun is a star.',
+          explanation: null,
+          imagePath: null,
+          timeLimitSeconds: 20,
+          points: 1000,
+          position: 0,
+          options: [
+            { id: 'o1', text: 'True', position: 0, isCorrect: true },
+            { id: 'o2', text: 'False', position: 1, isCorrect: false },
+          ],
+        },
+      ],
+    });
+    mockGameAction.mockResolvedValue({ id: 'q1', status: 'DRAFT', questionIds: ['x1'] });
+    const setBackGuard = jest.fn();
+    const view = await mount(<QuizBuilder id="q1" setBackGuard={setBackGuard} />);
+    await flush();
+    expect(byTestId(view, 'builder-sharing')).toBeDefined();
+    const choices = () => {
+      setBackGuard.mock.calls.at(-1)[0](jest.fn());
+      return (Alert.alert as jest.Mock).mock.calls.at(-1)[2].map((b: { text: string }) => b.text);
+    };
+    await type(view, 'question-prompt', 'The Sun is a star!');
+    expect(choices()).toEqual(['Keep editing', 'Discard changes', 'Save and leave']);
+    await type(view, 'question-prompt', '');
+    expect(choices()).toEqual(['Keep editing', 'Discard changes']);
+    expect(texts(view)).toContain('Unsaved — fix issues to keep it published');
+
+    await press(view, 'builder-unpublish');
+    expect(mockGameAction.mock.calls[0][0]).toBe('game-quiz-update');
+    expect(mockGameAction.mock.calls[0][3]).toBe('draft');
+    await flush();
+    expect(byTestId(view, 'builder-unpublish')).toBeUndefined();
+  });
+
+  it('marks the right answer in the preview', async () => {
+    const view = await mount(<QuizBuilder setBackGuard={jest.fn()} />);
+    await flush();
+    await press(view, 'builder-preview');
+    expect(
+      view.root.findAllByType(Text).filter(node => node.props.accessibilityLabel === 'Correct answer'),
+    ).toHaveLength(1);
   });
 });

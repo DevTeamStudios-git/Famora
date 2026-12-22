@@ -1,6 +1,6 @@
 import { memo } from "react";
 
-import { AVATAR_VIEWBOX, avatarLayers, type AvatarConfig, type AvatarShape, type AvatarVariant } from "@/lib/games/avatar";
+import { AVATAR_VIEWBOX, avatarLayers, type AvatarConfig, type AvatarShape, type AvatarVariant, type AvatarView } from "@/lib/games/avatar";
 import { cn } from "@/lib/utils";
 
 function Shape({ shape }: { shape: AvatarShape }) {
@@ -32,12 +32,14 @@ function Shape({ shape }: { shape: AvatarShape }) {
 export const QuizAvatar = memo(function QuizAvatar({
   avatar,
   variant = "bust",
+  view = "front",
   size,
   title,
   className,
 }: {
   avatar: AvatarConfig;
   variant?: AvatarVariant;
+  view?: AvatarView;
   /** Width in px; the height follows the variant's proportions. */
   size?: number;
   /** Accessible name; decorative (hidden) when omitted. */
@@ -55,7 +57,7 @@ export const QuizAvatar = memo(function QuizAvatar({
       aria-label={title}
       aria-hidden={title ? undefined : true}
     >
-      {avatarLayers(avatar, variant).map((shape, i) => (
+      {avatarLayers(avatar, variant, view).map((shape, i) => (
         <Shape key={i} shape={shape} />
       ))}
     </svg>

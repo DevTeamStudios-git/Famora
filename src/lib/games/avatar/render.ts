@@ -21,6 +21,8 @@ export type AvatarShape =
   | { kind: "rect"; x: number; y: number; width: number; height: number; rx?: number; fill?: string; stroke?: string; strokeWidth?: number; opacity?: number };
 
 export type AvatarVariant = "full" | "bust";
+/** Seen from the front, or turned a little to the side (three-quarter). */
+export type AvatarView = "front" | "turned";
 
 /** viewBox for each variant: the whole character, or head and shoulders. */
 export const AVATAR_VIEWBOX: Record<AvatarVariant, string> = {
@@ -46,6 +48,62 @@ export function shade(hex: string, amount: number): string {
   const b = channel(n & 255);
   return `#${((1 << 24) | (r << 16) | (g << 8) | b).toString(16).slice(1)}`;
 }
+
+// --- The turned view -------------------------------------------------------
+// The character turns towards the viewer's left. Rather than drawing every
+// part twice, the front shapes slide around the head (or body) as if they
+// were painted on a ball: most in the middle, not at all at the outline.
+
+type Ball = { cx: number; rx: number; cy?: number; ry?: number; turn: number };
+const HEAD: Ball = { cx: 100, rx: 46, cy: 80, ry: 56, turn: 12 };
+const PATH_POINT = /(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/g;
+const round = (n: number) => Math.round(n * 10) / 10;
+
+function slide(x: number, y: number, ball: Ball): number {
+  const u = (x - ball.cx) / ball.rx;
+  if (Math.abs(u) >= 1) return x;
+  const v = ball.cy === undefined || !ball.ry ? 0 : (y - ball.cy) / ball.ry;
+  return round(x - ball.turn * (1 - u * u) * Math.sqrt(Math.max(0, 1 - v * v)));
+}
+
+function turnShape(shape: AvatarShape, ball: Ball): AvatarShape {
+  switch (shape.kind) {
+    case "path":
+      return { ...shape, d: shape.d.replace(PATH_POINT, (_, x: string, y: string) => `${slide(Number(x), Number(y), ball)},${y}`) };
+    case "rect": {
+      const middle = shape.y + shape.height / 2;
+      const x = slide(shape.x, middle, ball);
+      return { ...shape, x, width: round(slide(shape.x + shape.width, middle, ball) - x) };
+    }
+    case "circle":
+    case "ellipse": {
+      const rx = shape.kind === "circle" ? shape.r : shape.rx;
+      const ry = shape.kind === "circle" ? shape.r : shape.ry;
+      // The far side gets narrower and the near side wider.
+      const u = Math.max(-1, Math.min(1, (shape.cx - ball.cx) / ball.rx));
+      const { fill, stroke, strokeWidth, opacity } = shape;
+      return {
+        kind: "ellipse",
+        cx: slide(shape.cx, shape.cy, ball),
+        cy: shape.cy,
+        rx: round(rx * (1 + ((2 * u * ball.turn) / ball.rx) * (1 - u * u))),
+        ry,
+        ...(fill ? { fill } : {}),
+        ...(stroke ? { stroke, strokeWidth } : {}),
+        ...(opacity === undefined ? {} : { opacity }),
+      };
+    }
+  }
+}
+const turnAll = (shapes: AvatarShape[], ball: Ball) => shapes.map((shape) => turnShape(shape, ball));
+const moveX = (shapes: AvatarShape[], dx: number): AvatarShape[] =>
+  shapes.map((shape) =>
+    shape.kind === "path"
+      ? { ...shape, d: shape.d.replace(PATH_POINT, (_, x: string, y: string) => `${round(Number(x) + dx)},${y}`) }
+      : shape.kind === "rect"
+        ? { ...shape, x: round(shape.x + dx) }
+        : { ...shape, cx: round(shape.cx + dx) },
+  );
 
 const hexOf = (list: readonly { id: string; hex: string }[], id: string, fallback: string) =>
   list.find((item) => item.id === id)?.hex ?? fallback;
@@ -115,7 +173,8 @@ function arms(f: Frame, skin: string, sleeve: string | null, sleeveLength: numbe
   return shapes;
 }
 
-function top(c: AvatarConfig, f: Frame, skin: string): AvatarShape[] {
+/** The top: arms (left, then right, half the list each) and the torso. */
+function top(c: AvatarConfig, f: Frame, skin: string): { arms: AvatarShape[]; torso: AvatarShape[] } {
   const color = hexOf(OUTFIT_COLORS, c.topColor, "#3f74d6");
   const dark = shade(color, -0.22);
   const torso = torsoPath(f);
@@ -126,15 +185,13 @@ function top(c: AvatarConfig, f: Frame, skin: string): AvatarShape[] {
   };
   switch (c.top) {
     case "tshirt":
-      return [
-        ...arms(f, skin, color, 20),
+      return { arms: arms(f, skin, color, 20), torso: [
         { kind: "path", d: torso, fill: color },
         neckline,
         { kind: "path", d: `M90,${TORSO_TOP} Q100,${TORSO_TOP + 12} 110,${TORSO_TOP}`, stroke: dark, strokeWidth: 3 },
-      ];
+      ] };
     case "hoodie":
-      return [
-        ...arms(f, skin, color, 54),
+      return { arms: arms(f, skin, color, 54), torso: [
         // Hood resting behind the neck.
         { kind: "path", d: `M80,${TORSO_TOP + 2} Q100,${TORSO_TOP - 12} 120,${TORSO_TOP + 2} Q100,${TORSO_TOP + 18} 80,${TORSO_TOP + 2} Z`, fill: dark },
         { kind: "path", d: torso, fill: color },
@@ -142,31 +199,29 @@ function top(c: AvatarConfig, f: Frame, skin: string): AvatarShape[] {
         // Strings and the front pocket.
         { kind: "path", d: `M95,${TORSO_TOP + 9} L94,${TORSO_TOP + 28} M105,${TORSO_TOP + 9} L106,${TORSO_TOP + 28}`, stroke: shade(color, 0.6), strokeWidth: 2.5 },
         { kind: "path", d: `M80,${TORSO_BOTTOM - 26} L120,${TORSO_BOTTOM - 26} L126,${TORSO_BOTTOM - 8} L74,${TORSO_BOTTOM - 8} Z`, fill: dark, opacity: 0.55 },
-      ];
+      ] };
     case "jacket":
-      return [
-        ...arms(f, skin, color, 54),
+      return { arms: arms(f, skin, color, 54), torso: [
         { kind: "path", d: torso, fill: color },
         // Light shirt showing down the middle, with lapels.
         { kind: "path", d: `M90,${TORSO_TOP} L110,${TORSO_TOP} L106,${TORSO_BOTTOM} L94,${TORSO_BOTTOM} Z`, fill: "#f3efe8" },
         neckline,
         { kind: "path", d: `M90,${TORSO_TOP} L99,${TORSO_TOP + 30} L94,${TORSO_BOTTOM} M110,${TORSO_TOP} L101,${TORSO_TOP + 30} L106,${TORSO_BOTTOM}`, stroke: dark, strokeWidth: 3 },
         { kind: "circle", cx: 100 + f.shoulder - 14, cy: TORSO_TOP + 26, r: 2.5, fill: dark },
-      ];
+      ] };
     case "sweater":
     default:
-      return [
-        ...arms(f, skin, color, 54),
+      return { arms: arms(f, skin, color, 54), torso: [
         { kind: "path", d: torso, fill: color },
         // Ribbed hem and a rolled collar.
         { kind: "rect", x: 100 - f.hip, y: TORSO_BOTTOM - 10, width: f.hip * 2, height: 10, fill: dark },
         { kind: "path", d: `M86,${TORSO_TOP - 1} Q100,${TORSO_TOP + 16} 114,${TORSO_TOP - 1}`, stroke: dark, strokeWidth: 7 },
         { kind: "path", d: `M76,${TORSO_TOP + 34} L124,${TORSO_TOP + 34}`, stroke: shade(color, 0.35), strokeWidth: 4, opacity: 0.8 },
-      ];
+      ] };
   }
 }
 
-function head(c: AvatarConfig, skin: string): AvatarShape[] {
+function head(c: AvatarConfig, skin: string, view: AvatarView): AvatarShape[] {
   const shapes: AvatarShape[] = [
     { kind: "rect", x: 91, y: 108, width: 18, height: 20, rx: 6, fill: shade(skin, -0.12) },
   ];
@@ -177,13 +232,19 @@ function head(c: AvatarConfig, skin: string): AvatarShape[] {
         { kind: "circle", cx, cy: 44, r: 15, fill: skin },
         { kind: "circle", cx, cy: 44, r: 8, fill: shade(skin, -0.18) },
       );
-  else
+  else if (view === "front")
     for (const cx of [57, 143])
       shapes.push(
         { kind: "ellipse", cx, cy: 86, rx: 8, ry: 10, fill: skin },
         { kind: "ellipse", cx, cy: 86, rx: 4, ry: 5, fill: shade(skin, -0.15) },
       );
   shapes.push({ kind: "ellipse", cx: 100, cy: 80, rx: 44, ry: 46, fill: skin });
+  // Turned, only the near ear shows, in front of the head.
+  if (view === "turned" && c.body !== "buddy")
+    shapes.push(
+      { kind: "ellipse", cx: 136, cy: 86, rx: 8, ry: 10, fill: shade(skin, -0.07) },
+      { kind: "ellipse", cx: 136, cy: 86, rx: 4, ry: 5, fill: shade(skin, -0.2) },
+    );
   return shapes;
 }
 
@@ -381,28 +442,70 @@ function accessory(c: AvatarConfig, f: Frame): AvatarShape[] {
   }
 }
 
+/** What the turned view draws differently from the front one. */
+function turnedAccessory(c: AvatarConfig, frame: Frame, body: Ball): AvatarShape[] {
+  switch (c.accessory) {
+    case "glasses":
+    case "shades":
+      return [
+        // The arm reaching back to the ear.
+        { kind: "path", d: "M119,84 L134,82", stroke: INK, strokeWidth: 3 },
+        ...turnAll(accessory(c, frame), HEAD),
+      ];
+    case "headphones":
+      return [
+        { kind: "path", d: "M55,84 C50,26 146,26 138,84", stroke: "#2f3542", strokeWidth: 7 },
+        { kind: "rect", x: 50, y: 76, width: 8, height: 24, rx: 4, fill: "#2f3542" },
+        { kind: "rect", x: 127, y: 72, width: 20, height: 30, rx: 9, fill: "#2f3542" },
+        { kind: "rect", x: 131, y: 77, width: 12, height: 20, rx: 6, fill: "#d8463c" },
+      ];
+    default:
+      return turnAll(accessory(c, frame), body);
+  }
+}
+
 /** The avatar's shapes, back to front. */
-export function avatarLayers(c: AvatarConfig, variant: AvatarVariant = "full"): AvatarShape[] {
-  const frame = FRAMES[c.body] ?? FRAMES.classic;
+export function avatarLayers(
+  c: AvatarConfig,
+  variant: AvatarVariant = "full",
+  view: AvatarView = "front",
+): AvatarShape[] {
+  const turned = view === "turned";
+  const base = FRAMES[c.body] ?? FRAMES.classic;
+  const frame = turned ? { ...base, shoulder: base.shoulder * 0.92, hip: base.hip * 0.94 } : base;
   const skin = hexOf(SKINS, c.skin, "#efc6a0");
   const hair = hexOf(HAIR_COLORS, c.hairColor, INK);
   const buddy = c.body === "buddy";
+  const body: Ball = { cx: 100, rx: Math.max(frame.shoulder, frame.hip), turn: 6 };
+  const onHead = (shapes: AvatarShape[]) => (turned ? turnAll(shapes, HEAD) : shapes);
+  const onBody = (shapes: AvatarShape[]) => (turned ? turnAll(shapes, body) : shapes);
+
+  const outfit = top(c, frame, skin);
+  const half = outfit.arms.length / 2;
+  const torso: AvatarShape[] = [
+    ...outfit.torso,
+    ...(buddy ? [{ kind: "ellipse", cx: 100, cy: TORSO_BOTTOM - 22, rx: frame.hip - 12, ry: 16, fill: shade(skin, 0.35), opacity: 0.9 } as AvatarShape] : []),
+  ];
   return [
     ...(variant === "full" ? [{ kind: "ellipse", cx: 100, cy: 232, rx: 62, ry: 7, fill: "#1f2b3d", opacity: 0.1 } as AvatarShape] : []),
     ...backHair(c, hair),
     ...(buddy ? [{ kind: "path", d: "M126,182 C150,178 156,160 146,150 C150,166 140,174 124,172 Z", fill: shade(skin, -0.12) } as AvatarShape] : []),
-    ...legs(frame, buddy, skin),
-    ...top(c, frame, skin),
-    ...(buddy ? [{ kind: "ellipse", cx: 100, cy: TORSO_BOTTOM - 22, rx: frame.hip - 12, ry: 16, fill: shade(skin, 0.35), opacity: 0.9 } as AvatarShape] : []),
-    ...head(c, skin),
-    { kind: "circle", cx: 74, cy: 99, r: 6, fill: "#f08a7a", opacity: 0.3 },
-    { kind: "circle", cx: 126, cy: 99, r: 6, fill: "#f08a7a", opacity: 0.3 },
-    ...brows(c),
-    ...eyes(c),
-    ...mouth(c),
-    ...frontHair(c, hair),
-    ...headwear(c),
-    ...accessory(c, frame),
+    ...(turned ? moveX(legs(frame, buddy, skin), -2) : legs(frame, buddy, skin)),
+    // Turned, the near arm hangs in front of the body and the far one behind.
+    ...(turned
+      ? [...moveX(outfit.arms.slice(0, half), 3), ...onBody(torso), ...moveX(outfit.arms.slice(half), -6)]
+      : [...outfit.arms, ...torso]),
+    ...head(c, skin, view),
+    ...onHead([
+      { kind: "circle", cx: 74, cy: 99, r: 6, fill: "#f08a7a", opacity: 0.3 },
+      { kind: "circle", cx: 126, cy: 99, r: 6, fill: "#f08a7a", opacity: 0.3 },
+      ...brows(c),
+      ...eyes(c),
+      ...mouth(c),
+      ...frontHair(c, hair),
+      ...headwear(c),
+    ]),
+    ...(turned ? turnedAccessory(c, frame, body) : accessory(c, frame)),
   ];
 }
 

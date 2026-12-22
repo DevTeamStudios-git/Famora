@@ -10,6 +10,7 @@ import {
   withChoice,
   type AvatarConfig,
   type AvatarField,
+  type AvatarView,
 } from '../avatar';
 import { t } from '../i18n';
 import { Button, Icon, Label, Toggle, radius, usePalette } from '../ui';
@@ -51,6 +52,7 @@ export function AvatarEditor({
   const [avatar, setAvatar] = useState<AvatarConfig>(initial ?? DEFAULT_AVATAR);
   const [history, setHistory] = useState<AvatarConfig[]>([]);
   const [category, setCategory] = useState<string>(AVATAR_CATEGORIES[0].id);
+  const [view, setView] = useState<AvatarView>('front');
   const [save, setSave] = useState(allowSave && defaultSave);
 
   const change = (next: AvatarConfig) => {
@@ -86,11 +88,24 @@ export function AvatarEditor({
         <QuizAvatar
           avatar={avatar}
           variant="full"
+          view={view}
           size={wide ? 200 : 150}
           label={t('Your character')}
         />
       </View>
-      <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
+      <View
+        style={{
+          flexDirection: 'row',
+          gap: 8,
+          flexWrap: 'wrap',
+          justifyContent: 'center',
+        }}
+      >
+        <SmallButton
+          label={view === 'front' ? t('Side view') : t('Front view')}
+          testID="avatar-turn"
+          onPress={() => setView(view === 'front' ? 'turned' : 'front')}
+        />
         <SmallButton label={t('Randomize')} onPress={() => change(randomAvatar())} />
         <SmallButton label={t('Undo')} onPress={undo} disabled={!history.length} />
         <SmallButton
@@ -271,16 +286,19 @@ function SmallButton({
   label,
   onPress,
   disabled,
+  testID,
 }: {
   label: string;
   onPress: () => void;
   disabled?: boolean;
+  testID?: string;
 }) {
   const c = usePalette();
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityState={{ disabled }}
+      testID={testID}
       disabled={disabled}
       onPress={onPress}
       style={({ pressed }) => ({

@@ -16,43 +16,34 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
-import { ACCENT_COLORS, type AccentColor } from "@/lib/games/constants";
+import { categoryHash, quizAccent } from "@/lib/games/builder/limits";
+import type { AccentColor } from "@/lib/games/constants";
 import { cn } from "@/lib/utils";
 
-const CATEGORY_STYLE: Record<string, { icon: LucideIcon; accent: AccentColor; motif: Motif }> = {
-  FAMILY_KNOWLEDGE: { icon: Users, accent: "coral", motif: "rings" },
-  GENERAL_KNOWLEDGE: { icon: Lightbulb, accent: "amber", motif: "dots" },
-  GEOGRAPHY: { icon: Globe2, accent: "teal", motif: "contours" },
-  SCIENCE: { icon: FlaskConical, accent: "blue", motif: "grid" },
-  HISTORY: { icon: Landmark, accent: "amber", motif: "stripes" },
-  ENTERTAINMENT: { icon: Clapperboard, accent: "violet", motif: "dots" },
-  SPORTS: { icon: Trophy, accent: "green", motif: "stripes" },
-  MUSIC: { icon: Music, accent: "violet", motif: "waves" },
-  FOOD: { icon: UtensilsCrossed, accent: "coral", motif: "grid" },
-  FAMILY_MEMORIES: { icon: Camera, accent: "teal", motif: "rings" },
+const CATEGORY_STYLE: Record<string, { icon: LucideIcon; motif: Motif }> = {
+  FAMILY_KNOWLEDGE: { icon: Users, motif: "rings" },
+  GENERAL_KNOWLEDGE: { icon: Lightbulb, motif: "dots" },
+  GEOGRAPHY: { icon: Globe2, motif: "contours" },
+  SCIENCE: { icon: FlaskConical, motif: "grid" },
+  HISTORY: { icon: Landmark, motif: "stripes" },
+  ENTERTAINMENT: { icon: Clapperboard, motif: "dots" },
+  SPORTS: { icon: Trophy, motif: "stripes" },
+  MUSIC: { icon: Music, motif: "waves" },
+  FOOD: { icon: UtensilsCrossed, motif: "grid" },
+  FAMILY_MEMORIES: { icon: Camera, motif: "rings" },
 };
 
 type Motif = "rings" | "dots" | "contours" | "grid" | "stripes" | "waves";
-
-function hash(value: string) {
-  let h = 0;
-  for (const ch of value) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
-  return h;
-}
 
 export function categoryStyle(category: string) {
   const known = CATEGORY_STYLE[category];
   if (known) return known;
   const motifs: Motif[] = ["rings", "dots", "contours", "grid", "stripes", "waves"];
-  const h = hash(category);
-  return { icon: Shapes, accent: ACCENT_COLORS[h % ACCENT_COLORS.length], motif: motifs[h % motifs.length] };
+  const h = categoryHash(category);
+  return { icon: Shapes, motif: motifs[h % motifs.length] };
 }
 
-export function quizAccent(category: string, accentColor: string | null): AccentColor {
-  return (ACCENT_COLORS as readonly string[]).includes(accentColor ?? "")
-    ? (accentColor as AccentColor)
-    : categoryStyle(category).accent;
-}
+export { quizAccent };
 
 /** Quizora wordmark: a four-quadrant "turn dial" plus the name. */
 export function QuizoraMark({ className, compact = false }: { className?: string; compact?: boolean }) {

@@ -5,12 +5,12 @@ import {
   Modal,
   PanResponder,
   Pressable,
-  SafeAreaView,
   ScrollView,
   Text,
   TextInput,
   View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { ApiError, useClient } from '../client';
 import {
   ACCENT_COLORS,
@@ -37,6 +37,7 @@ import {
   newQuestion,
   optionCountRange,
   publishIssues,
+  quizAccent,
   removeOption,
   toDraft,
   translateIssue,
@@ -62,7 +63,7 @@ import {
   usePalette,
 } from '../ui';
 import { QuizIcon } from './icons';
-import { Chip, IconAction, accentOf, categoryOptions } from './library';
+import { Chip, IconAction, SharingSheet, accentOf, categoryOptions } from './library';
 import { ANSWER_ACCENTS, useLayout, usePlay } from './theme';
 
 type Status = 'DRAFT' | 'PUBLISHED';
@@ -141,7 +142,7 @@ export function QuizBuilder({
 }) {
   const { games, gameAction } = useClient();
   const c = usePalette();
-  const { wide } = useLayout();
+  const { wide, height } = useLayout();
   const [quizId, setQuizId] = useState<string | null>(id ?? null);
   const [quiz, setQuiz] = useState<EditorQuiz | null>(id ? null : blankQuiz());
   const [status, setStatus] = useState<Status>('DRAFT');
@@ -152,6 +153,9 @@ export function QuizBuilder({
   const [save, setSave] = useState<SaveState>({ kind: 'idle' });
   const [showIssues, setShowIssues] = useState(false);
   const [reordering, setReordering] = useState(false);
+  const [sharing, setSharing] = useState(false);
+  // Whoever creates a quiz may always share it.
+  const [canManage, setCanManage] = useState(!id);
   const [loadError, setLoadError] = useState('');
   const revision = useRef(0);
   const saving = useRef(false);
@@ -167,6 +171,7 @@ export function QuizBuilder({
         const editor = editorFromQuiz(loaded);
         setQuiz(editor);
         setStatus(loaded.status === 'PUBLISHED' ? 'PUBLISHED' : 'DRAFT');
+        setCanManage(!!loaded.canManage);
         setSelected(editor.questions[0]?.key ?? 'details');
       }
       setLoadError('');
@@ -257,23 +262,33 @@ export function QuizBuilder({
       setBackGuard(null);
       return;
     }
+    // A published quiz can't be saved while it has problems.
+    const savable = status !== 'PUBLISHED' || !issues.length;
     setBackGuard(proceed => {
       Alert.alert(
         t('Leave without saving?'),
-        t('Your latest changes are not saved yet.'),
+        savable
+          ? t('Your latest changes are not saved yet.')
+          : t("Your latest edits can't be saved while the quiz has problems, so they will be lost."),
         [
           { text: t('Keep editing'), style: 'cancel' },
           { text: t('Discard changes'), style: 'destructive', onPress: proceed },
-          {
-            text: t('Save and leave'),
-            onPress: () =>
-              void persist(status === 'PUBLISHED' ? 'save' : 'draft').then(ok => ok && proceed()),
-          },
+          ...(savable
+            ? [
+                {
+                  text: t('Save and leave'),
+                  onPress: () =>
+                    void persist(status === 'PUBLISHED' ? 'save' : 'draft').then(
+                      ok => ok && proceed(),
+                    ),
+                },
+              ]
+            : []),
         ],
       );
       return true;
     });
-  }, [dirty, persist, setBackGuard, status]);
+  }, [dirty, issues.length, persist, setBackGuard, status]);
   useEffect(() => () => setBackGuard(null), [setBackGuard]);
 
   const publish = async () => {
@@ -351,12 +366,44 @@ export function QuizBuilder({
   const move = (from: number, to: number) =>
     update(current => ({ ...current, questions: moveItem(current.questions, from, to) }));
 
+  // A phone on its side is too short for a bottom bar: the buttons join the header.
+  const short = height < 500;
+  const buttonStyle = short ? undefined : { flex: 1 };
+  const saveButtons = (
+    <>
+      <Button
+        secondary
+        testID="builder-save"
+        style={buttonStyle}
+        disabled={save.kind === 'saving'}
+        onPress={() => void persist(status === 'PUBLISHED' ? 'save' : 'draft')}
+      >
+        {status === 'PUBLISHED' ? t('Save') : t('Save draft')}
+      </Button>
+      {status === 'DRAFT' ? (
+        <Button
+          testID="builder-publish"
+          style={buttonStyle}
+          disabled={save.kind === 'saving'}
+          onPress={() => void publish()}
+        >
+          {t('Publish')}
+        </Button>
+      ) : null}
+    </>
+  );
+
   const header = (
     <View style={{ gap: 10 }}>
       <View style={[styles.row, { justifyContent: 'space-between', flexWrap: 'wrap' }]}>
         <View style={{ gap: 2, flexShrink: 1 }}>
           <Label large>{quizId ? t('Edit quiz') : t('New quiz')}</Label>
-          <SaveLine status={status} save={save} dirty={dirty} />
+          <SaveLine
+            status={status}
+            save={save}
+            dirty={dirty}
+            blocked={status === 'PUBLISHED' && issues.length > 0}
+          />
         </View>
         <View style={styles.row}>
           <IconAction
@@ -365,8 +412,30 @@ export function QuizBuilder({
             testID="builder-preview"
             onPress={() => setView(view === 'preview' ? 'edit' : 'preview')}
           />
+          {short ? saveButtons : null}
         </View>
       </View>
+      {quizId && (canManage || status === 'PUBLISHED') ? (
+        <View style={styles.wrap}>
+          {canManage ? (
+            <IconAction
+              icon="share"
+              label={t('Sharing & permissions')}
+              testID="builder-sharing"
+              onPress={() => setSharing(true)}
+            />
+          ) : null}
+          {status === 'PUBLISHED' ? (
+            <IconAction
+              icon="down"
+              label={t('Move to drafts')}
+              testID="builder-unpublish"
+              disabled={save.kind === 'saving'}
+              onPress={() => void persist('draft')}
+            />
+          ) : null}
+        </View>
+      ) : null}
       {issues.length ? (
         <IssuesBanner
           issues={issues}
@@ -392,7 +461,7 @@ export function QuizBuilder({
         question={question ?? quiz.questions[0] ?? null}
         number={(index >= 0 ? index : 0) + 1}
         total={quiz.questions.length}
-        accent={quiz.meta.accentColor}
+        accent={quizAccent(quiz.meta.category, quiz.meta.accentColor)}
       />
     ) : question ? (
       <QuestionPanel
@@ -434,25 +503,7 @@ export function QuizBuilder({
         backgroundColor: c.surface,
       }}
     >
-      <Button
-        secondary
-        testID="builder-save"
-        style={{ flex: 1 }}
-        disabled={save.kind === 'saving'}
-        onPress={() => void persist(status === 'PUBLISHED' ? 'save' : 'draft')}
-      >
-        {status === 'PUBLISHED' ? t('Save') : t('Save draft')}
-      </Button>
-      {status === 'DRAFT' ? (
-        <Button
-          testID="builder-publish"
-          style={{ flex: 1 }}
-          disabled={save.kind === 'saving'}
-          onPress={() => void publish()}
-        >
-          {t('Publish')}
-        </Button>
-      ) : null}
+      {saveButtons}
     </View>
   );
 
@@ -501,7 +552,14 @@ export function QuizBuilder({
           {panel}
         </ScrollView>
       )}
-      {footer}
+      {short ? null : footer}
+      {sharing && quizId ? (
+        <SharingSheet
+          quizId={quizId}
+          title={quiz.meta.title || t('Untitled quiz')}
+          onClose={() => setSharing(false)}
+        />
+      ) : null}
       {reordering ? (
         <ReorderSheet
           questions={quiz.questions}
@@ -513,7 +571,18 @@ export function QuizBuilder({
   );
 }
 
-function SaveLine({ status, save, dirty }: { status: Status; save: SaveState; dirty: boolean }) {
+function SaveLine({
+  status,
+  save,
+  dirty,
+  blocked,
+}: {
+  status: Status;
+  save: SaveState;
+  dirty: boolean;
+  /** Published, but with problems: changes wait until they're fixed. */
+  blocked: boolean;
+}) {
   const c = usePalette();
   const play = usePlay();
   const text =
@@ -521,6 +590,8 @@ function SaveLine({ status, save, dirty }: { status: Status; save: SaveState; di
       ? t('Saving…')
       : save.kind === 'error' && dirty
       ? save.message
+      : dirty && blocked
+      ? t('Unsaved — fix issues to keep it published')
       : dirty
       ? t('Unsaved changes')
       : save.kind === 'saved'
@@ -862,7 +933,7 @@ function DetailsPanel({
         <Label>{t('Accent colour')}</Label>
         <View style={styles.wrap} accessibilityRole="radiogroup" accessibilityLabel={t('Accent colour')}>
           <Swatch
-            color={play.coral}
+            color={accentOf(play, meta.category)}
             label={t('Category colour')}
             selected={meta.accentColor === null}
             onPress={() => onChange({ accentColor: null })}
@@ -871,7 +942,7 @@ function DetailsPanel({
           {ACCENT_COLORS.map(color => (
             <Swatch
               key={color}
-              color={accentOf(play, color)}
+              color={play[color]}
               label={t('{color} accent', { color: t(color) })}
               selected={meta.accentColor === color}
               onPress={() => onChange({ accentColor: color })}
@@ -929,9 +1000,9 @@ function Swatch({
           width: 30,
           height: 30,
           borderRadius: 15,
-          backgroundColor: plain ? c.subtle : color,
-          borderWidth: plain ? 1 : 0,
-          borderColor: c.line,
+          backgroundColor: plain ? 'transparent' : color,
+          borderWidth: plain ? 5 : 0,
+          borderColor: color,
         }}
       />
     </Pressable>
@@ -1413,7 +1484,7 @@ function QuestionPreview({
   question: EditorQuestion | null;
   number: number;
   total: number;
-  accent: AccentColor | null;
+  accent: AccentColor;
 }) {
   const play = usePlay();
   const { wide } = useLayout();
@@ -1447,7 +1518,7 @@ function QuestionPreview({
           <Text style={{ color: play.stageText, fontWeight: '700' }}>{question.timeLimitSeconds}s</Text>
         </View>
       </View>
-      <View style={{ height: 4, borderRadius: 2, backgroundColor: accentOf(play, accent) }} />
+      <View style={{ height: 4, borderRadius: 2, backgroundColor: play[accent] }} />
       <Text style={{ color: play.stageText, fontSize: 22, fontWeight: '700', lineHeight: 29 }}>
         {question.prompt || t('Your question appears here')}
       </Text>
@@ -1482,6 +1553,15 @@ function QuestionPreview({
             <Text style={{ color: play.onAccent, fontSize: 16, flex: 1 }}>
               {option.text || t('Answer {letter}', { letter: OPTION_LABELS[i] })}
             </Text>
+            {/* Only here, for whoever writes the quiz: players never see it. */}
+            {option.isCorrect ? (
+              <Text
+                accessibilityLabel={t('Correct answer')}
+                style={{ color: play.onAccent, fontWeight: '800', fontSize: 18 }}
+              >
+                ✓
+              </Text>
+            ) : null}
           </View>
         ))}
       </View>
@@ -1500,6 +1580,10 @@ function QuestionPreview({
 
 const ROW_HEIGHT = 64;
 
+/** Where a row dragged by dy points would land. */
+export const dropIndex = (from: number, dy: number, count: number) =>
+  Math.max(0, Math.min(count - 1, from + Math.round(dy / ROW_HEIGHT)));
+
 function ReorderSheet({
   questions,
   onMove,
@@ -1510,7 +1594,18 @@ function ReorderSheet({
   onClose: () => void;
 }) {
   const c = usePalette();
-  const [dragging, setDragging] = useState<{ key: string; offset: number } | null>(null);
+  // While a row is dragged the list itself stays put (moving native views
+  // under a finger cancels the touch); the other rows slide out of the way,
+  // and the order changes when the finger lifts.
+  const [dragging, setDragging] = useState<{ from: number; to: number; dy: number } | null>(null);
+  const offsetOf = (index: number) => {
+    if (!dragging) return 0;
+    const { from, to, dy } = dragging;
+    if (index === from) return dy;
+    if (index > from && index <= to) return -ROW_HEIGHT;
+    if (index < from && index >= to) return ROW_HEIGHT;
+    return 0;
+  };
   return (
     <Modal animationType={c.reducedMotion ? 'none' : 'slide'} onRequestClose={onClose}>
       <SafeAreaView style={{ flex: 1, backgroundColor: c.surface }}>
@@ -1535,9 +1630,9 @@ function ReorderSheet({
               question={question}
               index={index}
               count={questions.length}
-              offset={dragging?.key === question.key ? dragging.offset : 0}
-              active={dragging?.key === question.key}
-              onDrag={offset => setDragging(offset === null ? null : { key: question.key, offset })}
+              offset={offsetOf(index)}
+              active={dragging?.from === index}
+              onDrag={setDragging}
               onMove={onMove}
             />
           ))}
@@ -1561,36 +1656,32 @@ function DragRow({
   count: number;
   offset: number;
   active: boolean;
-  onDrag: (offset: number | null) => void;
+  onDrag: (drag: { from: number; to: number; dy: number } | null) => void;
   onMove: (from: number, to: number) => void;
 }) {
   const c = usePalette();
   // The responder outlives renders: read the latest position through a ref.
   const latest = useRef({ index, count, onMove, onDrag });
   latest.current = { index, count, onMove, onDrag };
-  const drag = useRef({ start: 0, at: 0 });
   const responder = useRef(
     PanResponder.create({
       onStartShouldSetPanResponder: () => true,
       onMoveShouldSetPanResponder: () => true,
       onPanResponderTerminationRequest: () => false,
       onPanResponderGrant: () => {
-        drag.current = { start: latest.current.index, at: latest.current.index };
-        latest.current.onDrag(0);
+        const from = latest.current.index;
+        latest.current.onDrag({ from, to: from, dy: 0 });
       },
-      onPanResponderMove: (_, gesture) => {
-        const { start } = drag.current;
-        const target = Math.max(
-          0,
-          Math.min(latest.current.count - 1, start + Math.round(gesture.dy / ROW_HEIGHT)),
-        );
-        if (target !== drag.current.at) {
-          latest.current.onMove(drag.current.at, target);
-          drag.current.at = target;
-        }
-        latest.current.onDrag(gesture.dy - (drag.current.at - start) * ROW_HEIGHT);
+      onPanResponderMove: (_, { dy }) => {
+        const from = latest.current.index;
+        latest.current.onDrag({ from, to: dropIndex(from, dy, latest.current.count), dy });
       },
-      onPanResponderRelease: () => latest.current.onDrag(null),
+      onPanResponderRelease: (_, { dy }) => {
+        const from = latest.current.index;
+        const to = dropIndex(from, dy, latest.current.count);
+        latest.current.onDrag(null);
+        if (to !== from) latest.current.onMove(from, to);
+      },
       onPanResponderTerminate: () => latest.current.onDrag(null),
     }),
   ).current;

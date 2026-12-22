@@ -25,6 +25,7 @@ import java.net.URL
 import org.json.JSONObject
 import android.util.Base64
 import java.security.MessageDigest
+import java.util.regex.Pattern
 
 @RunWith(AndroidJUnit4::class)
 class NativeServicesTest {
@@ -34,6 +35,7 @@ class NativeServicesTest {
     val device = UiDevice.getInstance(instrumentation)
     device.takeScreenshot(File(context.getExternalFilesDir(null), "native-last.png"))
     device.dumpWindowHierarchy(File(context.getExternalFilesDir(null), "native-hierarchy.xml"))
+    device.unfreezeRotation()
   }
   private fun clickFresh(device: UiDevice, selector: BySelector) {
     val deadline = System.currentTimeMillis() + 15000
@@ -52,6 +54,8 @@ class NativeServicesTest {
   @Before fun prepareTestDevice() {
     val device = UiDevice.getInstance(instrumentation)
     device.wakeUp()
+    // The tests expect a phone held upright, whatever the emulator remembers.
+    device.setOrientationNatural()
     device.pressHome()
     // Only the debuggable test APK declares LAN access, for its isolated backend.
     if (Build.VERSION.SDK_INT >= 37) {
@@ -151,6 +155,14 @@ class NativeServicesTest {
     UiDevice.getInstance(instrumentation).waitForIdle()
     Thread.sleep(800)
   }
+  /** Drags a reorder row by its handle (at the row's left edge) onto another row. */
+  private fun dragRow(device: UiDevice, from: Int, to: Int) {
+    val start = device.findObject(By.res("reorder-row-$from")).visibleBounds
+    val end = device.findObject(By.res("reorder-row-$to")).visibleBounds
+    val x = start.left + (28 * context.resources.displayMetrics.density).toInt()
+    device.swipe(x, start.centerY(), x, end.centerY(), 60)
+    device.waitForIdle()
+  }
   private fun evidence(device: UiDevice, name: String) {
     device.waitForIdle()
     Thread.sleep(500) // let React draw the latest input first
@@ -205,6 +217,27 @@ class NativeServicesTest {
     scrollTo("builder-preview")
     clickFresh(device, By.res("builder-preview"))
 
+    // Two more questions, then reorder all three by dragging, down and up.
+    for (prompt in listOf("The Sun is a star.", "Venus is a planet.")) {
+      scrollTo("builder-add")
+      clickFresh(device, By.res("builder-add"))
+      scrollTo("question-type-TRUE_FALSE")
+      clickFresh(device, By.res("question-type-TRUE_FALSE"))
+      scrollTo("question-prompt")
+      device.wait(Until.findObject(By.res("question-prompt")), 5000).text = prompt
+      device.waitForIdle()
+    }
+    scrollTo("builder-reorder")
+    clickFresh(device, By.res("builder-reorder"))
+    assertTrue("The reorder sheet should open", device.wait(Until.hasObject(By.res("reorder-row-3")), 10000))
+    device.waitForIdle(); Thread.sleep(800)
+    dragRow(device, 1, 3)
+    assertTrue("Dragging down should move the first question last", device.wait(Until.hasObject(By.res("reorder-row-3").desc(Pattern.compile(".*closest to the sun.*"))), 5000))
+    dragRow(device, 3, 2)
+    assertTrue("Dragging up should move it to the middle", device.wait(Until.hasObject(By.res("reorder-row-2").desc(Pattern.compile(".*closest to the sun.*"))), 5000))
+    evidence(device, "native-builder-reorder.png")
+    clickFresh(device, By.res("reorder-done"))
+
     // Publish.
     clickFresh(device, By.res("builder-publish"))
     assertTrue("Publishing should confirm", device.wait(Until.hasObject(By.text("Published")), 30000))
@@ -224,7 +257,7 @@ class NativeServicesTest {
         val items = JSONObject(connection.inputStream.bufferedReader().readText()).getJSONArray("items")
         for (index in 0 until items.length()) {
           val item = items.getJSONObject(index)
-          if (item.getString("title") == title && item.getString("status") == "PUBLISHED" && item.getInt("questionCount") == 1) published = true
+          if (item.getString("title") == title && item.getString("status") == "PUBLISHED" && item.getInt("questionCount") == 3) published = true
         }
       } finally { connection.disconnect() }
       if (!published) Thread.sleep(400)

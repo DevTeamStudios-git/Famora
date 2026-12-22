@@ -9,6 +9,7 @@ import {
   moveItem,
   newQuestion,
   publishIssues,
+  quizAccent,
   removeOption,
   toDraft,
 } from "./index";
@@ -53,6 +54,13 @@ describe("quiz builder model (shared with Android)", () => {
     expect(copy.key).not.toBe(question.key);
     expect(copy.options.map((o) => o.key)).not.toEqual(question.options.map((o) => o.key));
     expect(addOption(question).options).toHaveLength(5);
+  });
+
+  it("falls back to the category's colour", () => {
+    expect(quizAccent("SCIENCE", null)).toBe("blue");
+    expect(quizAccent("SCIENCE", "green")).toBe("green");
+    expect(quizAccent("SCIENCE", "nope")).toBe("blue");
+    expect(quizAccent("Cousins")).toBe(quizAccent("Cousins"));
   });
 
   it("turns the model into a trimmed draft the server accepts", () => {

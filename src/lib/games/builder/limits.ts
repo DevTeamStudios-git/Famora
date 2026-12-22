@@ -59,6 +59,35 @@ export const QUIZ_LANGUAGE_CODES = QUIZ_LANGUAGES.map((l) => l.code) as [
 export const ACCENT_COLORS = ["coral", "teal", "amber", "blue", "violet", "green"] as const;
 export type AccentColor = (typeof ACCENT_COLORS)[number];
 
+const CATEGORY_ACCENTS: Record<BuiltInCategoryKey, AccentColor> = {
+  FAMILY_KNOWLEDGE: "coral",
+  GENERAL_KNOWLEDGE: "amber",
+  GEOGRAPHY: "teal",
+  SCIENCE: "blue",
+  HISTORY: "amber",
+  ENTERTAINMENT: "violet",
+  SPORTS: "green",
+  MUSIC: "violet",
+  FOOD: "coral",
+  FAMILY_MEMORIES: "teal",
+};
+
+/** A stable number for a custom category's name, to pick its look. */
+export function categoryHash(category: string): number {
+  let h = 0;
+  for (const ch of category) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return h;
+}
+
+/** A quiz's own accent colour, or its category's. */
+export function quizAccent(category: string, accentColor?: string | null): AccentColor {
+  if ((ACCENT_COLORS as readonly string[]).includes(accentColor ?? "")) return accentColor as AccentColor;
+  return (
+    (CATEGORY_ACCENTS as Partial<Record<string, AccentColor>>)[category] ??
+    ACCENT_COLORS[categoryHash(category) % ACCENT_COLORS.length]
+  );
+}
+
 export const TIMER_PRESETS = [5, 10, 15, 20, 30, 45, 60] as const;
 export const MIN_TIME_LIMIT_SECONDS = 5;
 export const MAX_TIME_LIMIT_SECONDS = 120;

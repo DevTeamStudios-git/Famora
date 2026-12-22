@@ -52,7 +52,7 @@ try {
     throw new Error('Android instrumentation did not pass.');
   mkdirSync(path.join(root, 'test-results'), {recursive: true});
   const shots = authenticated
-    ? ['native-workspace.png', 'native-builder-details.png', 'native-builder-question.png', 'native-builder-preview.png', 'native-builder-published.png', 'native-library.png']
+    ? ['native-workspace.png', 'native-builder-details.png', 'native-builder-question.png', 'native-builder-preview.png', 'native-builder-reorder.png', 'native-builder-published.png', 'native-library.png']
     : ['native-launch.png'];
   for (const shot of shots)
     run(['pull', `/sdcard/Android/data/com.famora.mobile/files/${shot}`, path.join(root, 'test-results', shot.replace(/^native-/, 'android-'))], {allowFailure: true, quiet: true});

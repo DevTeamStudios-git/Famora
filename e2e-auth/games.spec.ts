@@ -149,9 +149,12 @@ test.describe.serial("Famora Play with two family members", () => {
     const member = await memberPage(browser);
     await member.goto(`/games/join?code=${code}`);
     await expect(member.getByRole("heading", { name: "Create your character" })).toBeVisible(LIVE);
+    await member.getByRole("button", { name: "Side view" }).click();
+    await expect(member.getByRole("button", { name: "Front view" })).toBeVisible();
     await member.getByRole("tab", { name: "Accessories" }).click();
     await member.getByRole("button", { name: "Glasses", exact: true }).click();
     await expect(member.getByRole("button", { name: "Glasses", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await member.screenshot({ path: "test-results/web-avatar-turned.png" });
     // Saving is off by default when a character is already saved: turn it on.
     await member.getByRole("switch", { name: /save as my avatar/i }).check();
     await member.getByRole("button", { name: "Save & join" }).click();

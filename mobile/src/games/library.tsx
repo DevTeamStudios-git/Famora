@@ -14,6 +14,7 @@ import {
   OPTION_LABELS,
   QUESTION_TYPE_LABELS,
   categoryLabel,
+  quizAccent,
   tKey,
 } from '../builder';
 import { t } from '../i18n';
@@ -151,12 +152,12 @@ export function IconAction({
   );
 }
 
-/** The quiz's accent colour, or coral. */
-export function accentOf(play: PlayPalette, accent?: string | null): string {
-  return (ANSWER_ACCENTS as readonly string[]).includes(accent ?? '')
-    ? play[accent as (typeof ANSWER_ACCENTS)[number]]
-    : play.coral;
-}
+/** The quiz's accent colour, or its category's. */
+export const accentOf = (
+  play: PlayPalette,
+  category: string,
+  accent?: string | null,
+): string => play[quizAccent(category, accent)];
 
 export const minutesLabel = (seconds: number) =>
   t('~{minutes} min', { minutes: Math.max(1, Math.round(seconds / 60)) });
@@ -180,7 +181,7 @@ type Scope = 'all' | 'mine' | 'drafts';
 
 /** Every quiz the family can see: search, filter, open, host or create. */
 export function QuizLibrary({ navigate }: { navigate: Navigate }) {
-  const { games, session } = useClient();
+  const { games, gameAction, session } = useClient();
   const c = usePalette();
   const { wide } = useLayout();
   const canCreate = !!session?.permissions.includes('games.create');
@@ -214,6 +215,35 @@ export function QuizLibrary({ navigate }: { navigate: Navigate }) {
     const timer = setTimeout(() => void load(), search ? 350 : 0);
     return () => clearTimeout(timer);
   }, [load, search]);
+
+  // A custom category can be removed by whoever made it (or a moderator).
+  const removable = categories?.custom.find(
+    entry => entry.name === category && entry.canDelete,
+  );
+  const removeCategory = () => {
+    if (!removable) return;
+    Alert.alert(
+      t('Remove category {label}?', { label: removable.name }),
+      t('Quizzes in it keep the name.'),
+      [
+        { text: t('Cancel'), style: 'cancel' },
+        {
+          text: t('Remove'),
+          style: 'destructive',
+          onPress: () =>
+            void (async () => {
+              try {
+                await gameAction('game-category-delete', removable.id);
+                setCategories(await games.categories());
+                setCategory('');
+              } catch (problem) {
+                notifyError(problem);
+              }
+            })(),
+        },
+      ],
+    );
+  };
 
   const shown = useMemo(
     () =>
@@ -288,6 +318,17 @@ export function QuizLibrary({ navigate }: { navigate: Navigate }) {
           />
         ))}
       </ScrollView>
+      {canCreate && removable ? (
+        <View style={{ alignItems: 'flex-start' }}>
+          <IconAction
+            icon="trash"
+            danger
+            label={t('Remove category {label}', { label: removable.name })}
+            testID="library-remove-category"
+            onPress={removeCategory}
+          />
+        </View>
+      ) : null}
       {canCreate ? (
         <View style={styles.wrap}>
           {(
@@ -343,7 +384,7 @@ export function QuizLibrary({ navigate }: { navigate: Navigate }) {
 function QuizCard({ quiz, onPress }: { quiz: GameQuiz; onPress: () => void }) {
   const c = usePalette();
   const play = usePlay();
-  const accent = accentOf(play, quiz.accentColor);
+  const accent = accentOf(play, quiz.category, quiz.accentColor);
   const played = quiz.completedSessions ?? 0;
   return (
     <Pressable
@@ -541,7 +582,7 @@ export function QuizPage({
           accessibilityIgnoresInvertColors
         />
       ) : (
-        <View style={{ height: 8, backgroundColor: accentOf(play, quiz.accentColor) }} />
+        <View style={{ height: 8, backgroundColor: accentOf(play, quiz.category, quiz.accentColor) }} />
       )}
       <View style={{ padding: 20, gap: 8 }}>
         <View style={styles.row}>

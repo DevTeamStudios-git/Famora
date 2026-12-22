@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { Check, RotateCcw, Shuffle, Undo2 } from "lucide-react";
+import { Check, Rotate3d, RotateCcw, Shuffle, Undo2 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
@@ -16,6 +16,7 @@ import {
   withChoice,
   type AvatarConfig,
   type AvatarField,
+  type AvatarView,
 } from "@/lib/games/avatar";
 import { useT } from "@/lib/i18n/client";
 import { cn } from "@/lib/utils";
@@ -57,6 +58,7 @@ export function AvatarEditor({
   const [avatar, setAvatar] = useState<AvatarConfig>(initial ?? DEFAULT_AVATAR);
   const [history, setHistory] = useState<AvatarConfig[]>([]);
   const [category, setCategory] = useState<string>(AVATAR_CATEGORIES[0].id);
+  const [view, setView] = useState<AvatarView>("front");
   const [save, setSave] = useState(allowSave && defaultSave);
 
   const change = (next: AvatarConfig) => {
@@ -78,10 +80,18 @@ export function AvatarEditor({
       <div className="flex flex-col items-center gap-3 md:sticky md:top-4 md:self-start">
         <div className="relative flex w-full max-w-[220px] justify-center rounded-[28px] bg-[var(--play-teal-soft)] px-4 pt-5 pb-3 sm:max-w-[260px] md:max-w-[320px]">
           <div className="quizora-avatar-idle w-[62%] md:w-[72%]">
-            <QuizAvatar avatar={avatar} variant="full" title={t("Your character")} className="h-auto w-full" />
+            <QuizAvatar avatar={avatar} variant="full" view={view} title={t("Your character")} className="h-auto w-full" />
           </div>
         </div>
         <div className="flex flex-wrap justify-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => setView(view === "front" ? "turned" : "front")}
+          >
+            <Rotate3d aria-hidden /> {view === "front" ? t("Side view") : t("Front view")}
+          </Button>
           <Button type="button" variant="outline" size="sm" onClick={() => change(randomAvatar())}>
             <Shuffle aria-hidden /> {t("Randomize")}
           </Button>

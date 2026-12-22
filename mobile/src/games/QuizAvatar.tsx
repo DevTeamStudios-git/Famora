@@ -6,6 +6,7 @@ import {
   type AvatarConfig,
   type AvatarShape,
   type AvatarVariant,
+  type AvatarView,
 } from '../avatar';
 
 function Shape({ shape }: { shape: AvatarShape }) {
@@ -54,11 +55,13 @@ function Shape({ shape }: { shape: AvatarShape }) {
 export const QuizAvatar = memo(function QuizAvatar({
   avatar,
   variant = 'bust',
+  view = 'front',
   size,
   label,
 }: {
   avatar: AvatarConfig;
   variant?: AvatarVariant;
+  view?: AvatarView;
   /** Width; the height follows the variant's proportions. */
   size: number;
   /** Accessible name; hidden from screen readers when omitted. */
@@ -74,7 +77,7 @@ export const QuizAvatar = memo(function QuizAvatar({
       accessibilityLabel={label}
       importantForAccessibility={label ? 'yes' : 'no-hide-descendants'}
     >
-      {avatarLayers(avatar, variant).map((shape, i) => (
+      {avatarLayers(avatar, variant, view).map((shape, i) => (
         <Shape key={i} shape={shape} />
       ))}
     </Svg>

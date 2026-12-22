@@ -121,6 +121,24 @@ describe('AvatarEditor', () => {
     expect(save).toBe(true);
   });
 
+  test('turns the preview to the side and back without changing the character', async () => {
+    const onSubmit = jest.fn();
+    let view!: ReactTestRenderer.ReactTestRenderer;
+    await ReactTestRenderer.act(async () => {
+      view = mount(
+        <AvatarEditor initial={DEFAULT_AVATAR} allowSave submitLabel="Save & join" onSubmit={onSubmit} />,
+      );
+    });
+    const shown = () => view.root.findAll(n => n.props.label === 'Your character' && !!n.props.view)[0].props.view;
+    expect(shown()).toBe('front');
+    await pressByTestId(view, 'avatar-turn');
+    expect(shown()).toBe('turned');
+    await pressByTestId(view, 'avatar-turn');
+    expect(shown()).toBe('front');
+    await pressByTestId(view, 'avatar-submit');
+    expect(onSubmit.mock.calls[0][0]).toEqual(DEFAULT_AVATAR);
+  });
+
   test('never offers saving when it is not allowed', async () => {
     let view!: ReactTestRenderer.ReactTestRenderer;
     await ReactTestRenderer.act(async () => {

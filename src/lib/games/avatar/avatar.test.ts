@@ -102,19 +102,37 @@ describe("randomAvatar", () => {
 describe("avatarLayers", () => {
   it("draws every valid combination with well-formed shapes", () => {
     const random = createSeededRandom(5);
+    const problems: string[] = [];
     for (let i = 0; i < 300; i++) {
       const avatar: AvatarConfig = randomAvatar(random);
-      for (const variant of ["full", "bust"] as const) {
-        const shapes = avatarLayers(avatar, variant);
-        expect(shapes.length).toBeGreaterThan(10);
+      for (const [variant, view] of [["full", "front"], ["bust", "front"], ["full", "turned"], ["bust", "turned"]] as const) {
+        const shapes = avatarLayers(avatar, variant, view);
+        if (shapes.length <= 10) problems.push("too few shapes");
         for (const shape of shapes) {
-          expect(shape.fill || shape.stroke).toBeTruthy();
-          for (const color of [shape.fill, shape.stroke])
-            if (color) expect(color).toMatch(/^#[0-9a-f]{6}$/);
-          if (shape.kind === "path") expect(shape.d).not.toMatch(/NaN|undefined/);
+          const ok =
+            !!(shape.fill || shape.stroke) &&
+            [shape.fill, shape.stroke].every((color) => !color || /^#[0-9a-f]{6}$/.test(color)) &&
+            Object.values(shape).every((value) => typeof value !== "number" || Number.isFinite(value)) &&
+            (shape.kind !== "ellipse" || Math.min(shape.rx, shape.ry) > 0) &&
+            (shape.kind !== "rect" || shape.width > 0) &&
+            (shape.kind !== "path" || !/NaN|undefined/.test(shape.d));
+          if (!ok) problems.push(`${variant} ${view}: ${JSON.stringify(shape)}`);
         }
       }
     }
+    expect(problems).toEqual([]);
+  });
+
+  it("turns the face to the side without changing the front view", () => {
+    const front = avatarLayers(DEFAULT_AVATAR);
+    expect(avatarLayers(DEFAULT_AVATAR, "full", "front")).toEqual(front);
+    const turned = avatarLayers(DEFAULT_AVATAR, "full", "turned");
+    const eyes = (shapes: typeof front) =>
+      shapes.flatMap((s) => ((s.kind === "circle" || s.kind === "ellipse") && s.cy === 86 && s.fill === "#2b2523" ? [s.cx] : []));
+    expect(eyes(front)).toEqual([84, 116]);
+    const [far, near] = eyes(turned);
+    expect(far).toBeLessThan(84);
+    expect(near).toBeLessThan(116);
   });
 
   it("only draws the ground shadow on the full figure", () => {
