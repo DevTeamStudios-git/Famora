@@ -1,5 +1,5 @@
-import React, { useRef } from 'react';
-import { Pressable, Text, TextInput, View, type ViewStyle } from 'react-native';
+import React from 'react';
+import { Text, TextInput, View, type ViewStyle } from 'react-native';
 import Svg, { Circle, Path, Rect, Ellipse } from 'react-native-svg';
 import { normalizeGameCode } from '../model';
 import { t } from '../i18n';
@@ -175,14 +175,12 @@ export function CodeBoxes({
 }) {
   const c = usePalette();
   const play = usePlay();
-  const input = useRef<React.ComponentRef<typeof TextInput>>(null);
   return (
-    <Pressable
-      onPress={() => input.current?.focus()}
-      accessibilityLabel={t('Game code')}
-      style={{ alignItems: 'center' }}
-    >
-      <View style={{ flexDirection: 'row', gap: 6 }}>
+    <View>
+      <View
+        style={{ flexDirection: 'row', gap: 6 }}
+        importantForAccessibility="no-hide-descendants"
+      >
         {Array.from({ length: CODE_LENGTH }, (_, i) => (
           <View
             key={i}
@@ -210,9 +208,14 @@ export function CodeBoxes({
           </View>
         ))}
       </View>
+      {/* The real field lies over the boxes, see-through: taps and screen
+          readers reach it, and the boxes draw what it holds. */}
       <TextInput
-        ref={input}
         testID="game-code"
+        accessibilityLabel={t('Game code')}
+        caretHidden
+        selectionColor="transparent"
+        underlineColorAndroid="transparent"
         value={value}
         autoFocus
         autoCapitalize="characters"
@@ -226,9 +229,16 @@ export function CodeBoxes({
           onChange(next);
           if (next.length === CODE_LENGTH) onComplete(next);
         }}
-        style={{ position: 'absolute', opacity: 0, width: 1, height: 1 }}
+        style={{
+          position: 'absolute',
+          top: 0,
+          right: 0,
+          bottom: 0,
+          left: 0,
+          color: 'transparent',
+        }}
       />
-    </Pressable>
+    </View>
   );
 }
 

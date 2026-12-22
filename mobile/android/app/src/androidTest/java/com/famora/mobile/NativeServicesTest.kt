@@ -390,6 +390,8 @@ class NativeServicesTest {
     fun view(id: String) = get("games/session/$id")
     fun slide(id: String, action: String) =
       act("game-session-slide", id, JSONObject().put("slideId", view(id).getJSONObject("question").getString("sessionQuestionId")).put("action", action))
+    /** What a real phone does by itself: without it a silent player counts as gone. */
+    fun stayInTouch(id: String) = act("game-session-sync", id)
     /** Answers with these option texts, in this order. */
     fun answer(id: String, vararg texts: String) {
       val question = view(id).getJSONObject("question")
@@ -497,6 +499,7 @@ class NativeServicesTest {
     evidence(device, "native-host-title.png")
     tap(device, "host-countdown")
     state("QUESTION_ACTIVE", 1)
+    member.stayInTouch(id); guest.stayInTouch(id)
     member.answer(id, "Mercury"); guest.answer(id, "Venus")
     state("ANSWER_REVEAL", 1)
     tap(device, "host-next"); state("LEADERBOARD", 1)
@@ -508,6 +511,7 @@ class NativeServicesTest {
     scrollTo("slide-image")
     evidence(device, "native-host-image.png")
     tap(device, "host-next"); state("QUESTION_ACTIVE", 3)
+    member.stayInTouch(id); guest.stayInTouch(id)
     member.answer(id, "Mars"); guest.answer(id, "Mars")
     tap(device, "host-close")
     tap(device, "host-reveal"); state("ANSWER_REVEAL", 3)
@@ -519,6 +523,7 @@ class NativeServicesTest {
     assertFalse("The video plays on the host's phone", device.hasObject(By.text("This video can't play here")))
     evidence(device, "native-host-video.png")
     tap(device, "host-next"); state("QUESTION_ACTIVE", 5)
+    member.stayInTouch(id); guest.stayInTouch(id)
     member.answer(id, "Mercury", "Venus", "Earth"); guest.answer(id, "Earth", "Venus", "Mercury")
     state("ANSWER_REVEAL", 5)
     evidence(device, "native-host-puzzle.png")
@@ -543,9 +548,9 @@ class NativeServicesTest {
     id = hosted.getString("sessionId")
     openPlayroom(device)
     tap(device, "games-join")
-    assertTrue("The code field should open", device.wait(Until.hasObject(By.clazz("android.widget.EditText")), 15000))
-    device.findObject(By.clazz("android.widget.EditText")).text = hosted.getString("code")
-    tap(device, "join-submit")
+    assertTrue("The code field should open", device.wait(Until.hasObject(By.res("game-code")), 15000))
+    // Six characters are checked straight away.
+    device.findObject(By.res("game-code")).text = hosted.getString("code")
     waitFor("the character step") { scrollTo("avatar-submit"); device.hasObject(By.res("avatar-submit")) }
     clickFresh(device, By.res("avatar-submit"))
     waitFor("the phone in the lobby") { member.view(id).getInt("playerCount") == 1 }

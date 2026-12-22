@@ -56,7 +56,7 @@ window.addEventListener('message',function(e){
   }else{
     if(d.event==='ready'){['play','pause','finish','timeupdate','error'].forEach(function(n){post({method:'addEventListener',value:n})});say('ready')}
     else if(d.event==='play')say('playing');else if(d.event==='pause')say('paused');else if(d.event==='finish')say('ended');
-    else if(d.event==='error')say('error');else if(d.event==='timeupdate'&&d.data)at=d.data.seconds||at;
+    else if(d.event==='error')say('error');else if((d.event==='timeupdate'||d.event==='playProgress')&&d.data)at=d.data.seconds||at;
   }
 });
 })();

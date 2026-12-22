@@ -42,7 +42,8 @@ try {
   }
   const suite = 'com.famora.mobile.NativeServicesTest';
   const className = authenticated
-    ? [`${suite}#authenticatedFixtureCanNavigateNativeWorkspace`, `${suite}#authenticatedFixtureCanBuildAndPublishAQuiz`, `${suite}#authenticatedFixtureCanPresentAndPlayEverySlide`].join(',')
+    ? process.env.FAMORA_ANDROID_TEST ? `${suite}#${process.env.FAMORA_ANDROID_TEST}` // just one, while working on it
+    : [`${suite}#authenticatedFixtureCanNavigateNativeWorkspace`, `${suite}#authenticatedFixtureCanBuildAndPublishAQuiz`, `${suite}#authenticatedFixtureCanPresentAndPlayEverySlide`].join(',')
     : suite;
   const result = run(['shell', 'am', 'instrument', '-w', '-r', '-e', 'class', className, 'com.famora.mobile.test/androidx.test.runner.AndroidJUnitRunner'], {timeout: 900000});
   mkdirSync(path.join(root, 'test-results'), {recursive: true});

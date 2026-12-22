@@ -350,9 +350,9 @@ test.describe.serial("native bearer API", () => {
         headers: headersFor(token),
         data: { action: name, id, data, value },
       });
-    // A 1×1 PNG, uploaded the way the app does (multipart, field "file").
+    // A 32×32 PNG, uploaded the way the app does (multipart, field "file").
     const png = Buffer.from(
-      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==",
+      "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAG0lEQVR4nO3BMQEAAADCoJ7rH8TDGkABAADcAGWVQ32CKv8WAAAAAElFTkSuQmCC",
       "base64",
     );
     const upload = await request.post("/api/mobile/games-image", {
@@ -362,6 +362,21 @@ test.describe.serial("native bearer API", () => {
     expect(upload.ok()).toBeTruthy();
     const image = await upload.json();
     expect(image.path).toMatch(/\/quizzes\/[0-9a-f-]{36}\.png$/);
+    // One pixel is no picture: too small to show on a slide.
+    const speck = await request.post("/api/mobile/games-image", {
+      headers: headersFor(owner),
+      multipart: {
+        file: {
+          name: "speck.png",
+          mimeType: "image/png",
+          buffer: Buffer.from(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==",
+            "base64",
+          ),
+        },
+      },
+    });
+    expect(speck.status()).toBe(400);
     // A file that only claims to be an image is refused.
     const fake = await request.post("/api/mobile/games-image", {
       headers: headersFor(owner),

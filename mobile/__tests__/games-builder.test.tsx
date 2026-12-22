@@ -40,7 +40,6 @@ jest.mock('../src/client', () => ({
   useClient: () => mockClient,
 }));
 jest.mock('../src/native', () => ({ pickFile: jest.fn() }));
-jest.mock('react-native-webview', () => ({ WebView: 'WebView' }));
 jest.mock('react-native-safe-area-context', () => ({
   ...jest.requireActual('react-native-safe-area-context/jest/mock').default,
   SafeAreaView: jest.requireActual('react-native').View,

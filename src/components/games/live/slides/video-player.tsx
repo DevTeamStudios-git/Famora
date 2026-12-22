@@ -135,7 +135,7 @@ export function VideoPlayer({
           for (const name of ["play", "pause", "finish", "timeupdate", "error"]) post({ method: "addEventListener", value: name });
         } else if (data.event === "play") setPlaying(true);
         else if (data.event === "pause") setPlaying(false);
-        else if (data.event === "timeupdate") position.current = data.data?.seconds ?? position.current;
+        else if (data.event === "timeupdate" || data.event === "playProgress") position.current = data.data?.seconds ?? position.current;
         else if (data.event === "finish") {
           setPlaying(false);
           ended.current?.();

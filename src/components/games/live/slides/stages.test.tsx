@@ -1,10 +1,11 @@
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import { previewView } from "@/components/games/editor/slide-preview";
 import { HostStage } from "@/components/games/live/slides/host-stage";
 import { PlayerStage } from "@/components/games/live/slides/player-stage";
+import { VideoPlayer } from "@/components/games/live/slides/video-player";
 import { blankQuiz, newQuestion, type EditorQuestion } from "@/lib/games/builder/model";
 import { SLIDE_FACTS, SLIDE_TYPES, defaultContent, type SlideContent, type SlideType } from "@/lib/games/builder/slides";
 import type { HostView, ParticipantView } from "@/lib/games/projections";
@@ -99,6 +100,38 @@ describe("video", () => {
     const frame = container.querySelector("iframe")!;
     expect(new URL(frame.src).origin).toBe("https://www.youtube-nocookie.com");
     expect(frame.getAttribute("sandbox")).not.toContain("top-navigation");
+  });
+
+  it("reads Vimeo's own position, so nobody in step is pulled back", () => {
+    vi.useFakeTimers();
+    const at = new Date().toISOString();
+    const { container } = render(
+      <VideoPlayer
+        source={{ kind: "vimeo", videoId: "22439234", hash: null }}
+        uploadUrl={null}
+        title=""
+        video={{ status: "playing", positionMs: 0, at }}
+        clock={{ now: () => Date.now() }}
+        role="player"
+        follow
+        controls={false}
+      />,
+    );
+    const { contentWindow } = container.querySelector("iframe")!;
+    const sent = vi.spyOn(contentWindow!, "postMessage");
+    const says = (data: object) =>
+      act(() => {
+        window.dispatchEvent(new MessageEvent("message", { origin: "https://player.vimeo.com", source: contentWindow, data: JSON.stringify(data) }));
+      });
+    says({ event: "ready" });
+    says({ event: "play" });
+    act(() => void vi.advanceTimersByTime(4900));
+    says({ event: "playProgress", data: { seconds: 4.9 } });
+    act(() => void vi.advanceTimersByTime(200));
+    const methods = sent.mock.calls.map(([message]) => JSON.parse(message as unknown as string).method);
+    expect(methods).toContain("play");
+    expect(methods).not.toContain("setCurrentTime");
+    vi.useRealTimers();
   });
 
   it("explains itself instead of showing an empty player", () => {
