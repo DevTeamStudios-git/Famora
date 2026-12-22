@@ -96,6 +96,9 @@ From `docs/feature-status.md`, last reviewed 2026-10-26:
 - [ ] `npm run lint` in `mobile/` fails: it picks up the root ESLint config, which
       ignores that folder. `ESLINT_USE_FLAT_CONFIG=false npx eslint --ext .ts,.tsx src`
       works, and reports one older hook warning in `mobile/src/Famora.tsx`.
+- [ ] Vercel preview builds fail on every branch: the Preview environment has no
+      `DIRECT_URL`, which `prisma generate` needs. Production is unaffected. Do not
+      simply copy the production values: previews would then use the live database.
 - [ ] Review the security advisors in the Supabase dashboard.
 - [ ] Delete merged branches (`codex/famora-material-native`,
       `claude/android-editor-layout-633292`, `claude/quizora-slides`) and the
