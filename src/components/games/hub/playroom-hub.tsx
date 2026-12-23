@@ -3,30 +3,25 @@ import { ArrowRight, Users } from "lucide-react";
 
 import { SectionHeader } from "@/components/core/page-header";
 import { ActiveGamesList, RecentGamesList } from "@/components/games/game-history";
+import { CodeForm } from "@/components/games/hub/code-form";
 import { ChessArt, QuizoraArt, UnoArt } from "@/components/games/hub/hub-art";
-import { JOIN_CODE_LENGTH } from "@/lib/games/codes";
+import { InvitationList, NewTableButton, TableList } from "@/components/games/hub/hub-tables";
 import { MAX_PLAYERS_LIMIT } from "@/lib/games/constants";
-import { GAME_NAMES, PLAYABLE_GAMES, type GameKey } from "@/lib/games/game-catalog";
+import { GAME_NAMES, type GameKey } from "@/lib/games/game-catalog";
+import type { HubView } from "@/lib/games/table";
 import { getT } from "@/lib/i18n/server";
-import type { ActiveGame, RecentGame } from "@/server/queries/games";
+import type { RecentGame } from "@/server/queries/games";
 
 const ACCENT: Record<GameKey, string> = { QUIZORA: "coral", CHESS: "teal", UNO: "blue" };
 const ART: Record<GameKey, () => React.ReactNode> = { QUIZORA: QuizoraArt, CHESS: ChessArt, UNO: UnoArt };
 
 /** The Playroom's front page: carry on, join with a code, or pick a game. */
 export async function PlayroomHub({
-  games,
-  active,
+  hub,
   recent,
-  canPlay,
-  canHost,
 }: {
-  /** Games the family has switched on. */
-  games: readonly GameKey[];
-  active: ActiveGame[];
+  hub: HubView;
   recent: RecentGame[];
-  canPlay: boolean;
-  canHost: boolean;
 }) {
   const t = await getT();
   const about: Record<GameKey, { body: string; players: string }> = {
@@ -40,7 +35,9 @@ export async function PlayroomHub({
       players: t("{min} to {max} players", { min: 2, max: 10 }),
     },
   };
-  const quizora = games.includes("QUIZORA");
+  const quizora = hub.games.some((entry) => entry.game === "QUIZORA");
+  const yourTurn = hub.tables.filter((table) => table.yourTurn);
+  const waiting = hub.tables.filter((table) => !table.yourTurn);
 
   return (
     <div className="space-y-10">
@@ -53,45 +50,31 @@ export async function PlayroomHub({
               {t("Pick a game and play with your family, wherever they are.")}
             </p>
           </div>
-          {canPlay && quizora ? (
-            // A plain form: the join page reads the code, checks it and joins.
-            <form action="/games/join" target="_blank" rel="noopener" className="w-full space-y-2 lg:w-auto">
-              <label htmlFor="hub-code" className="block text-[13px] font-medium">
-                {t("Join with a code")}
-              </label>
-              <div className="flex gap-2">
-                <input
-                  id="hub-code"
-                  name="code"
-                  required
-                  // Room for a pasted "ABC 234".
-                  maxLength={JOIN_CODE_LENGTH + 1}
-                  autoComplete="off"
-                  autoCapitalize="characters"
-                  spellCheck={false}
-                  className="h-12 w-full min-w-0 rounded-xl border border-white/20 bg-white/10 px-4 text-lg font-semibold uppercase tracking-[0.12em] outline-none focus-visible:border-white/70 focus-visible:ring-2 focus-visible:ring-white/40 lg:w-44"
-                />
-                <button className="inline-flex h-12 shrink-0 items-center rounded-xl bg-[var(--play-coral)] px-5 text-sm font-medium text-white hover:brightness-110 dark:text-[#141c29]">
-                  {t("Join game")}
-                </button>
-              </div>
-            </form>
-          ) : null}
+          {hub.canPlay ? <CodeForm className="lg:w-auto" /> : null}
         </div>
       </section>
 
-      {active.length ? (
+      {hub.invitations.length ? (
+        <section className="space-y-3" aria-labelledby="invitations">
+          <SectionHeader id="invitations" title={t("Invitations")} />
+          <InvitationList invitations={hub.invitations} />
+        </section>
+      ) : null}
+
+      {hub.tables.length || hub.quizzes.length ? (
         <section className="space-y-3" aria-labelledby="continue-playing">
           <SectionHeader id="continue-playing" title={t("Continue playing")} />
-          <ActiveGamesList games={active} />
+          {yourTurn.length ? <TableList tables={yourTurn} /> : null}
+          {hub.quizzes.length ? <ActiveGamesList games={hub.quizzes} /> : null}
+          {waiting.length ? <TableList tables={waiting} /> : null}
         </section>
       ) : null}
 
       <section className="space-y-3" aria-labelledby="games">
         <SectionHeader id="games" title={t("Games")} />
-        {games.length ? (
+        {hub.games.length ? (
           <ul className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-            {games.map((game) => {
+            {hub.games.map(({ game, playable }) => {
               const Art = ART[game];
               return (
                 <li
@@ -111,7 +94,7 @@ export async function PlayroomHub({
                       </p>
                     </div>
                     <div className="flex min-h-12 flex-wrap items-center gap-2">
-                      {PLAYABLE_GAMES.includes(game) ? (
+                      {game === "QUIZORA" ? (
                         <>
                           <Link
                             href="/games/quizora"
@@ -120,7 +103,7 @@ export async function PlayroomHub({
                             {t("Open {game}", { game: t(GAME_NAMES[game]) })}
                             <ArrowRight className="size-4" aria-hidden />
                           </Link>
-                          {canHost ? (
+                          {hub.canHost ? (
                             <Link
                               href="/games/library?ready=1"
                               className="inline-flex h-12 items-center rounded-xl border border-border px-5 text-sm font-medium hover:bg-muted"
@@ -129,6 +112,8 @@ export async function PlayroomHub({
                             </Link>
                           ) : null}
                         </>
+                      ) : playable ? (
+                        hub.canHost ? <NewTableButton game={game} /> : null
                       ) : (
                         <span className="text-sm font-medium text-muted-foreground">{t("Coming soon")}</span>
                       )}
@@ -144,6 +129,13 @@ export async function PlayroomHub({
           </p>
         )}
       </section>
+
+      {hub.watch.length ? (
+        <section className="space-y-3" aria-labelledby="watch">
+          <SectionHeader id="watch" title={t("Family games to watch")} />
+          <TableList tables={hub.watch} watching />
+        </section>
+      ) : null}
 
       {quizora ? (
         <section className="space-y-3" aria-labelledby="recent-games">

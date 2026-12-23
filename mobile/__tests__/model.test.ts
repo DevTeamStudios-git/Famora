@@ -27,6 +27,9 @@ test('calendar grid is stable across leap years and month boundaries',()=>{
 test('notification links map to native routes without opening a web view',()=>{
  expect(routeForPath('/notebook/personal')).toEqual({name:'workspace',kind:'personal'});
  expect(routeForPath('/dms?conversation=abc')).toEqual({name:'dms',id:'abc'});
+ expect(routeForPath('/games')).toEqual({name:'games'});
+ expect(routeForPath('/games/table/0f8fad5b-d9cb-469f-a165-70867728950e')).toEqual({name:'game-table',id:'0f8fad5b-d9cb-469f-a165-70867728950e'});
+ expect(routeForPath('/games/table/../admin')).toBeNull();
  expect(routeForPath('/unknown')).toBeNull();
 });
 test('events cover each day they touch, and end before midnight belongs to the day before',()=>{

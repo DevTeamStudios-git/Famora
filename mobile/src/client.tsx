@@ -24,6 +24,7 @@ import type {
 } from './types';
 
 import type { SlideMedia } from './games/types';
+import type { EnterTarget } from './table';
 import { getLocale, setLocale, t } from './i18n';
 type Client = {
   api: <T>(path: string, options?: RequestInit) => Promise<T>;
@@ -52,6 +53,8 @@ type Client = {
     sessionId: string,
     onSignal: (signal: GameRealtimeSignal) => void,
   ) => () => void;
+  /** The same for a Chess or UNO table (`game:{id}`). */
+  subscribeTable: (tableId: string, onSignal: (signal: GameRealtimeSignal) => void) => () => void;
   games: {
     library: (filter?: {
       search?: string;
@@ -82,6 +85,8 @@ type Client = {
       size: number;
     }) => Promise<{ path: string; url: string }>;
     check: (code: string) => Promise<unknown>;
+    /** What a code opens: a quiz or a table. Joins nothing. */
+    enter: (code: string) => Promise<EnterTarget>;
     /** My saved Quizora character, or null. */
     avatar: () => Promise<{ avatar: unknown }>;
   };
@@ -444,12 +449,11 @@ export function ClientProvider({ children }: { children: React.ReactNode }) {
       }),
     [api],
   );
-  const subscribeGameSession = useCallback(
-    (sessionId: string, onSignal: (signal: GameRealtimeSignal) => void) => {
+  const subscribeTopic = useCallback(
+    (topic: string, onSignal: (signal: GameRealtimeSignal) => void) => {
       const auth = clientRef.current;
       if (!auth) return () => {};
       let disposed = false;
-      const topic = `quiz:${sessionId}`;
       const channel = auth.channel(topic, { config: { private: true } });
       const resync = () =>
         onSignal({ event: 'APP_FOREGROUND', stateVersion: -1 });
@@ -475,6 +479,14 @@ export function ClientProvider({ children }: { children: React.ReactNode }) {
       };
     },
     [],
+  );
+  const subscribeGameSession = useCallback<Client['subscribeGameSession']>(
+    (sessionId, onSignal) => subscribeTopic(`quiz:${sessionId}`, onSignal),
+    [subscribeTopic],
+  );
+  const subscribeTable = useCallback<Client['subscribeTable']>(
+    (tableId, onSignal) => subscribeTopic(`game:${tableId}`, onSignal),
+    [subscribeTopic],
   );
   const games = {
     library: (filter: { search?: string; category?: string } = {}) => {
@@ -539,6 +551,7 @@ export function ClientProvider({ children }: { children: React.ReactNode }) {
     },
     check: (code: string) =>
       api<unknown>(`games/check/${encodeURIComponent(code)}`),
+    enter: (code: string) => api<EnterTarget>(`games/enter/${encodeURIComponent(code)}`),
     avatar: () => api<{ avatar: unknown }>('games/avatar'),
   };
   const logout = async () => {
@@ -571,6 +584,7 @@ export function ClientProvider({ children }: { children: React.ReactNode }) {
         supabase,
         gameAction,
         subscribeGameSession,
+        subscribeTable,
         games,
       }}
     >

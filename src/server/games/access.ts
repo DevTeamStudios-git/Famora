@@ -19,7 +19,7 @@ import type { PublishIssue } from "@/lib/validation/games";
 export type GameAccess = Extract<AccessState, { status: "authorized" }>;
 
 /** Stable codes for failures an app shows its own screen for. */
-export type GameErrorReason = "LOCKED" | "FULL" | "STARTED" | "FINISHED" | "NOT_FOUND";
+export type GameErrorReason = "LOCKED" | "FULL" | "STARTED" | "FINISHED" | "NOT_FOUND" | "STALE";
 
 export type GameResult<T = void> =
   | { ok: true; data: T }
@@ -104,6 +104,7 @@ function isRedirect(error: unknown): boolean {
 export async function runGameAction<T>(
   body: () => Promise<T>,
   fallback = "Something went wrong. Please try again.",
+  log: (error: unknown) => void = (error) => console.error("[famora-play]", error),
 ): Promise<GameResult<T>> {
   try {
     return { ok: true, data: await body() };
@@ -118,7 +119,7 @@ export async function runGameAction<T>(
     if (isRedirect(error)) throw error;
     if (error instanceof ZodError)
       return { ok: false, error: error.issues[0]?.message ?? "Check what you entered." };
-    console.error("[famora-play]", error);
+    log(error);
     return { ok: false, error: fallback };
   }
 }

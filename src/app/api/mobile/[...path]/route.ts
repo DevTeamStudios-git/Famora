@@ -125,6 +125,7 @@ import {
 import { tKey } from "@/lib/games/builder/limits";
 import type { VideoContent } from "@/lib/games/builder/slides";
 import { GameError, type GameResult } from "@/server/games/access";
+import { TABLE_ACTION, mobileTableAction, mobileTables } from "@/server/games/tables/mobile";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -325,6 +326,8 @@ async function handle(request: NextRequest, context: Context) {
             if (!result.ok) return json({ error: t(result.error) }, 400);
             return json(result.data);
           }
+          const table = await mobileTables(path.slice(1));
+          if (table) return table.ok ? json(table.data) : json({ error: t(table.error), reason: table.reason }, 400);
         }
         if (resource === "workspace")
           return json({
@@ -711,7 +714,8 @@ async function handle(request: NextRequest, context: Context) {
               );
               break;
             default:
-              return json({ error: t("Unknown action.") }, 400);
+              if (action.startsWith(TABLE_ACTION)) result = await mobileTableAction(action, target, data);
+              if (!result) return json({ error: t("Unknown action.") }, 400);
           }
           // Game actions return { ok, data } or { ok: false, error, issues }:
           // answer with the data, or an error status the app can show.

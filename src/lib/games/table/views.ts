@@ -1,0 +1,109 @@
+// What the server sends each viewer. Hidden information (another player's
+// cards, the deck) never has a field here.
+import type { ReactionKey, TableGame } from "./limits";
+
+export type TableStatus = "LOBBY" | "ACTIVE" | "FINISHED" | "CANCELLED";
+export type SeatOutcome = "WIN" | "LOSS" | "DRAW";
+
+/**
+ * PLAYER sits at the table. VISITOR found the lobby and may take a seat.
+ * SPECTATOR watches. MODERATOR may only close the table and sees no game.
+ */
+export type TableRole = "PLAYER" | "VISITOR" | "SPECTATOR" | "MODERATOR";
+
+export type TableSeat = {
+  id: string;
+  seat: number;
+  name: string;
+  /** A Quizora character's option IDs; parse it before drawing. */
+  avatar: unknown;
+  imageUrl: string | null;
+  isYou: boolean;
+  isHost: boolean;
+  ready: boolean;
+  /** Has the table open right now. */
+  connected: boolean;
+  /** Left while the game was running. */
+  left: boolean;
+  score: number;
+  outcome: SeatOutcome | null;
+  reaction: { key: ReactionKey; at: string } | null;
+};
+
+export type StartBlock = "NEED_PLAYERS" | "NOT_READY" | null;
+
+export type TableView = {
+  tableId: string;
+  game: TableGame;
+  status: TableStatus;
+  /** Goes up with every change to the game; send it back with a move. */
+  stateVersion: number;
+  serverNow: string;
+  /** Only for people at the table, to share with the family. */
+  code: string | null;
+  role: TableRole;
+  /** The viewer's own seat number. */
+  seat: number | null;
+  isHost: boolean;
+  canHost: boolean;
+  canClose: boolean;
+  invited: boolean;
+  maxSeats: number;
+  allowSpectators: boolean;
+  settings: unknown;
+  seats: TableSeat[];
+  /** Who was asked to come and has not sat down. Host only. */
+  invitations: { name: string; status: "PENDING" | "DECLINED" }[];
+  startBlock: StartBlock;
+  turnSeats: number[];
+  deadlineAt: string | null;
+  /** The game itself as this viewer may see it; each game has its own shape. */
+  board: unknown;
+  result: { reason: string; winners: number[] } | null;
+  rematchId: string | null;
+};
+
+export type HubTable = {
+  tableId: string;
+  game: TableGame;
+  status: TableStatus;
+  yourTurn: boolean;
+  /** The other players' names. */
+  others: string[];
+};
+export type HubInvitation = {
+  tableId: string;
+  game: TableGame;
+  from: string | null;
+  players: number;
+  maxSeats: number;
+};
+export type HubQuiz = {
+  sessionId: string;
+  quizTitle: string;
+  code: string;
+  state: string;
+  role: "HOST" | "PARTICIPANT";
+};
+export type HubGame = { game: "QUIZORA" | TableGame; playable: boolean };
+
+export type HubView = {
+  /** Games the family has switched on. */
+  games: HubGame[];
+  canPlay: boolean;
+  canHost: boolean;
+  quizzes: HubQuiz[];
+  tables: HubTable[];
+  invitations: HubInvitation[];
+  watch: HubTable[];
+};
+
+export type Invitee = {
+  memberId: string;
+  name: string;
+  avatar: unknown;
+  imageUrl: string | null;
+  state: "FREE" | "INVITED" | "SEATED";
+};
+
+export type EnterTarget = { kind: "QUIZ"; code: string } | { kind: "TABLE"; tableId: string };

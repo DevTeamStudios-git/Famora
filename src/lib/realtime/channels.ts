@@ -13,6 +13,8 @@ export const REALTIME_CHANNELS = {
   admin: (familyId: string) => `admin:${familyId}`,
   /** Private live-game topic; authorized by quiz_session_broadcast_receive. */
   quizSession: (sessionId: string) => `quiz:${sessionId}`,
+  /** Private table topic; authorized by game_table_broadcast_receive. */
+  gameTable: (tableId: string) => `game:${tableId}`,
 } as const;
 
 export const REALTIME_POSTGRES_TABLES = {

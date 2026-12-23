@@ -9,6 +9,3 @@ export const GAME_NAMES: Record<GameKey, string> = {
   CHESS: "Chess",
   UNO: "UNO",
 };
-
-/** Games people can play today; the hub marks the others as coming soon. */
-export const PLAYABLE_GAMES: readonly GameKey[] = ["QUIZORA"];

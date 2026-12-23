@@ -2,6 +2,7 @@
 // whose bundler only sees mobile/:
 //   src/lib/games/avatar  -> mobile/src/avatar   (characters)
 //   src/lib/games/builder -> mobile/src/builder  (quiz rules and editing model)
+//   src/lib/games/table   -> mobile/src/table    (lobby rules and table views)
 // Both apps then validate and edit with exactly the same code.
 //   node scripts/shared-mobile.mjs          write the copies
 //   node scripts/shared-mobile.mjs --check  fail if a copy is out of date
@@ -12,6 +13,7 @@ const root = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace
 const FOLDERS = [
   { name: "avatar", files: ["catalog.ts", "config.ts", "render.ts", "index.ts"] },
   { name: "builder", files: ["limits.ts", "slides.ts", "rules.ts", "model.ts", "index.ts"] },
+  { name: "table", files: ["limits.ts", "views.ts", "rules.ts", "index.ts"] },
 ];
 const check = process.argv.includes("--check");
 

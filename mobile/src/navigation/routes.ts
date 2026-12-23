@@ -67,7 +67,10 @@ export function titleFor(route: Route, session: Session): string {
       return t('Family administration');
     case 'games':
     case 'game':
+    case 'game-table':
       return t('Playroom');
+    case 'game-quizora':
+      return 'Quizora';
     case 'game-join':
       return t('Join a game');
     case 'game-library':
@@ -84,4 +87,4 @@ export function titleFor(route: Route, session: Session): string {
 
 /** Conversations and live games use the room of the tab bar. */
 export const hidesTabs = (route: Route) =>
-  (route.name === 'dms' && !!route.id) || route.name === 'game';
+  (route.name === 'dms' && !!route.id) || route.name === 'game' || route.name === 'game-table';

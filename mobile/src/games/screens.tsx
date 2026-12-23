@@ -25,7 +25,7 @@ const STATUS_ERRORS: Partial<Record<CodeCheck['status'], string>> = {
 };
 
 // ---------------------------------------------------------------------------
-// Playroom home
+// Quizora home
 // ---------------------------------------------------------------------------
 
 /** Join, continue, host a published quiz, or look back at recent games. */
@@ -255,10 +255,13 @@ type JoinStep =
 
 export function JoinGame({
   initialCode = '',
+  anyGame = false,
   replace,
   back,
 }: {
   initialCode?: string;
+  /** Opened from the Playroom: the code may be for a table as well. */
+  anyGame?: boolean;
   replace: Navigate;
   back: () => void;
 }) {
@@ -292,6 +295,10 @@ export function JoinGame({
     setBusy(true);
     setError(null);
     try {
+      if (anyGame) {
+        const target = await games.enter(value);
+        if (target.kind === 'TABLE') return replace({ name: 'game-table', id: target.tableId });
+      }
       const result = (await games.check(value)) as CodeCheck;
       const { status, game } = result;
       if (status === 'locked') return setStep({ kind: 'locked' });
