@@ -122,6 +122,21 @@ import {
   updateMyGameAvatar,
   setLobbyLock,
 } from "@/server/actions/game-session";
+import {
+  cancelSharedDraft,
+  checkSharedUpload,
+  createSharedLink,
+  createSharedUpload,
+  deleteShared,
+  openSharedFile,
+  publishShared,
+  replaceSharedFile,
+  restoreShared,
+  setSharedPinned,
+  updateShared,
+} from "@/server/actions/shared";
+import { getShared, listDeletedShared, listShared, listSharedAudience, searchShared } from "@/server/queries/shared";
+import { SharedError } from "@/server/shared/access";
 import { tKey } from "@/lib/games/builder/limits";
 import type { VideoContent } from "@/lib/games/builder/slides";
 import { GameError, type GameResult } from "@/server/games/access";
@@ -326,15 +341,27 @@ async function handle(request: NextRequest, context: Context) {
             return json(result.data);
           }
         }
+        // The Shared section: a page of posts, or one of its other screens.
+        if (resource === "shared") {
+          if (!id) return json(await listShared(Object.fromEntries(request.nextUrl.searchParams)));
+          if (id === "post" && detail) return json(await getShared(detail));
+          if (id === "deleted") return json({ items: await listDeletedShared() });
+          if (id === "people") return json({ items: await listSharedAudience() });
+        }
         if (resource === "workspace")
           return json({
             ...(await loadWorkspace(kindOf(id))),
             config: localized(modules[kindOf(id)], t),
           });
-        if (resource === "search")
-          return json(
-            await mobileSearch(request.nextUrl.searchParams.get("q") ?? ""),
-          );
+        if (resource === "search") {
+          const query = request.nextUrl.searchParams.get("q") ?? "";
+          // Older apps can't open a shared post, so they don't ask for them.
+          const [found, posts] = await Promise.all([
+            mobileSearch(query),
+            request.nextUrl.searchParams.get("shared") ? searchShared(query) : [],
+          ]);
+          return json([...found, ...posts.map((post) => ({ ...post, type: "Shared", path: `/shared/${post.id}` }))]);
+        }
         if (resource === "admin")
           return json(await mobileAdmin(id || "overview"));
         if (resource === "agenda-meta") {
@@ -651,6 +678,39 @@ async function handle(request: NextRequest, context: Context) {
                 ...(typeof data.expectedVersion === "number" ? { expectedVersion: data.expectedVersion } : {}),
               });
               break;
+            case "shared-upload":
+              result = await createSharedUpload(data);
+              break;
+            case "shared-check":
+              result = await checkSharedUpload(target);
+              break;
+            case "shared-link":
+              result = await createSharedLink(value);
+              break;
+            case "shared-cancel":
+              result = await cancelSharedDraft(target);
+              break;
+            case "shared-publish":
+              result = await publishShared(data);
+              break;
+            case "shared-update":
+              result = await updateShared(target, data);
+              break;
+            case "shared-replace":
+              result = await replaceSharedFile(target, value);
+              break;
+            case "shared-pin":
+              result = await setSharedPinned(target, value === "on");
+              break;
+            case "shared-delete":
+              result = await deleteShared(target);
+              break;
+            case "shared-restore":
+              result = await restoreShared(target);
+              break;
+            case "shared-file":
+              result = await openSharedFile({ ...data, id: target });
+              break;
             case "vote":
               result = await voteInPoll(target, value);
               break;
@@ -713,9 +773,9 @@ async function handle(request: NextRequest, context: Context) {
             default:
               return json({ error: t("Unknown action.") }, 400);
           }
-          // Game actions return { ok, data } or { ok: false, error, issues }:
+          // Game and Shared actions return { ok, data } or { ok: false, error, issues }:
           // answer with the data, or an error status the app can show.
-          if (action.startsWith("game-") && result && typeof result === "object" && "ok" in result) {
+          if (/^(game|shared)-/.test(action) && result && typeof result === "object" && "ok" in result) {
             const game = result as GameResult<unknown>;
             return game.ok
               ? json(game.data ?? { success: true })
@@ -733,6 +793,7 @@ async function handle(request: NextRequest, context: Context) {
       // Quiz and game errors carry a message meant for the player.
       if (error instanceof GameError)
         return json({ error: t(error.message), issues: error.issues, reason: error.reason }, 400);
+      if (error instanceof SharedError) return json({ error: t(error.message) }, 400);
       if (error instanceof z.ZodError)
         return json(
           { error: t(error.issues[0]?.message ?? "Invalid request.") },

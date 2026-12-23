@@ -51,6 +51,7 @@ const kinds = (): { type: string; title: string; icon: IconName }[] => [
   { type: 'Contact', title: t('Contacts'), icon: 'contacts' },
   { type: 'Recipe', title: t('Recipes'), icon: 'recipes' },
   { type: 'File', title: t('Files'), icon: 'files' },
+  { type: 'Shared', title: t('Shared (section)'), icon: 'shared' },
 ];
 
 /** Results for what is typed in the app bar. */
@@ -63,7 +64,7 @@ export function SearchScreen({ query, navigate }: { query: string; navigate: Nav
   }, [query]);
   const ready = committed.length >= 2;
   const { data, error, refresh } = useResource<Found[]>(
-    ready ? `search?q=${encodeURIComponent(committed)}` : null,
+    ready ? `search?q=${encodeURIComponent(committed)}&shared=1` : null,
   );
   // The last results stay while the next ones load, so nothing flickers.
   const [last, setLast] = useState<Found[]>();

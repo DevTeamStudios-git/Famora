@@ -25,6 +25,7 @@ const mockClient = {
   loading: false,
   server: 'https://famora.example',
   supabase: null,
+  api: async () => ({ items: [], page: 1, hasMore: false }),
 };
 const mockRefresh = jest.fn(async () => {});
 jest.mock('../src/client', () => ({
@@ -153,6 +154,29 @@ test('More groups its rows, and a tool opened from it stays under More', async (
   expect(headings()).toEqual(['Tasks']);
   expect(selected()).toBe('tab-more');
   expect(byLabel('Back')).toBeDefined();
+});
+
+test('Shared is a tool under More for those who can see it, never a tab', async () => {
+  await open();
+  await press(byId('tab-more'));
+  expect(byId('tool-shared')).toBeUndefined();
+  await act(async () => app.unmount());
+
+  mockSession.permissions.push('shared.read');
+  await open();
+  expect(tabs()).toEqual(['home', 'agenda', 'chat', 'tasks', 'more']);
+  await press(byId('tab-more'));
+  await press(byId('tool-shared'));
+  expect(headings()[0]).toBe('Shared');
+  expect(byLabel('Search titles, descriptions and tags')).toBeDefined();
+  await press(byLabel('Recently deleted'));
+  expect(headings()[0]).toBe('Recently deleted');
+  await act(async () => app.unmount());
+
+  mockSession.features = [{ key: 'shared', enabled: false }];
+  await open();
+  await press(byId('tab-more'));
+  expect(byId('tool-shared')).toBeUndefined();
 });
 
 test('a conversation is named after the other person and hides the tabs', async () => {

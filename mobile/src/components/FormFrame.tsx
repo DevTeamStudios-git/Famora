@@ -12,6 +12,7 @@ export function FormFrame({
   title,
   submit = t('Save'),
   busy = false,
+  disabled = false,
   changed,
   banner,
   scroll,
@@ -23,6 +24,8 @@ export function FormFrame({
   submit?: string;
   /** While saving: nothing can be closed or sent twice. */
   busy?: boolean;
+  /** Not complete enough to send yet. */
+  disabled?: boolean;
   /** Something would be lost, so closing asks first. */
   changed: boolean;
   /** What went wrong with the whole form; it stays in view above the fields. */
@@ -68,7 +71,7 @@ export function FormFrame({
             <AppText role="heading" accessibilityRole="header" style={{ flex: 1 }}>
               {title}
             </AppText>
-            <Button testID="form-save" disabled={busy} onPress={onSave} style={{ maxWidth: '50%' }}>
+            <Button testID="form-save" disabled={busy || disabled} onPress={onSave} style={{ maxWidth: '50%' }}>
               {busy ? t('Saving…') : submit}
             </Button>
           </View>

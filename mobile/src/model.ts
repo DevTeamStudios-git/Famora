@@ -166,6 +166,13 @@ export function routeForPath(path: string): { name: string; kind?: string; id?: 
     '/tools/polls': 'polls',
   };
   if (kinds[url.pathname]) return { name: 'workspace', kind: kinds[url.pathname] };
+  const shared = /^\/shared(?:\/([\w-]+))?$/.exec(url.pathname);
+  if (shared)
+    return !shared[1]
+      ? { name: 'shared' }
+      : shared[1] === 'deleted'
+      ? { name: 'shared-deleted' }
+      : { name: 'shared-post', id: shared[1] };
   if (url.pathname === '/dms')
     return {
       name: 'dms',

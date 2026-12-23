@@ -12,6 +12,8 @@ export type PickedFile = {
   size: number;
   durationMs?: number;
 };
+/** A file from the system's document picker; no address when it is too large. */
+export type ChosenFile = { uri: string | null; name: string; size: number };
 export type UpdatePhase =
   | 'IDLE'
   | 'CHECKING'
@@ -78,6 +80,10 @@ type NativeServices = {
   removeItem(key: string): Promise<void>;
   createPKCE(): Promise<{ verifier: string; challenge: string }>;
   pickFile(): Promise<PickedFile | null>;
+  pickFiles(multiple: boolean, maxBytes: number): Promise<ChosenFile[]>;
+  openFile(url: string, name: string, mime: string, maxBytes: number): Promise<void>;
+  readTextFile(url: string, maxBytes: number): Promise<string>;
+  copyText(text: string): Promise<void>;
   pickDateTime(initialISO: string): Promise<string | null>;
   pickDate(initialISO: string): Promise<string | null>;
   downloadFile(url: string, name: string, mime: string): Promise<number>;
@@ -158,6 +164,15 @@ export const secureStorage = {
 };
 export const createPKCE = () => requireNative().createPKCE();
 export const pickFile = () => requireNative().pickFile();
+/** Empty when nothing was chosen. */
+export const pickFiles = (multiple: boolean, maxBytes: number) =>
+  requireNative().pickFiles(multiple, maxBytes);
+/** Rejects with the code NO_APP when the phone has nothing to show it with. */
+export const openFile = (url: string, name: string, mime: string, maxBytes: number) =>
+  requireNative().openFile(url, name, mime, maxBytes);
+export const readTextFile = (url: string, maxBytes: number) =>
+  requireNative().readTextFile(url, maxBytes);
+export const copyText = (text: string) => requireNative().copyText(text);
 export const pickDateTime = (initialISO: string, dateOnly = false) =>
   dateOnly
     ? requireNative().pickDate(initialISO)

@@ -140,7 +140,8 @@ pnpm test:android:auth       # needs a debug build and a running emulator
   `pnpm db:verify-migrations` (a rolled-back rehearsal), then
   `prisma migrate deploy`. Row-level security lives in `supabase/migrations`.
   Apply a migration before deploying code that needs it.
-- **Shared code:** edit `src/lib/games/avatar` and `src/lib/games/builder`, then
+- **Shared code:** edit `src/lib/games/avatar`, `src/lib/games/builder` and
+  `src/lib/shared` (`config.ts`, `markdown.ts`), then
   run `node scripts/shared-mobile.mjs`. Never edit the copies in `mobile/src`.
 - **Text:** every string goes in all six files in `src/lib/i18n/messages`, then
   run `node scripts/i18n-mobile.mjs`. `node scripts/i18n-missing.mjs src` lists gaps.

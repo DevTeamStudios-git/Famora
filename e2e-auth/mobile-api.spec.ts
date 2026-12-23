@@ -475,4 +475,74 @@ test.describe.serial("native bearer API", () => {
       await action(owner, "game-category-delete", custom.id);
     }
   });
+
+  test("the app shares a file and a link, with the web's own rules", async ({ request, baseURL }) => {
+    const { session, memberSession } = await fixture();
+    const [chief, member] = [session.access_token, memberSession.access_token];
+    const act = async (token: string, data: object, status = 200) => {
+      const response = await request.post("/api/mobile/action", { headers: headersFor(token), data });
+      const answer = await response.json();
+      expect(response.status(), JSON.stringify(answer.error)).toBe(status);
+      return answer;
+    };
+    const list = (token: string, query = "") => body(request, `shared${query}`, token);
+    const settings = { category: "SCHOOL", tags: ["app"], audience: "FAMILY", memberIds: [], allowDownload: false, notify: false };
+    const title = `Native note ${randomUUID()}`;
+
+    // The file goes straight to storage; the app only sends its name and size.
+    const bytes = Buffer.from("# Plan\n\nBring *water*.");
+    const refused = await act(chief, { action: "shared-upload", data: { fileName: "a.exe", size: 5 } }, 400);
+    expect(refused.error).toEqual(expect.any(String));
+    const ticket = await act(chief, { action: "shared-upload", data: { fileName: "plan.md", size: bytes.length } });
+    const stored = await request.put(ticket.signedUrl, { headers: { "Content-Type": ticket.contentType }, data: bytes });
+    expect(stored.ok()).toBeTruthy();
+    // Someone else's upload can't be checked or posted.
+    await act(member, { action: "shared-check", id: ticket.draftId }, 400);
+    const draft = await act(chief, { action: "shared-check", id: ticket.draftId });
+    expect(draft).toMatchObject({ draftId: ticket.draftId, type: "DOCUMENT", title: "plan" });
+    const { id } = await act(chief, { action: "shared-publish", data: { ...settings, draftId: draft.draftId, title } });
+
+    const found = (await list(member, `?type=DOCUMENT&search=${encodeURIComponent(title)}`)).items;
+    expect(found).toHaveLength(1);
+    expect(found[0]).toMatchObject({ id, mine: false, can: { edit: false, delete: false, download: false } });
+    const search = `search?q=${encodeURIComponent(title)}`;
+    expect(await body(request, `${search}&shared=1`, member)).toEqual([{ id, title, type: "Shared", path: `/shared/${id}` }]);
+    // An installed app that doesn't know the section never hears of it.
+    expect(await body(request, search, member)).toEqual([]);
+    const opened = await act(member, { action: "shared-file", id, data: { mode: "view" } });
+    expect(await (await request.get(opened.url)).text()).toBe(bytes.toString());
+    await act(member, { action: "shared-file", id, data: { mode: "download" } }, 400);
+    await act(member, { action: "shared-update", id, data: { ...settings, title: "Taken over" } }, 400);
+    await act(member, { action: "shared-delete", id }, 400);
+
+    await act(chief, { action: "shared-pin", id, value: "on" });
+    expect((await body(request, `shared/post/${id}`, member)).pinned).toBe(true);
+    const people = (await body(request, "shared/people", chief)).items;
+    expect(people.length).toBeGreaterThan(0);
+    const profile = await body(request, "session", member);
+    const others = people.filter((person: { id: string }) => person.id !== profile.memberId);
+    if (others.length) {
+      await act(chief, { action: "shared-update", id, data: { ...settings, title, audience: "MEMBERS", memberIds: [others[0].id] } });
+      expect((await list(member, `?search=${encodeURIComponent(title)}`)).items).toEqual([]);
+      const hidden = await request.get(`/api/mobile/shared/post/${id}`, { headers: headersFor(member) });
+      expect(hidden.status()).toBe(400);
+      expect((await hidden.json()).error).toBe("This post isn't available.");
+    }
+    await act(chief, { action: "shared-delete", id });
+    expect((await body(request, "shared/deleted", chief)).items.map((post: { id: string }) => post.id)).toContain(id);
+    await act(chief, { action: "shared-restore", id });
+    expect((await body(request, `shared/post/${id}`, chief)).title).toBe(title);
+
+    // The server never visits a private address: this app's own page has a
+    // title, but the link only gets its host's name.
+    const own = new URL("/login", baseURL);
+    expect(await (await request.get(own.href)).text()).toContain("<title>");
+    const link = await act(chief, { action: "shared-link", value: own.href });
+    expect(link).toMatchObject({ type: "LINK", title: own.hostname });
+    await act(chief, { action: "shared-cancel", id: link.draftId });
+    await act(chief, { action: "shared-link", value: "javascript:alert(1)" }, 400);
+    const abandoned = await act(chief, { action: "shared-upload", data: { fileName: "b.md", size: 5 } });
+    await act(chief, { action: "shared-cancel", id: abandoned.draftId });
+    await act(chief, { action: "shared-check", id: abandoned.draftId }, 400);
+  });
 });

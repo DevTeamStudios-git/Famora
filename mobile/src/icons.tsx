@@ -64,7 +64,9 @@ export type IconName =
   | 'download'
   | 'file'
   | 'phone'
-  | 'link';
+  | 'link'
+  | 'code'
+  | 'shared';
 
 /** The icon of each family tool, by its server key. */
 export const toolIcons: Record<string, IconName | undefined> = {
@@ -114,6 +116,8 @@ const PATHS: Partial<Record<IconName, string>> = {
   file: 'M5 2.5h6.5L15 6v11.5H5zM11 3v3.5h3.5',
   phone:
     'M4 3h3l1.5 4-2 1.4a10 10 0 0 0 5.1 5.1l1.4-2 4 1.5v3a1.3 1.3 0 0 1-1.4 1.3A13.2 13.2 0 0 1 2.7 4.4 1.3 1.3 0 0 1 4 3Z',
+  code: 'M7 5.5 2.5 10 7 14.5M13 5.5l4.5 4.5-4.5 4.5',
+  shared: 'M2.5 15.5v-11h5l2 2h8v9zM8 11h5M11 9l2 2-2 2',
   link: 'M8.3 11.7a3 3 0 0 0 4.3 0l3-3a3 3 0 0 0-4.3-4.3l-1 1M11.7 8.3a3 3 0 0 0-4.3 0l-3 3a3 3 0 0 0 4.3 4.3l1-1',
 };
 

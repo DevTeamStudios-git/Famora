@@ -4,6 +4,9 @@ import android.app.Activity
 import android.app.DatePickerDialog
 import android.app.DownloadManager
 import android.app.TimePickerDialog
+import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.media.MediaRecorder
@@ -36,6 +39,9 @@ import javax.crypto.spec.GCMParameterSpec
 /** Device-only capabilities. Auth credentials never leave Android Keystore-backed storage. */
 class FamoraNativeModule(private val context: ReactApplicationContext) : ReactContextBaseJavaModule(context) {
   private var picker: Promise? = null
+  private var filesPicker: Pair<Promise, Long>? = null
+  /** Copying and downloading files, off the app's own threads. */
+  private val fileExecutor = Executors.newFixedThreadPool(2)
   private var recorder: MediaRecorder? = null
   private var recordingFile: File? = null
   private var recordingStarted: Long = 0
@@ -49,6 +55,7 @@ class FamoraNativeModule(private val context: ReactApplicationContext) : ReactCo
     private const val STORE = "famora.encrypted"
     private const val ALIAS = "famora.session.v1"
     private const val PICK_FILE = 49371
+    private const val PICK_FILES = 49372
     private fun key(): SecretKey {
       val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
       (store.getKey(ALIAS, null) as? SecretKey)?.let { return it }
@@ -84,6 +91,7 @@ class FamoraNativeModule(private val context: ReactApplicationContext) : ReactCo
   init {
     context.addActivityEventListener(object : BaseActivityEventListener() {
       override fun onActivityResult(activity: Activity, requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode == PICK_FILES) { filesPicked(resultCode, data); return }
         if (requestCode != PICK_FILE) return
         val promise = picker ?: return
         picker = null
@@ -137,6 +145,67 @@ class FamoraNativeModule(private val context: ReactApplicationContext) : ReactCo
       try { activity.startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply { addCategory(Intent.CATEGORY_OPENABLE); type = "*/*" }, PICK_FILE) }
       catch (error: Exception) { picker = null; promise.reject("FILE_PICK", "Could not open the file chooser.", error) }
     }
+  }
+  /** Several documents at once. One over the limit comes back without an address, so the others still work. */
+  @ReactMethod fun pickFiles(multiple: Boolean, maxBytes: Double, promise: Promise) {
+    val activity = context.currentActivity ?: run { promise.reject("NO_ACTIVITY", "Open Famora before choosing a file."); return }
+    if (filesPicker != null) { promise.reject("PICKER_BUSY", "A file chooser is already open."); return }
+    filesPicker = Pair(promise, maxBytes.toLong())
+    activity.runOnUiThread {
+      try {
+        activity.startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+          addCategory(Intent.CATEGORY_OPENABLE); type = "*/*"; putExtra(Intent.EXTRA_ALLOW_MULTIPLE, multiple)
+        }, PICK_FILES)
+      } catch (error: Exception) { filesPicker = null; promise.reject("FILE_PICK", "Could not open the file chooser.", error) }
+    }
+  }
+  private fun filesPicked(resultCode: Int, data: Intent?) {
+    val (promise, limit) = filesPicker ?: return
+    filesPicker = null
+    val clip = data?.clipData
+    val uris = if (resultCode != Activity.RESULT_OK) emptyList()
+      else if (clip != null) (0 until clip.itemCount).mapNotNull { clip.getItemAt(it).uri }
+      else listOfNotNull(data?.data)
+    fileExecutor.execute {
+      try {
+        SharedFiles.removeOld(context)
+        val result = Arguments.createArray()
+        for (uri in uris) {
+          val picked = SharedFiles.keep(context, uri, limit)
+          result.pushMap(Arguments.createMap().apply {
+            nullableString(this, "uri", picked.file?.let { Uri.fromFile(it).toString() })
+            putString("name", picked.name); putDouble("size", picked.size.toDouble())
+          })
+        }
+        promise.resolve(result)
+      } catch (error: Exception) { promise.reject("FILE_PICK", "Could not open that file.", error) }
+    }
+  }
+  /** Hands a file to the app the phone uses for its type, such as a PDF viewer. */
+  @ReactMethod fun openFile(url: String, name: String, mime: String, maxBytes: Double, promise: Promise) {
+    fileExecutor.execute {
+      try {
+        SharedFiles.removeOld(context)
+        val intent = SharedFiles.viewIntent(context, SharedFiles.download(context, url, name, maxBytes.toLong()), mime)
+        val activity = context.currentActivity ?: throw IllegalStateException("Open Famora before opening a file.")
+        activity.runOnUiThread {
+          try { activity.startActivity(intent); promise.resolve(null) }
+          catch (error: ActivityNotFoundException) { promise.reject("NO_APP", "No app can open this file.", error) }
+          catch (error: Exception) { promise.reject("FILE_OPEN", "Could not open that file.", error) }
+        }
+      } catch (error: Exception) { promise.reject("FILE_OPEN", "Could not open that file.", error) }
+    }
+  }
+  @ReactMethod fun readTextFile(url: String, maxBytes: Double, promise: Promise) {
+    fileExecutor.execute {
+      try { promise.resolve(SharedFiles.readText(url, maxBytes.toLong())) }
+      catch (error: Exception) { promise.reject("FILE_READ", "Could not read that file.", error) }
+    }
+  }
+  @ReactMethod fun copyText(text: String, promise: Promise) {
+    // Throws for a very long text, which Android cannot hand over.
+    try { (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Famora", text)); promise.resolve(null) }
+    catch (error: Exception) { promise.reject("COPY", "Could not copy.", error) }
   }
   @ReactMethod fun pickDateTime(initialISO: String, promise: Promise) = pick(initialISO, true, promise)
   @ReactMethod fun pickDate(initialISO: String, promise: Promise) = pick(initialISO, false, promise)
@@ -328,6 +397,7 @@ class FamoraNativeModule(private val context: ReactApplicationContext) : ReactCo
     recorder = null
     if (UpdateManager.onStateChanged === updateListener) UpdateManager.onStateChanged = null
     updateExecutor.shutdownNow()
+    fileExecutor.shutdownNow()
     super.invalidate()
   }
 }

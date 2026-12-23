@@ -59,6 +59,11 @@ export function titleFor(route: Route, session: Session): string {
       return t('Your family');
     case 'search':
       return t('Search');
+    case 'shared':
+    case 'shared-post':
+      return t('Shared (section)');
+    case 'shared-deleted':
+      return t('Recently deleted');
     case 'settings':
       return (
         (route.section && session.preferenceSections?.[route.section]?.title) || t('Settings')

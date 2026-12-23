@@ -28,13 +28,22 @@ export function MoreScreen({
   const groups: { title: string; entries: (Entry | false)[] }[] = [
     {
       title: t('Family tools'),
-      entries: Object.entries(session.modules).map(([kind, tool]) => ({
-        title: tool.title,
-        detail: kind === 'personal' ? t('Only you can read these notes') : undefined,
-        icon: toolIcons[kind] ?? 'grid',
-        route: { name: 'workspace', kind },
-        testID: `tool-${kind}`,
-      })),
+      entries: [
+        ...Object.entries(session.modules).map(([kind, tool]) => ({
+          title: tool.title,
+          detail: kind === 'personal' ? t('Only you can read these notes') : undefined,
+          icon: toolIcons[kind] ?? ('grid' as const),
+          route: { name: 'workspace', kind },
+          testID: `tool-${kind}`,
+        })),
+        permitted('shared.read', 'shared') && {
+          title: t('Shared (section)'),
+          detail: t('Documents, code and links for the whole family.'),
+          icon: 'shared',
+          route: { name: 'shared' },
+          testID: 'tool-shared',
+        },
+      ],
     },
     {
       title: t('Together'),

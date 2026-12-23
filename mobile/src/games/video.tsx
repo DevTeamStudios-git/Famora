@@ -85,7 +85,8 @@ export function VideoPlayer({
   /** The host's playback; ignored when `follow` is off. */
   video: SlideState['video'];
   now: () => number;
-  role: 'host' | 'player';
+  /** `viewer`: a video on its own, outside a game. */
+  role: 'host' | 'player' | 'viewer';
   follow: boolean;
   controls: boolean;
   onEnded?: () => void;
@@ -174,6 +175,8 @@ export function VideoPlayer({
         <Text style={{ color: '#d5d9e0', fontSize: 14 * c.fontScale, textAlign: 'center' }}>
           {role === 'host'
             ? t('It may be private, removed or blocked from other sites. You can move on to the next slide.')
+            : role === 'viewer'
+            ? t('It may be private, removed or blocked from other sites.')
             : t("Watch it on the host's screen. The game goes on from there.")}
         </Text>
         {link ? (

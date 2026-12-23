@@ -27,6 +27,10 @@ test('calendar grid is stable across leap years and month boundaries',()=>{
 test('notification links map to native routes without opening a web view',()=>{
  expect(routeForPath('/notebook/personal')).toEqual({name:'workspace',kind:'personal'});
  expect(routeForPath('/dms?conversation=abc')).toEqual({name:'dms',id:'abc'});
+ expect(routeForPath('/shared')).toEqual({name:'shared'});
+ expect(routeForPath('/shared/deleted')).toEqual({name:'shared-deleted'});
+ expect(routeForPath('/shared/abc-1')).toEqual({name:'shared-post',id:'abc-1'});
+ expect(routeForPath('/shared/abc/other')).toBeNull();
  expect(routeForPath('/unknown')).toBeNull();
 });
 test('events cover each day they touch, and end before midnight belongs to the day before',()=>{

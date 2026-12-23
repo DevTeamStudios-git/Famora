@@ -2731,5 +2731,8 @@
   "For safety, scripts, links and anything from other sites are turned off here.": "Par sécurité, les scripts, les liens et les contenus d'autres sites sont désactivés ici.",
   "Copied.": "Copié.",
   "Wrap lines": "Retour à la ligne",
-  "Show more": "Afficher plus"
+  "Show more": "Afficher plus",
+  "Add files": "Ajouter des fichiers",
+  "Downloading {name}": "Téléchargement de {name}",
+  "No app on this phone can open this file.": "Aucune application de ce téléphone ne peut ouvrir ce fichier."
 }

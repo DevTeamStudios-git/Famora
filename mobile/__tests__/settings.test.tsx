@@ -225,13 +225,16 @@ test('settings open sections and name permissions in words', async () => {
 // --- Search, members, admin -------------------------------------------------
 
 test('results are grouped by kind, and a new kind is not lost', async () => {
-  mockResources['search?q=soup'] = [
+  mockResources['search?q=soup&shared=1'] = [
     { id: '1', title: 'Lentil soup', type: 'Recipe', path: '/tools/recipes' },
     { id: '2', title: 'Buy soup', type: 'Task', path: '/tasks' },
+    { id: '4', title: 'Soup page', type: 'Shared', path: '/shared/4' },
     { id: '3', title: 'Soup night', type: 'Album', path: '/tools/memories' },
   ];
   await render(<SearchScreen query=" soup " navigate={navigate} />);
-  expect(texts()).toEqual(['Tasks', 'Buy soup', 'Recipes', 'Lentil soup', 'Album', 'Soup night']);
+  expect(texts()).toEqual(['Tasks', 'Buy soup', 'Recipes', 'Lentil soup', 'Shared', 'Soup page', 'Album', 'Soup night']);
+  await press('found-4');
+  expect(navigate).toHaveBeenCalledWith({ name: 'shared-post', id: '4' });
   await press('found-2');
   expect(navigate).toHaveBeenCalledWith({ name: 'workspace', kind: 'tasks' });
 });

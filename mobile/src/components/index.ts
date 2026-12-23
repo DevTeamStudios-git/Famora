@@ -10,7 +10,7 @@ export { FormFrame } from './FormFrame';
 export { ImageViewer } from './ImageViewer';
 export { IconButton } from './IconButton';
 export { ListGroup, ListRow, SwitchRow } from './List';
-export { OverflowMenu, type MenuItem } from './OverflowMenu';
+export { MenuSheet, OverflowMenu, type MenuItem } from './OverflowMenu';
 export { Page } from './Page';
 export { Screen } from './Screen';
 export { SectionHeader } from './SectionHeader';

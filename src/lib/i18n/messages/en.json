@@ -2653,5 +2653,8 @@
   "For safety, scripts, links and anything from other sites are turned off here.": "For safety, scripts, links and anything from other sites are turned off here.",
   "Copied.": "Copied.",
   "Wrap lines": "Wrap lines",
-  "Show more": "Show more"
+  "Show more": "Show more",
+  "Add files": "Add files",
+  "Downloading {name}": "Downloading {name}",
+  "No app on this phone can open this file.": "No app on this phone can open this file."
 }

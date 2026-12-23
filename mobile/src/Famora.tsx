@@ -37,6 +37,9 @@ import { QuizBuilder } from './games/builder';
 
 import { t, useLocale } from './i18n';
 import { AppBar, useKeyboardOpen, type BarAction } from './components';
+import { DeletedScreen } from './shared/DeletedScreen';
+import { PostScreen } from './shared/PostScreen';
+import { SharedScreen } from './shared/SharedScreen';
 import { longDate } from './labels';
 import { MoreScreen } from './navigation/MoreScreen';
 import { TabBar } from './navigation/TabBar';
@@ -132,7 +135,11 @@ export default function Famora() {
     route.name === 'game-quiz-edit' && permitted('games.create', 'games');
   // A family list searches itself instead of opening the family search.
   const list = route.name === 'workspace' && route.kind && session?.modules[route.kind];
-  const searching = list ? t('Search {title}', { title: list.title }) : null;
+  const searching = list
+    ? t('Search {title}', { title: list.title })
+    : route.name === 'shared' && permitted('shared.read', 'shared')
+    ? t('Search titles, descriptions and tags')
+    : null;
   const content = () => {
     switch (route.name) {
       case 'home':
@@ -145,6 +152,32 @@ export default function Famora() {
         ) : (
           <Unavailable />
         );
+      case 'shared':
+        return permitted('shared.read', 'shared') ? (
+          <SharedScreen
+            route={route}
+            query={query ?? ''}
+            navigate={navigate}
+            onActions={onActions}
+          />
+        ) : (
+          <Unavailable />
+        );
+      case 'shared-post':
+        return route.id && permitted('shared.read', 'shared') ? (
+          <PostScreen
+            key={route.id}
+            id={route.id}
+            editing={route.section === 'edit'}
+            back={back}
+            onTitle={onTitle}
+            onActions={onActions}
+          />
+        ) : (
+          <Unavailable />
+        );
+      case 'shared-deleted':
+        return permitted('shared.read', 'shared') ? <DeletedScreen /> : <Unavailable />;
       case 'agenda':
         return permitted('agenda.read', 'agenda') ? (
           <AgendaScreen route={route} navigate={navigate} replace={replace} />
