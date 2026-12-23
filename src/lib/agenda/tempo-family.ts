@@ -41,13 +41,17 @@ export function scheduleMatches(event: ScheduleEntry, query: string) {
 }
 
 const escapeIcs = (value: string) => value.replace(/\\/g, "\\\\").replace(/\r?\n/g, "\\n").replace(/;/g, "\\;").replace(/,/g, "\\,");
+const day = (date: Date) => [date.getFullYear(), date.getMonth() + 1, date.getDate()].map((n) => String(n).padStart(2, "0")).join("");
 const stamp = (date: string | Date) => new Date(date).toISOString().replace(/[-:]/g, "").replace(/\.\d{3}Z$/, "Z");
 
 export function exportSchedule(events: ScheduleEntry[], createdAt = new Date()) {
   const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Famora//Family Agenda//EN", "CALSCALE:GREGORIAN"];
   for (const event of events) {
     lines.push("BEGIN:VEVENT", `UID:${escapeIcs(event.occurrenceKey ?? event.id)}@famora`, `DTSTAMP:${stamp(createdAt)}`,
-      `DTSTART:${stamp(event.startAt)}`, `DTEND:${stamp(event.endAt)}`, `SUMMARY:${escapeIcs(event.title)}`);
+      ...(event.allDay
+        // Whole days have no time zone, and the last day is not included.
+        ? [`DTSTART;VALUE=DATE:${day(new Date(event.startAt))}`, `DTEND;VALUE=DATE:${day(addDays(new Date(Date.parse(event.endAt) - 1), 1))}`]
+        : [`DTSTART:${stamp(event.startAt)}`, `DTEND:${stamp(event.endAt)}`]), `SUMMARY:${escapeIcs(event.title)}`);
     if (event.description) lines.push(`DESCRIPTION:${escapeIcs(event.description)}`);
     if (event.location) lines.push(`LOCATION:${escapeIcs(event.location)}`);
     lines.push("END:VEVENT");

@@ -9,8 +9,10 @@ import {
   type SlideType,
   type TitleTemplate,
 } from '../builder';
+import { AppText } from '../components';
 import { t } from '../i18n';
 import { usePalette } from '../ui';
+import { radius, space } from '../theme';
 import { QuizAvatar } from './QuizAvatar';
 import { PlayerBadge, QuizoraMark, Standings } from './parts';
 import { ANSWER_ACCENTS, useLayout, usePlay } from './theme';
@@ -126,7 +128,7 @@ export function TitleSlide({ view, media, now }: SlideProps) {
     textAlign: 'center' as const,
   });
   return (
-    <View testID="slide-title" style={{ minHeight: wide ? 260 : 400, borderRadius: 24, overflow: 'hidden', backgroundColor: bg, alignItems: 'center', justifyContent: 'center', padding: 22, gap: 12 }}>
+    <View testID="slide-title" style={{ minHeight: wide ? 260 : 400, borderRadius: radius.panel, overflow: 'hidden', backgroundColor: bg, alignItems: 'center', justifyContent: 'center', padding: space.xl, gap: space.md }}>
       {media.url ? (
         <>
           <Image source={{ uri: media.url }} resizeMode="cover" accessibilityIgnoresInvertColors style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 }} />
@@ -149,7 +151,7 @@ export function TitleSlide({ view, media, now }: SlideProps) {
           {q.description ? <Text style={text(15, '400', 0.85)}>{q.description}</Text> : null}
           {c.showHost ? <Text style={text(14, '400', 0.85)}>{t('Hosted by {name}', { name: view.hostName })}</Text> : null}
           {me ? (
-            <View style={{ backgroundColor: 'rgba(0,0,0,0.2)', borderRadius: 20, paddingHorizontal: 16, paddingVertical: 8 }}>
+            <View style={{ backgroundColor: 'rgba(0,0,0,0.2)', borderRadius: radius.full, paddingHorizontal: space.lg, paddingVertical: space.sm }}>
               <Text style={text(15, '600')}>{c.message || t('Get ready! The host starts soon.')}</Text>
             </View>
           ) : null}
@@ -160,7 +162,6 @@ export function TitleSlide({ view, media, now }: SlideProps) {
 }
 
 export function ImageSlide({ view, media }: SlideProps) {
-  const { fontScale } = usePalette();
   const { height, wide } = useLayout();
   const q = view.question!;
   const c = readContent('IMAGE', q.content);
@@ -174,16 +175,16 @@ export function ImageSlide({ view, media }: SlideProps) {
   }, [media.url]);
   const words =
     q.prompt || q.description || caption || c.attribution ? (
-      <View style={{ padding: 16, gap: 4, backgroundColor: behind ? 'rgba(0,0,0,0.6)' : undefined }}>
-        {q.prompt ? <Text accessibilityRole="header" style={{ color: fg, fontSize: 21 * fontScale, fontWeight: '700' }}>{q.prompt}</Text> : null}
-        {q.description ? <Text style={{ color: fg, opacity: 0.9, fontSize: 15 * fontScale }}>{q.description}</Text> : null}
-        {caption ? <Text style={{ color: fg, fontSize: 16 * fontScale, fontWeight: '500' }}>{caption}</Text> : null}
-        {c.attribution ? <Text style={{ color: fg, opacity: 0.7, fontSize: 12.5 }}>{t('Image: {credit}', { credit: c.attribution })}</Text> : null}
+      <View style={{ padding: space.lg, gap: space.xs, backgroundColor: behind ? 'rgba(0,0,0,0.6)' : undefined }}>
+        {q.prompt ? <AppText role="title" accessibilityRole="header" style={{ color: fg, fontWeight: '700' }}>{q.prompt}</AppText> : null}
+        {q.description ? <AppText role="body" style={{ color: fg, opacity: 0.9 }}>{q.description}</AppText> : null}
+        {caption ? <AppText role="body" style={{ color: fg, fontWeight: '500' }}>{caption}</AppText> : null}
+        {c.attribution ? <AppText role="caption" style={{ color: fg, opacity: 0.7 }}>{t('Image: {credit}', { credit: c.attribution })}</AppText> : null}
       </View>
     ) : null;
   const label = q.prompt || caption || t('Picture shown by the host');
   return (
-    <View testID="slide-image" style={{ borderRadius: 24, overflow: 'hidden', backgroundColor: bg, justifyContent: 'flex-end', minHeight: behind ? Math.min(460, height * 0.6) : undefined }}>
+    <View testID="slide-image" style={{ borderRadius: radius.panel, overflow: 'hidden', backgroundColor: bg, justifyContent: 'flex-end', minHeight: behind ? Math.min(460, height * 0.6) : undefined }}>
       {media.url ? (
         <Image
           source={{ uri: media.url }}
@@ -206,7 +207,6 @@ export function ImageSlide({ view, media }: SlideProps) {
 
 export function VideoSlide({ view, media, now, onEnded }: SlideProps & { onEnded?: () => void }) {
   const play = usePlay();
-  const { fontScale } = usePalette();
   const q = view.question!;
   const c = readContent('VIDEO', q.content);
   const player = view.role === 'PARTICIPANT';
@@ -214,7 +214,7 @@ export function VideoSlide({ view, media, now, onEnded }: SlideProps & { onEnded
   const status = view.slideState.video?.status ?? 'idle';
   const [failed, setFailed] = useState(false);
   return (
-    <View testID="slide-video" style={{ borderRadius: 24, backgroundColor: play.stage, padding: 14, gap: 10 }}>
+    <View testID="slide-video" style={{ borderRadius: radius.panel, backgroundColor: play.stage, padding: space.md, gap: space.sm }}>
       <VideoPlayer
         source={c.source}
         uploadUrl={media.videoUrl}
@@ -228,10 +228,10 @@ export function VideoSlide({ view, media, now, onEnded }: SlideProps & { onEnded
         onEnded={onEnded}
         onFailed={setFailed}
       />
-      {q.prompt ? <Text accessibilityRole="header" style={{ color: play.stageText, fontSize: 20 * fontScale, fontWeight: '700' }}>{q.prompt}</Text> : null}
-      {q.description ? <Text style={{ color: play.stageMuted, fontSize: 15 * fontScale }}>{q.description}</Text> : null}
+      {q.prompt ? <AppText role="title" accessibilityRole="header" style={{ color: play.stageText, fontWeight: '700' }}>{q.prompt}</AppText> : null}
+      {q.description ? <AppText role="body" style={{ color: play.stageMuted }}>{q.description}</AppText> : null}
       {follow && !failed && status !== 'playing' ? (
-        <Text accessibilityLiveRegion="polite" style={{ color: play.stageMuted, fontSize: 14 * fontScale }}>
+        <AppText role="secondary" accessibilityLiveRegion="polite" style={{ color: play.stageMuted }}>
           {status === 'ended'
             ? t('The video is over.')
             : status === 'paused'
@@ -239,7 +239,7 @@ export function VideoSlide({ view, media, now, onEnded }: SlideProps & { onEnded
             : player
             ? t('The host starts the video.')
             : t('Press Play to start the video for everyone.')}
-        </Text>
+        </AppText>
       ) : null}
     </View>
   );
@@ -263,31 +263,31 @@ export function PollResults({
   const play = usePlay();
   const most = Math.max(1, ...options.map(o => votes[o.id] ?? 0));
   return (
-    <View style={{ gap: 10 }}>
+    <View style={{ gap: space.sm }}>
       {options.map((o, i) => {
         const accent = ANSWER_ACCENTS[i % ANSWER_ACCENTS.length];
         const count = votes[o.id] ?? 0;
         const share = voterCount ? Math.round((count / voterCount) * 100) : 0;
         const countText = count === 1 ? t('1 vote') : t('{count} votes', { count });
         return (
-          <View key={o.id} accessible accessibilityLabel={`${o.text}, ${share}%, ${countText}`} style={{ backgroundColor: c.surface, borderColor: c.line, borderWidth: 1, borderRadius: 16, padding: 12, gap: 8 }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+          <View key={o.id} accessible accessibilityLabel={`${o.text}, ${share}%, ${countText}`} style={{ backgroundColor: c.surface, borderColor: c.line, borderWidth: 1, borderRadius: 16, padding: space.md, gap: space.sm }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
               <View style={{ width: 30, height: 30, borderRadius: 9, backgroundColor: play[accent], alignItems: 'center', justifyContent: 'center' }}>
                 <Text style={{ color: play.onAccent, fontWeight: '700' }}>{o.label}</Text>
               </View>
               <View style={{ flex: 1 }}>
-                <Text style={{ color: c.text, fontSize: 15.5 * c.fontScale, fontWeight: '500' }}>{o.text}</Text>
-                {mine.includes(o.id) ? <Text style={{ color: c.muted, fontSize: 12.5 }}>{t('Your vote')}</Text> : null}
+                <AppText role="body" style={{ color: c.text, fontWeight: '500' }}>{o.text}</AppText>
+                {mine.includes(o.id) ? <AppText role="caption" style={{ color: c.muted }}>{t('Your vote')}</AppText> : null}
               </View>
               <View style={{ alignItems: 'flex-end' }}>
-                <Text style={{ color: c.text, fontWeight: '700', fontSize: 16 }}>{share}%</Text>
-                <Text style={{ color: c.muted, fontSize: 12.5 }}>{countText}</Text>
+                <AppText role="body" style={{ color: c.text, fontWeight: '700' }}>{share}%</AppText>
+                <AppText role="caption" style={{ color: c.muted }}>{countText}</AppText>
               </View>
             </View>
             <View style={{ height: 10, borderRadius: 5, backgroundColor: play[`${accent}Soft`], overflow: 'hidden' }}>
               <View style={{ height: 10, borderRadius: 5, width: `${(count / most) * 100}%`, backgroundColor: play[accent] }} />
             </View>
-            {voters?.[o.id]?.length ? <Text style={{ color: c.muted, fontSize: 13 }}>{voters[o.id].join(', ')}</Text> : null}
+            {voters?.[o.id]?.length ? <AppText role="secondary" style={{ color: c.muted }}>{voters[o.id].join(', ')}</AppText> : null}
           </View>
         );
       })}
@@ -367,7 +367,6 @@ function Confetti() {
 /** The final leaderboard. Places not revealed yet never reach the phone. */
 export function Podium({ view }: { view: SessionView }) {
   const play = usePlay();
-  const { fontScale } = usePalette();
   const { wide } = useLayout();
   const q = view.question!;
   const c = readContent('LEADERBOARD', q.content);
@@ -381,34 +380,34 @@ export function Podium({ view }: { view: SessionView }) {
   const person = (row: StandingRow, small: boolean, first: boolean) => (
     <View key={row.participantId} style={{ alignItems: 'center', maxWidth: '100%' }}>
       {row.avatar ? <QuizAvatar avatar={row.avatar} variant="full" size={small ? 44 : first ? 84 : 66} /> : <PlayerBadge player={row} size={small ? 36 : 56} />}
-      <Text numberOfLines={1} style={{ color: play.stageText, fontWeight: '700', fontSize: 14 * fontScale }}>{row.name}</Text>
-      <Text style={{ color: play.stageMuted, fontSize: 13 }}>{t('{points} points', { points: row.score.toLocaleString() })}</Text>
+      <AppText role="secondary" numberOfLines={1} style={{ color: play.stageText, fontWeight: '700' }}>{row.name}</AppText>
+      <AppText role="secondary" style={{ color: play.stageMuted }}>{t('{points} points', { points: row.score.toLocaleString() })}</AppText>
     </View>
   );
   return (
-    <View style={{ gap: 12 }}>
-      <View testID="slide-podium" style={{ borderRadius: 24, overflow: 'hidden', backgroundColor: play.stage, paddingTop: 18, paddingHorizontal: 10 }}>
+    <View style={{ gap: space.md }}>
+      <View testID="slide-podium" style={{ borderRadius: radius.panel, overflow: 'hidden', backgroundColor: play.stage, paddingTop: space.lg, paddingHorizontal: space.sm }}>
         {celebrate ? <Confetti /> : null}
         <View style={{ alignItems: 'center', gap: 2 }}>
           {view.role === 'HOST' ? <QuizoraMark size={20} color={play.stageText} /> : null}
-          <Text accessibilityRole="header" style={{ color: play.stageText, fontSize: 24 * fontScale, fontWeight: '700', textAlign: 'center' }}>
+          <AppText role="title" accessibilityRole="header" style={{ color: play.stageText, fontWeight: '700', textAlign: 'center' }}>
             {q.prompt || t('Final standings')}
-          </Text>
-          {q.description ? <Text style={{ color: play.stageMuted, fontSize: 14, textAlign: 'center' }}>{q.description}</Text> : null}
-          <Text accessibilityLiveRegion="polite" style={{ color: play.stageText, fontSize: 15, minHeight: 22 }}>
+          </AppText>
+          {q.description ? <AppText role="secondary" style={{ color: play.stageMuted, textAlign: 'center' }}>{q.description}</AppText> : null}
+          <AppText role="body" accessibilityLiveRegion="polite" style={{ color: play.stageText, minHeight: 22 }}>
             {mine ? t('You’re #{rank} of {count}', { rank: mine.rank, count: view.playerCount }) : view.role === 'PARTICIPANT' && !done ? t('Will you be on the podium?') : ''}
-          </Text>
+          </AppText>
         </View>
         <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 6, minHeight: wide ? 250 : 300, alignSelf: 'center', width: '100%', maxWidth: 560 }}>
           {LEDGES.map(({ rank, height, accent }) => {
             const people = rows.filter(r => r.rank === rank);
             return (
               <View key={rank} style={{ flex: 1, alignItems: 'center' }}>
-                <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 4, marginBottom: 6 }}>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: space.xs, marginBottom: 6 }}>
                   {people.slice(0, 3).map(row => person(row, people.length > 1, rank === 1))}
                 </View>
                 <View accessibilityLabel={`${t('Place')} ${rank}`} style={{ height: wide ? height * 0.75 : height, width: '100%', borderTopLeftRadius: 10, borderTopRightRadius: 10, backgroundColor: play[accent], alignItems: 'center', paddingTop: 6 }}>
-                  <Text style={{ color: play.onAccent, fontSize: 26, fontWeight: '800' }}>{rank}</Text>
+                  <AppText role="title" style={{ color: play.onAccent, fontWeight: '800' }}>{rank}</AppText>
                 </View>
               </View>
             );

@@ -1,266 +1,219 @@
 import React, { useMemo, useState } from 'react';
-import {
-  Alert,
-  Linking,
-  Pressable,
-  RefreshControl,
-  ScrollView,
-  Text,
-  View,
-} from 'react-native';
+import { Linking, Pressable, View } from 'react-native';
 import { useAction, useClient, useResource } from './client';
-import type { AgendaEvent, Field, Route, Values } from './types';
-import { dateKey, monthDays } from './model';
 import {
+  AppText,
+  Avatar,
   Button,
-  Card,
-  Choice,
-  Empty,
-  ErrorBanner,
-  FormModal,
-  Input,
-  Label,
-  Toggle,
-  Busy,
-  confirmDelete,
-  notifyError,
-  styles,
-  usePalette,
-  radius,
-} from './ui';
-
+  EmptyState,
+  ErrorState,
+  FAB,
+  IconButton,
+  ListGroup,
+  ListRow,
+  Page,
+  SectionHeader,
+  SegmentedControl,
+  Skeleton,
+  TextField,
+  useSnackbar,
+} from './components';
+import { EventEditor } from './EventEditor';
+import { EventRow } from './EventRow';
 import { getLocale, t } from './i18n';
-type AgendaMeta = {
-  categories: { id: string; name: string; color: string }[];
-  members: { id: string; displayName: string }[];
-};
+import { Icon, type IconName } from './icons';
+import {
+  dayLabel,
+  eventDetail,
+  eventTime,
+  longDate,
+  repeatChoices,
+  rsvpLabel,
+  timeLabel,
+  weekdayLetters,
+} from './labels';
+import { byTime, dateKey, eventOnDay, monthDays, upcomingByDay } from './model';
+import { radius, space, TARGET, usePalette } from './theme';
+import type { AgendaEvent, Route } from './types';
+import { Choice, confirmDelete, ErrorBanner, notifyError, Toggle } from './ui';
+
+type Mode = 'month' | 'list';
+const noon = (key: string) => new Date(`${key}T12:00:00`);
+const firstOfMonth = (date: Date, offset = 0) =>
+  new Date(date.getFullYear(), date.getMonth() + offset, 1);
+
 export function AgendaScreen({
+  route,
   navigate,
+  replace,
 }: {
+  /** Its id is the day to show, and its section the view. */
+  route?: Route;
   navigate: (route: Route) => void;
+  replace?: (route: Route) => void;
 }) {
   const now = new Date();
-  const [month, setMonth] = useState(
-    () => new Date(now.getFullYear(), now.getMonth(), 1),
-  );
-  const [selected, setSelected] = useState(dateKey(now));
-  const [mode, setMode] = useState<'month' | 'agenda'>('month');
-  const [editor, setEditor] = useState<AgendaEvent | 'new' | null>(null);
-  const c = usePalette();
+  const today = dateKey(now);
+  const [selected, setSelected] = useState(route?.id || today);
+  const [mode, setMode] = useState<Mode>(route?.section === 'list' ? 'list' : 'month');
+  const [week, setWeek] = useState(false);
+  const [creating, setCreating] = useState(false);
   const { session } = useClient();
-  const start = new Date(
-      month.getFullYear(),
-      month.getMonth(),
-      -6,
-    ).toISOString(),
-    end = new Date(month.getFullYear(), month.getMonth() + 1, 8).toISOString();
+  // The month on screen is always the one of the selected day.
+  const month = firstOfMonth(noon(selected));
+  const days = monthDays(month.getFullYear(), month.getMonth());
+  const last = days[days.length - 1];
+  const start = days[0].toISOString();
+  const end = new Date(last.getFullYear(), last.getMonth(), last.getDate() + 1).toISOString();
   const { data, loading, error, refresh } = useResource<AgendaEvent[]>(
     `agenda?start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}`,
   );
-  const events = data || [];
-  const visible = events.filter(
-    event => mode === 'agenda' || dateKey(event.startAt) === selected,
-  );
-  const days = useMemo(
-    () => monthDays(month.getFullYear(), month.getMonth()),
-    [month],
-  );
-  const move = (offset: number) => {
-    setMonth(date => new Date(date.getFullYear(), date.getMonth() + offset, 1));
+  const events = useMemo(() => [...(data || [])].sort(byTime), [data]);
+
+  const move = (by: 1 | -1) => {
+    if (week && mode === 'month') {
+      const day = noon(selected);
+      day.setDate(day.getDate() + 7 * by);
+      return setSelected(dateKey(day));
+    }
+    const next = firstOfMonth(month, by);
+    // Its first day, or today in the current month.
+    setSelected(dateKey(firstOfMonth(now)) === dateKey(next) ? today : dateKey(next));
   };
+  const open = (event: AgendaEvent) => {
+    // Back returns to the same day and view.
+    replace?.({ name: 'agenda', id: selected, section: mode });
+    navigate({ name: 'event', id: event.id, item: event });
+  };
+  const row = (event: AgendaEvent, day: string) => (
+    <EventRow
+      key={`${event.id}-${event.startAt}`}
+      event={event}
+      when={eventTime(event, day)}
+      detail={eventDetail(event) || undefined}
+      over={!event.allDay && new Date(event.endAt) <= now}
+      onPress={() => open(event)}
+    />
+  );
+  const weekly = week && mode === 'month';
+  const canCreate = Boolean(session?.permissions.includes('agenda.event.create'));
+  const onDay = events.filter(event => eventOnDay(event, selected));
+  const coming = mode === 'list' ? upcomingByDay(events, month, now) : [];
   return (
     <>
-      <ScrollView
-        contentContainerStyle={styles.content}
-        refreshControl={
-          <RefreshControl
-            refreshing={loading && !!data}
-            onRefresh={() => {
-              void refresh();
-            }}
-            tintColor={c.primary}
-          />
+      <Page
+        onRefresh={refresh}
+        fab={
+          canCreate ? (
+            <FAB label={t('New event')} testID="new-event" onPress={() => setCreating(true)} />
+          ) : undefined
         }
       >
-        <View style={[styles.row, { justifyContent: 'space-between' }]}>
-          <Label large>{t('Family calendar')}</Label>
-          {session?.permissions.includes('agenda.event.create') ? (
-            <Button onPress={() => setEditor('new')}>{t('+ Event')}</Button>
+        <View style={{ gap: space.sm }}>
+          <SegmentedControl
+            label={t('Calendar view')}
+            testID="agenda-view"
+            value={mode}
+            onChange={setMode}
+            options={[
+              { value: 'month', label: t('Month') },
+              { value: 'list', label: t('List') },
+            ]}
+          />
+          <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+            <AppText
+              role="heading"
+              accessibilityRole="header"
+              accessibilityLiveRegion="polite"
+              style={{ flex: 1 }}
+            >
+              {month.toLocaleDateString(getLocale(), { month: 'long', year: 'numeric' })}
+            </AppText>
+            <Button
+              variant="text"
+              testID="agenda-today"
+              onPress={() => setSelected(today)}
+              style={{ paddingHorizontal: space.sm }}
+            >
+              {t('Today')}
+            </Button>
+            <IconButton
+              icon="chevron-left"
+              label={weekly ? t('Previous week') : t('Previous month')}
+              onPress={() => move(-1)}
+            />
+            <IconButton
+              icon="chevron-right"
+              label={weekly ? t('Next week') : t('Next month')}
+              onPress={() => move(1)}
+            />
+          </View>
+          {mode === 'month' ? (
+            <MonthGrid
+              days={days}
+              month={month}
+              events={events}
+              selected={selected}
+              week={week}
+              onSelect={setSelected}
+              onWeek={setWeek}
+            />
           ) : null}
         </View>
-        <View style={[styles.row, { justifyContent: 'space-between' }]}>
-          <Button quiet onPress={() => move(-1)}>
-            ‹
-          </Button>
-          <Text style={{ fontSize: 20, color: c.text, fontWeight: '500' }}>
-            {month.toLocaleDateString(undefined, {
-              month: 'long',
-              year: 'numeric',
-            })}
-          </Text>
-          <Button quiet onPress={() => move(1)}>
-            ›
-          </Button>
-        </View>
-        <View style={styles.wrap}>
-          <Button
-            secondary
-            onPress={() => {
-              const date = new Date();
-              setMonth(new Date(date.getFullYear(), date.getMonth(), 1));
-              setSelected(dateKey(date));
+        {error && data ? (
+          <ErrorBanner
+            message={error}
+            retry={() => {
+              void refresh();
             }}
-          >
-            {t('Today')}
-          </Button>
-          <Button secondary={mode !== 'month'} onPress={() => setMode('month')}>
-            {t('Month')}
-          </Button>
-          <Button
-            secondary={mode !== 'agenda'}
-            onPress={() => setMode('agenda')}
-          >
-            {t('Agenda')}
-          </Button>
-        </View>
-        <ErrorBanner
-          message={error}
-          retry={() => {
-            void refresh();
-          }}
-        />
-        {mode === 'month' ? (
-          <Card>
-            <View style={{ flexDirection: 'row' }}>
-              {['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((day, index) => (
-                <Text
-                  key={index}
-                  style={{
-                    width: '14.28%',
-                    textAlign: 'center',
-                    color: c.muted,
-                    fontSize: 12,
-                    paddingBottom: 8,
-                  }}
-                >
-                  {day}
-                </Text>
-              ))}
-            </View>
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
-              {days.map(day => {
-                const key = dateKey(day);
-                const count = events.filter(
-                  event => dateKey(event.startAt) === key,
-                ).length;
-                return (
-                  <Pressable
-                    key={key}
-                    accessibilityRole="button"
-                    accessibilityLabel={t(count === 1 ? '{date}, 1 event' : '{date}, {count} events', {
-                      date: day.toLocaleDateString(getLocale(), { weekday: 'long', month: 'long', day: 'numeric' }),
-                      count,
-                    })}
-                    onPress={() => setSelected(key)}
-                    style={{
-                      width: '14.28%',
-                      height: 53,
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      gap: 4,
-                      borderRadius: radius.control,
-                      backgroundColor:
-                        selected === key ? c.primary : 'transparent',
-                    }}
-                  >
-                    <Text
-                      style={{
-                        color:
-                          selected === key
-                            ? c.onPrimary
-                            : day.getMonth() === month.getMonth()
-                            ? c.text
-                            : c.muted,
-                        fontSize: 16,
-                        fontWeight: dateKey(new Date()) === key ? '700' : '400',
-                      }}
-                    >
-                      {day.getDate()}
-                    </Text>
-                    <View
-                      style={{
-                        width: count ? 5 : 0,
-                        height: 5,
-                        borderRadius: 3,
-                        backgroundColor:
-                          selected === key ? c.onPrimary : c.primary,
-                      }}
-                    />
-                  </Pressable>
-                );
-              })}
-            </View>
-          </Card>
-        ) : null}
-        <Label style={{ fontSize: 18, fontWeight: '500' }}>
-          {mode === 'agenda'
-            ? t('Upcoming in this month')
-            : new Date(`${selected}T12:00:00`).toLocaleDateString(undefined, {
-                weekday: 'long',
-                month: 'short',
-                day: 'numeric',
-              })}
-        </Label>
-        {loading && !data ? <Busy /> : null}
-        {!loading && !visible.length ? (
-          <Empty
-            title={t('Room for something good')}
-            body={t('No events for this day. Use + Event to plan something.')}
           />
         ) : null}
-        {visible.map(event => (
-          <Pressable
-            key={`${event.id}-${event.startAt}`}
-            accessibilityRole="button"
-            onPress={() =>
-              navigate({ name: 'event', id: event.id, item: event })
-            }
-          >
-            <Card
-              style={{
-                borderLeftWidth: 5,
-                borderLeftColor: event.category?.color || c.primary,
-              }}
-            >
-              <Label style={{ fontSize: 18, fontWeight: '500' }}>
-                {event.title}
-              </Label>
-              <Label muted>
-                {event.allDay
-                  ? t('All day')
-                  : new Date(event.startAt).toLocaleString(undefined, {
-                      weekday: 'short',
-                      month: 'short',
-                      day: 'numeric',
-                      hour: 'numeric',
-                      minute: '2-digit',
-                    })}
-              </Label>
-              {event.location ? <Label>{event.location}</Label> : null}
-              {event.recurrenceRule ? (
-                <Label muted>{t('Repeating event')}</Label>
-              ) : null}
-            </Card>
-          </Pressable>
-        ))}
-      </ScrollView>
-      {editor ? (
+        {!data && error ? (
+          <ErrorState
+            message={error}
+            onRetry={() => {
+              void refresh();
+            }}
+          />
+        ) : !data && loading ? (
+          <Skeleton rows={3} />
+        ) : mode === 'month' ? (
+          <View style={{ gap: space.sm }}>
+            <SectionHeader title={longDate(noon(selected), now)} />
+            {onDay.length ? (
+              <ListGroup>{onDay.map(event => row(event, selected))}</ListGroup>
+            ) : (
+              <EmptyState
+                icon="calendar"
+                title={t('Room for something good')}
+                body={t('No events on this day.')}
+              />
+            )}
+          </View>
+        ) : coming.length ? (
+          coming.map(([day, list]) => (
+            <View key={day} style={{ gap: space.sm }}>
+              <SectionHeader
+                title={day === today ? dayLabel(noon(day).toISOString(), now) : longDate(noon(day), now)}
+              />
+              <ListGroup>{list.map(event => row(event, day))}</ListGroup>
+            </View>
+          ))
+        ) : (
+          <EmptyState
+            icon="calendar"
+            title={t('Room for something good')}
+            body={t('No upcoming events.')}
+          />
+        )}
+      </Page>
+      {creating ? (
         <EventEditor
-          event={editor === 'new' ? null : editor}
-          date={selected}
-          onClose={() => setEditor(null)}
+          event={null}
+          date={mode === 'list' && selected < today ? today : selected}
+          onClose={() => setCreating(false)}
           onSaved={() => {
-            setEditor(null);
+            setCreating(false);
             void refresh();
           }}
         />
@@ -268,148 +221,160 @@ export function AgendaScreen({
     </>
   );
 }
-export function EventEditor({
-  event,
-  date,
-  onClose,
-  onSaved,
+
+/** Six weeks with up to three dots a day, or only the selected day's week. */
+function MonthGrid({
+  days,
+  month,
+  events,
+  selected,
+  week,
+  onSelect,
+  onWeek,
 }: {
-  event: AgendaEvent | null;
-  date?: string;
-  onClose: () => void;
-  onSaved: () => void;
+  days: Date[];
+  month: Date;
+  events: AgendaEvent[];
+  selected: string;
+  week: boolean;
+  onSelect: (day: string) => void;
+  onWeek: (week: boolean) => void;
 }) {
-  const { data: meta } = useResource<AgendaMeta>('agenda-meta');
-  const action = useAction();
-  const start =
-    event?.seriesStartAt ||
-    event?.startAt ||
-    new Date(`${date || dateKey(new Date())}T10:00:00`).toISOString();
-  const end =
-    event?.seriesEndAt ||
-    event?.endAt ||
-    new Date(new Date(start).getTime() + 3600000).toISOString();
-  const fields: Field[] = [
-    { name: 'title', label: t('Title'), required: true },
-    { name: 'description', label: t('Description'), type: 'textarea' },
-    {
-      name: 'startAt',
-      label: t('Starts'),
-      type: 'datetime-local',
-      required: true,
-    },
-    { name: 'endAt', label: t('Ends'), type: 'datetime-local', required: true },
-    { name: 'allDay', label: t('All-day event'), type: 'checkbox' },
-    { name: 'location', label: t('Location') },
-    { name: 'videoCallLink', label: t('Video call link'), type: 'url' },
-    { name: 'visibility', label: t('Visibility'), options: ['FAMILY', 'PRIVATE'] },
-    {
-      name: 'categoryId',
-      label: t('Category'),
-      choices: [
-        { value: '', label: t('No category') },
-        ...(meta?.categories || []).map(category => ({
-          value: category.id,
-          label: category.name,
-        })),
-      ],
-    },
-    {
-      name: 'attendeeIds',
-      label: t('Invite family members'),
-      choices: (meta?.members || []).map(member => ({
-        value: member.id,
-        label: member.displayName,
-      })),
-      multiple: true,
-    },
-    {
-      name: 'recurrenceRule',
-      label: t('Repeat'),
-      options: ['', 'FREQ=DAILY', 'FREQ=WEEKLY', 'FREQ=MONTHLY', 'FREQ=YEARLY'],
-    },
-    { name: 'timeZone', label: t('Time zone'), required: true },
-    {
-      name: 'reminder',
-      label: t('Reminder minutes before (optional)'),
-      type: 'number',
-    },
-  ];
-  const values: Values = {
-    title: event?.title || '',
-    description: event?.description || '',
-    startAt: start,
-    endAt: end,
-    allDay: event?.allDay || false,
-    location: event?.location || '',
-    videoCallLink: event?.videoCallLink || '',
-    visibility: event?.visibility || 'FAMILY',
-    categoryId: event?.categoryId || '',
-    attendeeIds:
-      event?.attendees.map(member => member.memberId).join(',') || '',
-    recurrenceRule: event?.recurrenceRule || '',
-    timeZone:
-      event?.timeZone ||
-      Intl.DateTimeFormat().resolvedOptions().timeZone ||
-      'UTC',
-    reminder: event?.reminders?.[0]?.minutesBefore || '',
-  };
-  // Custom recurrence rules remain editable when an existing series uses a rule beyond the quick presets.
-  if (
-    event?.recurrenceRule &&
-    !fields[10].options?.includes(event.recurrenceRule)
-  )
-    fields[10].options = [...(fields[10].options || []), event.recurrenceRule];
+  const c = usePalette();
+  const today = dateKey(new Date());
+  const at = days.findIndex(day => dateKey(day) === selected);
+  const first = at - (at % 7);
+  const shown = week ? days.slice(first, first + 7) : days;
+  const circle = 32 * c.fontScale;
   return (
-    <FormModal
-      title={event ? t('Edit event') : t('New event')}
-      fields={fields}
-      values={values}
-      editing={!!event}
-      onClose={onClose}
-      onSave={async draft => {
-        const from = new Date(String(draft.startAt)),
-          to = new Date(String(draft.endAt));
-        if (!Number.isFinite(from.getTime()) || from >= to)
-          throw new Error(t('Choose an end time after the start time.'));
-        const payload = {
-          title: String(draft.title),
-          description: String(draft.description || '') || null,
-          startAt: from.toISOString(),
-          endAt: to.toISOString(),
-          allDay: draft.allDay === true,
-          location: String(draft.location || '') || null,
-          videoCallLink: String(draft.videoCallLink || '') || null,
-          visibility: String(draft.visibility),
-          categoryId: String(draft.categoryId || '') || null,
-          attendeeIds: String(draft.attendeeIds || '')
-            .split(',')
-            .filter(Boolean),
-          recurrenceRule: String(draft.recurrenceRule || '') || null,
-          timeZone: String(draft.timeZone),
-          reminders:
-            Number(draft.reminder) > 0
-              ? [{ minutesBefore: Number(draft.reminder) }]
-              : [],
-          ...(event ? { version: event.version } : {}),
-        };
-        await action(
-          event ? 'event-update' : 'event-create',
-          event?.id,
-          undefined,
-          payload,
-        );
-        onSaved();
+    <View
+      style={{
+        backgroundColor: c.surface,
+        borderRadius: radius.card,
+        borderWidth: 1,
+        borderColor: c.line,
+        paddingHorizontal: space.xs,
+        paddingTop: space.sm,
       }}
-    />
+    >
+      <View
+        style={{ flexDirection: 'row' }}
+        importantForAccessibility="no-hide-descendants"
+      >
+        {weekdayLetters(days).map((day, index) => (
+          <AppText
+            key={index}
+            role="caption"
+            tone="muted"
+            style={{ flex: 1, textAlign: 'center' }}
+          >
+            {day}
+          </AppText>
+        ))}
+      </View>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
+        {shown.map(day => {
+          const key = dateKey(day);
+          const on = events.filter(event => eventOnDay(event, key));
+          const colors = [
+            ...new Set(on.map(event => event.category?.color || c.primary)),
+          ].slice(0, 3);
+          const active = key === selected;
+          const label = t(on.length === 1 ? '{date}, 1 event' : '{date}, {count} events', {
+            date: day.toLocaleDateString(getLocale(), {
+              weekday: 'long',
+              month: 'long',
+              day: 'numeric',
+            }),
+            count: on.length,
+          });
+          return (
+            <Pressable
+              key={key}
+              testID={`day-${key}`}
+              accessibilityRole="button"
+              accessibilityLabel={key === today ? `${t('Today')}, ${label}` : label}
+              accessibilityState={{ selected: active }}
+              onPress={() => onSelect(key)}
+              style={({ pressed }) => ({
+                width: `${100 / 7}%`,
+                minHeight: c.compact ? 44 : TARGET,
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 3,
+                opacity: pressed ? 0.6 : 1,
+              })}
+            >
+              <View
+                style={{
+                  minWidth: circle,
+                  height: circle,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  borderRadius: radius.full,
+                  // Today keeps its ring while another day is open.
+                  borderWidth: key === today ? 2 : 0,
+                  borderColor: c.primary,
+                  backgroundColor: active ? c.primary : 'transparent',
+                }}
+              >
+                <AppText
+                  maxFontSizeMultiplier={1.3}
+                  style={{
+                    color: active
+                      ? c.onPrimary
+                      : day.getMonth() === month.getMonth()
+                      ? c.text
+                      : c.muted,
+                    fontWeight: key === today || active ? '600' : '400',
+                  }}
+                >
+                  {day.getDate()}
+                </AppText>
+              </View>
+              <View style={{ flexDirection: 'row', gap: 3, height: 5 }}>
+                {colors.map(color => (
+                  <View
+                    key={color}
+                    style={{
+                      width: 5,
+                      height: 5,
+                      borderRadius: radius.full,
+                      backgroundColor: color,
+                    }}
+                  />
+                ))}
+              </View>
+            </Pressable>
+          );
+        })}
+      </View>
+      <Pressable
+        testID="agenda-collapse"
+        accessibilityRole="button"
+        accessibilityLabel={week ? t('Show the whole month') : t('Show only one week')}
+        onPress={() => onWeek(!week)}
+        style={({ pressed }) => ({
+          minHeight: TARGET,
+          alignItems: 'center',
+          justifyContent: 'center',
+          opacity: pressed ? 0.6 : 1,
+        })}
+      >
+        <Icon name={week ? 'chevron-down' : 'chevron-up'} color={c.muted} />
+      </Pressable>
+    </View>
   );
 }
+
 type Details = {
   comments: { id: string; body: string; author: string; date: string }[];
   checklist: { id: string; label: string; isDone: boolean }[];
   attachments: { id: string; name: string }[];
   files: { id: string; name: string }[];
 };
+const ANSWERS = ['YES', 'MAYBE', 'NO'] as const;
+
 export function EventScreen({
   event,
   navigate,
@@ -419,29 +384,33 @@ export function EventScreen({
   navigate: (route: Route) => void;
   back: () => void;
 }) {
-  const { data, loading, error, refresh } = useResource<Details>(
-    `event/${event.id}`,
-  );
+  const c = usePalette();
+  const { data, loading, error, refresh } = useResource<Details>(`event/${event.id}`);
   const { session } = useClient();
   const action = useAction();
+  const notify = useSnackbar();
   const [editing, setEditing] = useState(false);
   const [comment, setComment] = useState('');
   const [checklist, setChecklist] = useState('');
   const [file, setFile] = useState('');
   const [busy, setBusy] = useState(false);
+  const [answer, setAnswer] = useState(
+    event.attendees.find(attendee => attendee.memberId === session?.memberId)?.rsvp || 'NONE',
+  );
   const own = event.createdByMemberId === session?.memberId;
+  const may = (permission: string) => Boolean(session?.permissions.includes(permission));
+  const reachable = own || event.visibility !== 'PRIVATE';
   const canEdit =
-    !!session?.permissions.includes('agenda.event.update.any') ||
-    (own && !!session?.permissions.includes('agenda.event.update.own'));
+    reachable && (may('agenda.event.update.any') || (own && may('agenda.event.update.own')));
   const canDelete =
-    !!session?.permissions.includes('agenda.event.delete.any') ||
-    (own && !!session?.permissions.includes('agenda.event.delete.own'));
+    reachable && (may('agenda.event.delete.any') || (own && may('agenda.event.delete.own')));
   const change = async (operation: string, values: Record<string, unknown>) => {
     setBusy(true);
     try {
       await action('event-detail', event.id, operation, values);
-      setComment('');
-      setChecklist('');
+      if (operation === 'comment') setComment('');
+      if (operation === 'checklist') setChecklist('');
+      if (operation === 'attach') setFile('');
       await refresh();
     } catch (problem) {
       notifyError(problem);
@@ -449,219 +418,292 @@ export function EventScreen({
       setBusy(false);
     }
   };
+  const respond = async (next: string) => {
+    const before = answer;
+    setAnswer(next);
+    try {
+      await action('rsvp', event.id, next);
+      notify({ message: t('Response saved') });
+    } catch (problem) {
+      setAnswer(before);
+      notifyError(problem);
+    }
+  };
+  const visit = (url: string) => {
+    void Linking.openURL(url).catch(notifyError);
+  };
+  const icon = (name: IconName) => <Icon name={name} color={c.muted} />;
+
+  const now = new Date();
+  const first = new Date(event.startAt);
+  // The end is exclusive: midnight belongs to the day before.
+  const last = new Date(Math.max(first.getTime(), Date.parse(event.endAt) - 1));
+  const oneDay = dateKey(first) === dateKey(last);
+  const times = event.allDay
+    ? t('All day')
+    : oneDay
+    ? `${timeLabel(event.startAt)} – ${timeLabel(event.endAt)}`
+    : `${longDate(first, now)}, ${timeLabel(event.startAt)} – ${longDate(last, now)}, ${timeLabel(
+        event.endAt,
+      )}`;
+  const others = event.attendees.filter(attendee => attendee.memberId !== session?.memberId);
+  const inset = { padding: space.lg, gap: space.md };
   return (
     <>
-      <ScrollView contentContainerStyle={styles.content}>
-        <Label large>{event.title}</Label>
-        <Label muted>
-          {new Date(event.startAt).toLocaleString()} –{' '}
-          {new Date(event.endAt).toLocaleString()}
-        </Label>
-        {event.description ? <Label>{event.description}</Label> : null}
-        {event.location ? (
-          <Card>
-            <Label>{t('Location')}</Label>
-            <Label>{event.location}</Label>
-            <Button
-              quiet
-              onPress={() => {
-                void Linking.openURL(
-                  `geo:0,0?q=${encodeURIComponent(event.location!)}`,
-                ).catch(notifyError);
-              }}
-            >
-              {t('Open map')}
-            </Button>
-          </Card>
-        ) : null}
-        {event.videoCallLink ? (
-          <Button
-            secondary
-            onPress={() => {
-              void Linking.openURL(event.videoCallLink!).catch(notifyError);
-            }}
-          >
-            {t('Join video call')}
-          </Button>
-        ) : null}
-        <Card>
-          <Label style={{ fontSize: 18, fontWeight: '500' }}>
-            {t('Your response')}
-          </Label>
-          <View style={styles.wrap}>
-            {['YES', 'MAYBE', 'NO', 'NONE'].map(value => (
-              <Button
-                key={value}
-                secondary
-                onPress={() => {
-                  void action('rsvp', event.id, value)
-                    .then(() => Alert.alert(t('Response saved')))
-                    .catch(notifyError);
-                }}
-              >
-                {value === 'NONE'
-                  ? t('Clear')
-                  : value === 'YES'
-                  ? t('Going')
-                  : value === 'NO'
-                  ? t('Not going')
-                  : t('Maybe')}
-              </Button>
-            ))}
-          </View>
-          {event.attendees.map(attendee => (
-            <Label muted key={attendee.memberId}>
-              {attendee.member.displayName} · {attendee.rsvp}
-            </Label>
-          ))}
-        </Card>
-        <View style={styles.wrap}>
-          {canEdit ? (
-            <Button secondary onPress={() => setEditing(true)}>
-              {t('Edit event')}
-            </Button>
-          ) : null}
-          {canDelete ? (
-            <Button
-              quiet
-              danger
-              onPress={() =>
-                confirmDelete(event.title, async () => {
-                  await action('event-delete', event.id);
-                  back();
-                })
-              }
-            >
-              {t('Delete event')}
-            </Button>
-          ) : null}
-        </View>
-        <ErrorBanner
-          message={error}
-          retry={() => {
-            void refresh();
-          }}
-        />
-        {loading && !data ? <Busy /> : null}
-        <Card>
-          <Label style={{ fontSize: 18, fontWeight: '500' }}>{t('Checklist')}</Label>
-          {data?.checklist.map(item => (
-            <Toggle
-              key={item.id}
-              label={item.label}
-              value={item.isDone}
-              onChange={checked => {
-                if (canEdit)
-                  void change('toggle', {
-                    itemId: item.id,
-                    isDone: String(checked),
-                  });
+      <Page onRefresh={refresh}>
+        <View style={{ gap: space.sm }}>
+          <View style={{ flexDirection: 'row', gap: space.md }}>
+            <View
+              style={{
+                width: 4,
+                borderRadius: radius.full,
+                backgroundColor: event.category?.color || c.primary,
               }}
             />
-          ))}
-          {canEdit ? (
-            <>
-              <Input
-                label={t('New checklist item')}
-                value={checklist}
-                onChangeText={setChecklist}
-              />
-              <Button
-                secondary
-                disabled={busy || !checklist.trim()}
-                onPress={() => {
-                  void change('checklist', { label: checklist });
-                }}
-              >
-                {t('Add checklist item')}
-              </Button>
-            </>
-          ) : null}
-        </Card>
-        <Card>
-          <Label style={{ fontSize: 18, fontWeight: '500' }}>{t('Files')}</Label>
-          {data?.attachments.map(attachment => (
-            <View key={attachment.id} style={styles.row}>
-              <View style={{ flex: 1 }}>
-                <Label>{attachment.name}</Label>
-              </View>
-              {canEdit ? (
-                <Button
-                  quiet
-                  danger
-                  onPress={() => {
-                    void change('detach', { attachmentId: attachment.id });
-                  }}
-                >
-                  {t('Remove')}
-                </Button>
+            <View style={{ flex: 1 }}>
+              <AppText role="title" accessibilityRole="header">
+                {event.title}
+              </AppText>
+              {event.category ? (
+                <AppText role="secondary" tone="muted">
+                  {event.category.name}
+                </AppText>
               ) : null}
             </View>
-          ))}
-          {data?.attachments.length ? (
-            <Button
-              quiet
-              onPress={() => navigate({ name: 'workspace', kind: 'files' })}
-            >
-              {t('Open family files')}
-            </Button>
+          </View>
+          {event.description ? <AppText selectable>{event.description}</AppText> : null}
+        </View>
+        <ListGroup>
+          <ListRow
+            leading={icon('clock')}
+            title={
+              oneDay
+                ? longDate(first, now)
+                : `${longDate(first, now)} – ${longDate(last, now)}`
+            }
+            detail={times}
+          />
+          {event.recurrenceRule ? (
+            <ListRow
+              leading={icon('repeat')}
+              title={
+                repeatChoices(event.recurrenceRule).find(
+                  choice => choice.value === event.recurrenceRule,
+                )!.label
+              }
+            />
           ) : null}
-          {canEdit && data?.files.length ? (
-            <>
-              <Choice
-                label={t('Attach a family file')}
-                value={file}
-                options={[
-                  { value: '', label: t('Choose file') },
-                  ...data.files.map(row => ({
-                    value: row.id,
-                    label: row.name,
-                  })),
-                ]}
-                onChange={setFile}
+          {event.location ? (
+            <ListRow
+              leading={icon('place')}
+              title={event.location}
+              detail={t('Open map')}
+              onPress={() => visit(`geo:0,0?q=${encodeURIComponent(event.location!)}`)}
+            />
+          ) : null}
+          {event.videoCallLink ? (
+            <ListRow
+              leading={icon('video')}
+              title={t('Join video call')}
+              onPress={() => visit(event.videoCallLink!)}
+            />
+          ) : null}
+          {event.visibility === 'PRIVATE' ? (
+            <ListRow leading={icon('lock')} title={t('Only me')} />
+          ) : null}
+        </ListGroup>
+        <View style={{ gap: space.sm }}>
+          <SectionHeader
+            title={t('Your response')}
+            action={
+              answer === 'NONE'
+                ? undefined
+                : { label: t('Clear'), onPress: () => void respond('NONE') }
+            }
+          />
+          <SegmentedControl
+            label={t('Your response')}
+            testID="rsvp"
+            value={answer}
+            onChange={next => void respond(next)}
+            options={ANSWERS.map(value => ({ value: value as string, label: rsvpLabel(value) }))}
+          />
+          <ListGroup>
+            {others.map(attendee => (
+              <ListRow
+                key={attendee.memberId}
+                leading={<Avatar name={attendee.member.displayName} size={36} />}
+                title={attendee.member.displayName}
+                trailing={rsvpLabel(attendee.rsvp)}
               />
-              <Button
-                secondary
-                disabled={!file || busy}
-                onPress={() => {
-                  void change('attach', { fileId: file });
-                }}
-              >
-                {t('Attach file')}
+            ))}
+          </ListGroup>
+        </View>
+        {error ? (
+          <ErrorBanner
+            message={error}
+            retry={() => {
+              void refresh();
+            }}
+          />
+        ) : null}
+        {loading && !data ? <Skeleton rows={2} /> : null}
+        {data && (canEdit || data.checklist.length) ? (
+          <View style={{ gap: space.sm }}>
+            <SectionHeader title={t('Checklist')} />
+            <ListGroup>
+              {data.checklist.map(item => (
+                <View
+                  key={item.id}
+                  style={{ paddingHorizontal: space.lg, paddingVertical: space.xs }}
+                >
+                  <Toggle
+                    label={item.label}
+                    value={item.isDone}
+                    onChange={checked => {
+                      if (canEdit)
+                        void change('toggle', { itemId: item.id, isDone: String(checked) });
+                    }}
+                  />
+                </View>
+              ))}
+              {canEdit ? (
+                <View style={inset}>
+                  <TextField
+                    label={t('New checklist item')}
+                    value={checklist}
+                    onChangeText={setChecklist}
+                  />
+                  <Button
+                    variant="tonal"
+                    disabled={busy || !checklist.trim()}
+                    onPress={() => void change('checklist', { label: checklist })}
+                  >
+                    {t('Add checklist item')}
+                  </Button>
+                </View>
+              ) : null}
+            </ListGroup>
+          </View>
+        ) : null}
+        {data && (data.attachments.length || (canEdit && data.files.length)) ? (
+          <View style={{ gap: space.sm }}>
+            <SectionHeader
+              title={t('Files')}
+              action={
+                data.attachments.length
+                  ? {
+                      label: t('Open family files'),
+                      onPress: () => navigate({ name: 'workspace', kind: 'files' }),
+                    }
+                  : undefined
+              }
+            />
+            <ListGroup>
+              {data.attachments.map(attachment => (
+                <ListRow
+                  key={attachment.id}
+                  leading={icon('file')}
+                  title={attachment.name}
+                  action={
+                    canEdit ? (
+                      <IconButton
+                        icon="close"
+                        label={t('Remove {name}', { name: attachment.name })}
+                        disabled={busy}
+                        onPress={() => void change('detach', { attachmentId: attachment.id })}
+                      />
+                    ) : undefined
+                  }
+                />
+              ))}
+              {canEdit && data.files.length ? (
+                <View style={inset}>
+                  <Choice
+                    label={t('Attach a family file')}
+                    value={file}
+                    options={[
+                      { value: '', label: t('Choose file') },
+                      ...data.files.map(item => ({ value: item.id, label: item.name })),
+                    ]}
+                    onChange={setFile}
+                  />
+                  {file ? (
+                    <Button
+                      variant="tonal"
+                      disabled={busy}
+                      onPress={() => void change('attach', { fileId: file })}
+                    >
+                      {t('Attach file')}
+                    </Button>
+                  ) : null}
+                </View>
+              ) : null}
+            </ListGroup>
+          </View>
+        ) : null}
+        {data && (data.comments.length || may('agenda.event.comment')) ? (
+          <View style={{ gap: space.sm }}>
+            <SectionHeader title={t('Comments')} />
+            <ListGroup>
+              {data.comments.map(item => (
+                <View key={item.id} accessible style={{ padding: space.lg, gap: space.xs }}>
+                  <AppText role="secondary" tone="muted">
+                    {item.author} · {dayLabel(item.date, now)}
+                  </AppText>
+                  <AppText>{item.body}</AppText>
+                </View>
+              ))}
+              {may('agenda.event.comment') ? (
+                <View style={inset}>
+                  <TextField
+                    label={t('Your comment')}
+                    value={comment}
+                    onChangeText={setComment}
+                    growTo={5}
+                  />
+                  <Button
+                    variant="tonal"
+                    disabled={busy || !comment.trim()}
+                    onPress={() => void change('comment', { body: comment })}
+                  >
+                    {t('Post comment')}
+                  </Button>
+                </View>
+              ) : null}
+            </ListGroup>
+          </View>
+        ) : null}
+        {canEdit || canDelete ? (
+          <View style={{ gap: space.sm }}>
+            {canEdit ? (
+              <Button icon="pencil" onPress={() => setEditing(true)}>
+                {t('Edit event')}
               </Button>
-            </>
-          ) : null}
-        </Card>
-        <Card>
-          <Label style={{ fontSize: 18, fontWeight: '500' }}>{t('Comments')}</Label>
-          {data?.comments.map(item => (
-            <View key={item.id} style={{ gap: 3, paddingVertical: 7 }}>
-              <Label muted>
-                {item.author} · {new Date(item.date).toLocaleDateString()}
-              </Label>
-              <Label>{item.body}</Label>
-            </View>
-          ))}
-          {session?.permissions.includes('agenda.event.comment') ? (
-            <>
-              <Input
-                label={t('Your comment')}
-                value={comment}
-                onChangeText={setComment}
-                multiline
-              />
+            ) : null}
+            {canDelete ? (
               <Button
-                disabled={busy || !comment.trim()}
-                onPress={() => {
-                  void change('comment', { body: comment });
-                }}
+                variant="destructiveText"
+                icon="trash"
+                onPress={() =>
+                  confirmDelete(
+                    event.title,
+                    async () => {
+                      await action('event-delete', event.id);
+                      back();
+                    },
+                    event.recurrenceRule
+                      ? t('Delete every repeat of {title}?', { title: event.title })
+                      : undefined,
+                  )
+                }
               >
-                {t('Post comment')}
+                {event.recurrenceRule ? t('Delete entire series') : t('Delete event')}
               </Button>
-            </>
-          ) : null}
-        </Card>
-      </ScrollView>
+            ) : null}
+          </View>
+        ) : null}
+      </Page>
       {editing ? (
         <EventEditor
           event={event}

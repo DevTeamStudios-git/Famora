@@ -18,6 +18,7 @@ import {
   readContent,
   type SlideAction,
 } from '../builder';
+import { AppText } from '../components';
 import { t } from '../i18n';
 import type { Route } from '../types';
 import {
@@ -35,6 +36,7 @@ import {
   usePalette,
 } from '../ui';
 import { AvatarEditor } from './AvatarEditor';
+import { space, TARGET } from '../theme';
 import { QuizAvatar } from './QuizAvatar';
 import { PlayerBadge, Pill, Stage, StageText, Standings } from './parts';
 import { PuzzleInput, PuzzleOrder, itemName } from './puzzle';
@@ -151,8 +153,8 @@ function PlayerGame({
         style={{
           flexDirection: 'row',
           alignItems: 'center',
-          gap: 10,
-          padding: 10,
+          gap: space.sm,
+          padding: space.sm,
           borderRadius: radius.card,
           borderWidth: 1,
           borderColor: c.line,
@@ -161,17 +163,17 @@ function PlayerGame({
       >
         <PlayerBadge player={view.me} size={38} />
         <View style={{ flex: 1 }}>
-          <Text numberOfLines={1} style={{ color: c.text, fontWeight: '600', fontSize: 15 }}>
+          <AppText role="body" numberOfLines={1} style={{ color: c.text, fontWeight: '600' }}>
             {view.me.name}
-          </Text>
-          <Text numberOfLines={1} style={{ color: c.muted, fontSize: 12 }}>
+          </AppText>
+          <AppText role="caption" numberOfLines={1} style={{ color: c.muted }}>
             {view.quizTitle}
-          </Text>
+          </AppText>
         </View>
         {view.state !== 'LOBBY' ? (
-          <Text style={{ color: c.text, fontWeight: '700', fontSize: 17 }}>
+          <AppText role="heading" style={{ color: c.text, fontWeight: '700' }}>
             {view.me.score.toLocaleString()}
-          </Text>
+          </AppText>
         ) : null}
       </View>
       {view.state === 'LOBBY' ? (
@@ -236,10 +238,10 @@ function PlayerLobby({
               position: 'absolute',
               right: -6,
               bottom: 4,
-              minWidth: 44,
-              height: 44,
-              paddingHorizontal: 12,
-              borderRadius: 22,
+              minWidth: TARGET,
+              height: TARGET,
+              paddingHorizontal: space.md,
+              borderRadius: radius.full,
               backgroundColor: play.coral,
               alignItems: 'center',
               justifyContent: 'center',
@@ -257,7 +259,7 @@ function PlayerLobby({
         {random ? `${t('Your game name is')} ${view.me.name}. ` : ''}
         {t('Waiting for {host} to start.', { host: view.hostName })}
       </StageText>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, justifyContent: 'center' }}>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, justifyContent: 'center' }}>
         <Pill>{t('{count} / {max} players', { count: view.playerCount, max: view.lobby.maxPlayers })}</Pill>
         <Pill>{view.language.toUpperCase()}</Pill>
         {view.lobby.locked ? <Pill>{t('Lobby locked')}</Pill> : null}
@@ -269,7 +271,7 @@ function PlayerLobby({
   );
   const players = (
     <Card>
-      <Label style={styles.sectionTitle}>{t('Players in the room')}</Label>
+      <Label heading>{t('Players in the room')}</Label>
       <PlayerGrid players={view.players} />
       <Button
         quiet
@@ -288,7 +290,7 @@ function PlayerLobby({
   return (
     <>
       {wide ? (
-        <View style={{ flexDirection: 'row', gap: 16, alignItems: 'flex-start' }}>
+        <View style={{ flexDirection: 'row', gap: space.lg, alignItems: 'flex-start' }}>
           <View style={{ flex: 7 }}>{stage}</View>
           <View style={{ flex: 5 }}>{players}</View>
         </View>
@@ -325,15 +327,15 @@ function PlayerGrid({ players, subtitle }: { players: PlayerCard[]; subtitle?: (
   if (!players.length)
     return <Label muted>{t('Waiting for players to join…')}</Label>;
   return (
-    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }}>
       {players.map(p => (
         <View
           key={p.participantId}
           style={{
             width: tile,
             alignItems: 'center',
-            gap: 4,
-            paddingVertical: 8,
+            gap: space.xs,
+            paddingVertical: space.sm,
             borderRadius: 16,
             backgroundColor: c.subtle,
           }}
@@ -343,17 +345,17 @@ function PlayerGrid({ players, subtitle }: { players: PlayerCard[]; subtitle?: (
           ) : (
             <PlayerBadge player={p} size={48} />
           )}
-          <Text numberOfLines={1} style={{ color: c.text, fontSize: 12.5, fontWeight: '500', maxWidth: tile - 8 }}>
+          <AppText role="caption" numberOfLines={1} style={{ color: c.text, fontWeight: '500', maxWidth: tile - 8 }}>
             {p.name}
             {p.isYou ? ` ${t('(you)')}` : ''}
-          </Text>
+          </AppText>
           {subtitle?.(p) ? (
-            <Text numberOfLines={1} style={{ color: c.muted, fontSize: 11, maxWidth: tile - 8 }}>
+            <AppText role="caption" numberOfLines={1} style={{ color: c.muted, maxWidth: tile - 8 }}>
               {subtitle(p)}
-            </Text>
+            </AppText>
           ) : null}
           {p.status === 'DISCONNECTED' ? (
-            <Text style={{ color: c.muted, fontSize: 11 }}>{t('Reconnecting')}</Text>
+            <AppText role="caption" style={{ color: c.muted }}>{t('Reconnecting')}</AppText>
           ) : null}
         </View>
       ))}
@@ -412,7 +414,7 @@ export function PlayerStage({
   if (view.state === 'LEADERBOARD' && view.standings)
     return (
       <Card>
-        <Label style={styles.sectionTitle}>{t('Leaderboard')}</Label>
+        <Label heading>{t('Leaderboard')}</Label>
         <Standings rows={view.standings} />
       </Card>
     );
@@ -489,7 +491,7 @@ function PlayerQuestion({
   return (
     <>
       <Stage>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, alignSelf: 'stretch' }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md, alignSelf: 'stretch' }}>
           <View style={{ flex: 1 }}>
             <StageText muted size={13} center={false}>
               {slideHeading(view)}
@@ -517,7 +519,7 @@ function PlayerQuestion({
           onChange={setOrder}
         />
       ) : (
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }}>
           {q.options.map((option, i) => {
             const accent = accentOf(play, i);
             const chosen = (locked ?? picked).includes(option.id);
@@ -544,8 +546,8 @@ function PlayerQuestion({
                   minHeight: wide ? 96 : 76,
                   flexDirection: 'row',
                   alignItems: 'center',
-                  gap: 12,
-                  padding: 14,
+                  gap: space.md,
+                  padding: space.md,
                   borderRadius: 18,
                   borderWidth: 3,
                   borderColor: chosen ? accent.ink : 'transparent',
@@ -565,7 +567,7 @@ function PlayerQuestion({
                 >
                   <Text style={{ color: play.onAccent, fontWeight: '700' }}>{option.label}</Text>
                 </View>
-                <Text style={{ flex: 1, color: c.text, fontSize: 16, fontWeight: '500' }}>{option.text}</Text>
+                <AppText role="body" style={{ flex: 1, color: c.text, fontWeight: '500' }}>{option.text}</AppText>
               </Pressable>
             );
           })}
@@ -659,7 +661,7 @@ function PlayerReveal({ view, media }: { view: ParticipantView; media: LoadingMe
       </Stage>
       {puzzle && q && view.reveal ? (
         <>
-          <Label style={styles.sectionTitle}>{t('The right order')}</Label>
+          <Label heading>{t('The right order')}</Label>
           <PuzzleOrder items={q.options} order={view.reveal.correctOptionIds} urls={media.optionUrls} />
           {mine.length && result?.status !== 'CORRECT' ? (
             <Label muted>
@@ -716,9 +718,9 @@ function LockButton({ view, act }: { view: HostView; act: Act }) {
         setBusy(false);
       }}
       style={{
-        minHeight: 40,
-        paddingHorizontal: 14,
-        borderRadius: 20,
+        minHeight: TARGET,
+        paddingHorizontal: space.md,
+        borderRadius: radius.full,
         justifyContent: 'center',
         borderWidth: 1,
         borderColor: locked ? play.amber : c.line,
@@ -768,7 +770,7 @@ function HostLobby({ view, act, onSettings }: { view: HostView; act: Act; onSett
       <StageText muted size={13} center={false}>
         {view.lobby.locked ? t("Locked: new players can't join.") : t('Open: anyone in your family can join with the code.')}
       </StageText>
-      <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, flexWrap: 'wrap' }}>
         <Pressable
           accessibilityRole="button"
           onPress={() =>
@@ -776,7 +778,7 @@ function HostLobby({ view, act, onSettings }: { view: HostView; act: Act; onSett
               message: t('Join my Quizora game with code {code}: {url}', { code: view.code, url: joinUrl }),
             })
           }
-          style={{ minHeight: 40, paddingHorizontal: 14, borderRadius: 12, justifyContent: 'center', backgroundColor: 'rgba(255,255,255,0.12)' }}
+          style={{ minHeight: TARGET, paddingHorizontal: space.md, borderRadius: 12, justifyContent: 'center', backgroundColor: 'rgba(255,255,255,0.12)' }}
         >
           <Text style={{ color: play.stageText, fontWeight: '600' }}>{t('Share code')}</Text>
         </Pressable>
@@ -786,30 +788,30 @@ function HostLobby({ view, act, onSettings }: { view: HostView; act: Act; onSett
   );
   const players = (
     <Card>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-        <Label style={[styles.sectionTitle, { flex: 1 }]}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, flexWrap: 'wrap' }}>
+        <Label heading style={{ flex: 1 }}>
           {t('Players')} ({view.playerCount})
         </Label>
         {/* Host or games moderator: both may lock. */}
         <LockButton view={view} act={act} />
       </View>
-      <Label muted style={{ fontSize: 13 }}>
+      <AppText role="secondary" tone="muted">
         {random ? t('Players see only their game names. You can see who is who.') : t('Players appear with their Famora names.')}
-      </Label>
+      </AppText>
       <PlayerGrid players={view.players} subtitle={random ? p => identities.get(p.participantId) : undefined} />
       {view.isHost ? (
-        <View style={{ gap: 8, marginTop: 6 }}>
+        <View style={{ gap: space.sm, marginTop: 6 }}>
           <Button disabled={busy || !enough} testID="host-start" onPress={() => void run('game-session-start', { expectedVersion: view.stateVersion })}>
             {t('Start game')}
           </Button>
           {!enough ? (
-            <Label muted style={{ fontSize: 12, textAlign: 'center' }}>
+            <AppText role="caption" tone="muted" style={{ textAlign: 'center' }}>
               {minPlayers === 1
                 ? t('Needs at least {count} player.', { count: minPlayers })
                 : t('Needs at least {count} players.', { count: minPlayers })}
-            </Label>
+            </AppText>
           ) : null}
-          <View style={{ flexDirection: 'row', gap: 8 }}>
+          <View style={{ flexDirection: 'row', gap: space.sm }}>
             <Button secondary style={{ flex: 1 }} onPress={onSettings}>
               {t('Settings')}
             </Button>
@@ -832,7 +834,7 @@ function HostLobby({ view, act, onSettings }: { view: HostView; act: Act; onSett
     </Card>
   );
   return wide ? (
-    <View style={{ flexDirection: 'row', gap: 16, alignItems: 'flex-start' }}>
+    <View style={{ flexDirection: 'row', gap: space.lg, alignItems: 'flex-start' }}>
       <View style={{ flex: 1 }}>{stage}</View>
       <View style={{ flex: 1 }}>{players}</View>
     </View>
@@ -865,7 +867,7 @@ export function HostStage({
   if (view.state === 'LEADERBOARD' && view.standings)
     return (
       <Card>
-        <Label style={styles.sectionTitle}>
+        <Label heading>
           {q.index + 1 >= view.slideCount ? t('Final standings') : t('Leaderboard')}
         </Label>
         <Standings rows={view.standings} />
@@ -882,7 +884,7 @@ export function HostStage({
   return (
     <>
       <Stage>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, alignSelf: 'stretch' }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md, alignSelf: 'stretch' }}>
           <View style={{ flex: 1 }}>
             <StageText muted size={13} center={false}>
               {slideHeading(view)}
@@ -911,7 +913,7 @@ export function HostStage({
           urls={media.optionUrls}
         />
       ) : (
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }}>
           {q.options.map((option, i) => {
             const accent = accentOf(play, i);
             const right = reveal?.correctOptionIds.includes(option.id);
@@ -928,8 +930,8 @@ export function HostStage({
                   minHeight: 64,
                   flexDirection: 'row',
                   alignItems: 'center',
-                  gap: 10,
-                  padding: 12,
+                  gap: space.sm,
+                  padding: space.md,
                   borderRadius: 16,
                   borderWidth: 3,
                   borderColor: right ? play.green : 'transparent',
@@ -940,7 +942,7 @@ export function HostStage({
                 <View style={{ width: 30, height: 30, borderRadius: 9, backgroundColor: accent.ink, alignItems: 'center', justifyContent: 'center' }}>
                   <Text style={{ color: play.onAccent, fontWeight: '700' }}>{option.label}</Text>
                 </View>
-                <Text style={{ flex: 1, color: c.text, fontSize: 15, fontWeight: '500' }}>{option.text}</Text>
+                <AppText role="body" style={{ flex: 1, color: c.text, fontWeight: '500' }}>{option.text}</AppText>
                 {count !== undefined ? <Text style={{ color: c.text, fontWeight: '700' }}>{share}{count}</Text> : null}
               </View>
             );
@@ -991,7 +993,7 @@ function HostLive({ view, act, now }: { view: HostView; act: Act; now: () => num
   const extra = { flexGrow: 1 } as const;
   return (
     <>
-      <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8 }}>
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: space.sm }}>
         <Label muted>{q ? t('Slide {number} of {total}', { number: q.index + 1, total: view.slideCount }) : ''}</Label>
         <Label muted>
           {paused
@@ -1012,18 +1014,18 @@ function HostLive({ view, act, now }: { view: HostView; act: Act; now: () => num
       {asking ? (
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, justifyContent: 'center' }}>
           {view.players.map(p => (
-            <View key={p.participantId} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingRight: 10, paddingLeft: 3, paddingVertical: 3, borderRadius: 16, borderWidth: 1, borderColor: c.line }}>
+            <View key={p.participantId} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingRight: space.sm, paddingLeft: 3, paddingVertical: 3, borderRadius: 16, borderWidth: 1, borderColor: c.line }}>
               <PlayerBadge player={p} size={24} />
-              <Text style={{ color: c.text, fontSize: 12.5 }}>{p.name}</Text>
+              <AppText role="caption" style={{ color: c.text }}>{p.name}</AppText>
             </View>
           ))}
         </View>
       ) : null}
       {view.isHost ? (
-        <View style={{ gap: 8 }}>
+        <View style={{ gap: space.sm }}>
           {/* What this slide can do, and nothing else. */}
           {view.state === 'PRESENTING' && !paused ? (
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }}>
               {type === 'VIDEO' ? (
                 <>
                   <Button testID="host-video" style={extra} disabled={busy} onPress={() => slide(video === 'playing' ? 'VIDEO_PAUSE' : 'VIDEO_PLAY')}>
@@ -1081,7 +1083,7 @@ function HostLive({ view, act, now }: { view: HostView; act: Act; now: () => num
                 : t('Next')}
             </Button>
           )}
-          <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+          <View style={{ flexDirection: 'row', gap: space.sm, alignItems: 'center', flexWrap: 'wrap' }}>
             {canPause ? (
               <Button secondary style={{ flex: 1 }} disabled={busy} onPress={() => void run(paused ? 'game-session-resume' : 'game-session-pause')}>
                 {paused ? t('Resume') : t('Pause')}
@@ -1123,7 +1125,7 @@ function HostSettings({ view, act, onClose }: { view: HostView; act: Act; onClos
         {lobby ? t('Everything can be changed until you start the game.') : t('Some settings are locked now that the game has started.')}
       </Label>
       <Card>
-        <Label style={styles.sectionTitle}>{t('Players')}</Label>
+        <Label heading>{t('Players')}</Label>
         <Choice
           label={t('Player names')}
           value={s.nameMode}
@@ -1138,23 +1140,23 @@ function HostSettings({ view, act, onClose }: { view: HostView; act: Act; onClos
           <Toggle label={t("Use players' saved characters")} value={s.useSavedAvatars !== false} onChange={value => lobby && void change({ useSavedAvatars: value })} />
         ) : null}
         {s.nameMode === 'RANDOM' ? (
-          <Label muted style={{ fontSize: 13 }}>
+          <AppText role="secondary" tone="muted">
             {t('Off with random names: a familiar character would give players away.')}
-          </Label>
+          </AppText>
         ) : null}
         <Toggle
           label={t('Lock lobby')}
           value={view.lobby.locked}
           onChange={value => void attempt(() => act(value ? 'game-lobby-lock' : 'game-lobby-unlock'))}
         />
-        <Label muted style={{ fontSize: 13 }}>
+        <AppText role="secondary" tone="muted">
           {t('Applies right away. Players already in the game can always rejoin.')}
-        </Label>
+        </AppText>
         <Toggle label={t('Lock the lobby automatically when the game starts')} value={s.autoLockOnStart !== false} onChange={value => lobby && void change({ autoLockOnStart: value })} />
       </Card>
-      <Label muted style={{ fontSize: 13 }}>
+      <AppText role="secondary" tone="muted">
         {t('More settings are on the web.')}
-      </Label>
+      </AppText>
     </Sheet>
   );
 }
@@ -1194,7 +1196,7 @@ export function GameResults({ id, navigate }: { id: string; navigate: Navigate }
         </StageText>
       ) : winners.length ? (
         <>
-          <View style={{ flexDirection: 'row', gap: 16, flexWrap: 'wrap', justifyContent: 'center' }}>
+          <View style={{ flexDirection: 'row', gap: space.lg, flexWrap: 'wrap', justifyContent: 'center' }}>
             {winners.map(w => (
               <View key={w.participantId} style={{ alignItems: 'center', gap: 6 }}>
                 {w.avatar ? <QuizAvatar avatar={w.avatar} variant="full" size={wide ? 130 : 110} label={w.name} /> : <PlayerBadge player={w} size={84} />}
@@ -1213,8 +1215,8 @@ export function GameResults({ id, navigate }: { id: string; navigate: Navigate }
   );
   const mine = results.me ? (
     <Card>
-      <Label style={styles.sectionTitle}>{t('Your game')}</Label>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 16 }}>
+      <Label heading>{t('Your game')}</Label>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.lg }}>
         <Stat label={t('Score')} value={results.me.stats.score.toLocaleString()} />
         <Stat label={t('Accuracy')} value={`${Math.round(results.me.stats.accuracy * 100)}%`} />
         <Stat label={t('Best streak')} value={String(results.me.stats.bestStreak)} />
@@ -1224,9 +1226,9 @@ export function GameResults({ id, navigate }: { id: string; navigate: Navigate }
   ) : null;
   const polls = results.polls?.length ? (
     <Card>
-      <Label style={styles.sectionTitle}>{t('Polls')}</Label>
+      <Label heading>{t('Polls')}</Label>
       {results.polls.map(poll => (
-        <View key={poll.index} style={{ gap: 8 }}>
+        <View key={poll.index} style={{ gap: space.sm }}>
           <Label>{poll.prompt}</Label>
           <PollResults
             options={poll.options.map((o, i) => ({ id: String(i), label: OPTION_LABELS[i], text: o.text }))}
@@ -1239,19 +1241,19 @@ export function GameResults({ id, navigate }: { id: string; navigate: Navigate }
   ) : null;
   const rankings = (
     <Card>
-      <Label style={styles.sectionTitle}>{t('Final rankings')}</Label>
+      <Label heading>{t('Final rankings')}</Label>
       <Standings rows={results.standings} />
     </Card>
   );
   return (
     <ScrollView contentContainerStyle={styles.content}>
       {wide ? (
-        <View style={{ flexDirection: 'row', gap: 16, alignItems: 'flex-start' }}>
-          <View style={{ flex: 1, gap: 16 }}>
+        <View style={{ flexDirection: 'row', gap: space.lg, alignItems: 'flex-start' }}>
+          <View style={{ flex: 1, gap: space.lg }}>
             {podium}
             {mine}
           </View>
-          <View style={{ flex: 1, gap: 16 }}>
+          <View style={{ flex: 1, gap: space.lg }}>
             {rankings}
             {polls}
           </View>
@@ -1275,8 +1277,8 @@ function Stat({ label, value }: { label: string; value: string }) {
   const c = usePalette();
   return (
     <View style={{ minWidth: 110, gap: 2 }}>
-      <Text style={{ color: c.muted, fontSize: 12.5 }}>{label}</Text>
-      <Text style={{ color: c.text, fontSize: 22, fontWeight: '700' }}>{value}</Text>
+      <AppText role="caption" style={{ color: c.muted }}>{label}</AppText>
+      <AppText role="title" style={{ color: c.text, fontWeight: '700' }}>{value}</AppText>
     </View>
   );
 }

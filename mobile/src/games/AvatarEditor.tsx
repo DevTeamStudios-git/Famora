@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { Pressable, ScrollView, View } from 'react-native';
 import {
   AVATAR_CATEGORIES,
   AVATAR_FIELDS,
@@ -12,8 +12,10 @@ import {
   type AvatarField,
   type AvatarView,
 } from '../avatar';
+import { AppText } from '../components';
 import { t } from '../i18n';
-import { Button, Icon, Label, Toggle, radius, usePalette } from '../ui';
+import { Button, Icon, Toggle, radius, usePalette } from '../ui';
+import { space, TARGET } from '../theme';
 import { QuizAvatar } from './QuizAvatar';
 import { useLayout, usePlay } from './theme';
 
@@ -74,14 +76,14 @@ export function AvatarEditor({
   const tile = Math.floor((columnWidth - (perRow - 1) * 8) / perRow);
 
   const preview = (
-    <View style={{ alignItems: 'center', gap: 12 }}>
+    <View style={{ alignItems: 'center', gap: space.md }}>
       <View
         style={{
           backgroundColor: play.tealSoft,
           borderRadius: 28,
-          paddingTop: 16,
-          paddingBottom: 8,
-          paddingHorizontal: 24,
+          paddingTop: space.lg,
+          paddingBottom: space.sm,
+          paddingHorizontal: space.xl,
           alignItems: 'center',
         }}
       >
@@ -96,7 +98,7 @@ export function AvatarEditor({
       <View
         style={{
           flexDirection: 'row',
-          gap: 8,
+          gap: space.sm,
           flexWrap: 'wrap',
           justifyContent: 'center',
         }}
@@ -114,15 +116,15 @@ export function AvatarEditor({
         />
       </View>
       {note ? (
-        <Label muted style={{ textAlign: 'center', fontSize: 13 }}>
+        <AppText role="secondary" tone="muted" style={{ textAlign: 'center' }}>
           {note}
-        </Label>
+        </AppText>
       ) : null}
     </View>
   );
 
   const options = (
-    <View style={{ gap: 16 }}>
+    <View style={{ gap: space.lg }}>
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
@@ -139,34 +141,33 @@ export function AvatarEditor({
               testID={`avatar-tab-${entry.id}`}
               onPress={() => setCategory(entry.id)}
               style={{
-                minHeight: 40,
-                paddingHorizontal: 14,
+                minHeight: TARGET,
+                paddingHorizontal: space.md,
                 justifyContent: 'center',
-                borderRadius: 20,
+                borderRadius: radius.full,
                 borderWidth: 1,
                 borderColor: selected ? play.teal : c.line,
                 backgroundColor: selected ? play.teal : c.surface,
               }}
             >
-              <Text
+              <AppText role="secondary"
                 style={{
                   color: selected ? play.onAccent : c.text,
                   fontWeight: '500',
-                  fontSize: 14 * c.fontScale,
                 }}
               >
                 {t(entry.label)}
-              </Text>
+              </AppText>
             </Pressable>
           );
         })}
       </ScrollView>
       {fields.map(field => (
-        <View key={field} style={{ gap: 10 }}>
-          <Text style={{ color: c.muted, fontWeight: '600', fontSize: 13 }}>
+        <View key={field} style={{ gap: space.sm }}>
+          <AppText role="secondary" style={{ color: c.muted, fontWeight: '600' }}>
             {t(FIELD_LABELS[field])}
-          </Text>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+          </AppText>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }}>
             {AVATAR_FIELDS[field].map(option => {
               const selected = avatar[field] === option.id;
               const choose = () => change(withChoice(avatar, field, option.id));
@@ -180,9 +181,9 @@ export function AvatarEditor({
                     accessibilityState={{ selected }}
                     onPress={choose}
                     style={{
-                      width: 44,
-                      height: 44,
-                      borderRadius: 22,
+                      width: TARGET,
+                      height: TARGET,
+                      borderRadius: radius.full,
                       backgroundColor: hex,
                       borderWidth: selected ? 3 : 1,
                       borderColor: selected ? c.text : c.line,
@@ -204,9 +205,9 @@ export function AvatarEditor({
                   style={{
                     width: tile,
                     alignItems: 'center',
-                    gap: 4,
+                    gap: space.xs,
                     paddingTop: 6,
-                    paddingBottom: 8,
+                    paddingBottom: space.sm,
                     borderRadius: 16,
                     borderWidth: 2,
                     borderColor: selected ? play.teal : 'transparent',
@@ -225,12 +226,12 @@ export function AvatarEditor({
                       size={Math.min(72, tile - 16)}
                     />
                   )}
-                  <Text
+                  <AppText role="caption"
                     numberOfLines={2}
-                    style={{ color: c.text, fontSize: 12, textAlign: 'center' }}
+                    style={{ color: c.text, textAlign: 'center' }}
                   >
                     {t(option.label)}
-                  </Text>
+                  </AppText>
                 </Pressable>
               );
             })}
@@ -239,10 +240,10 @@ export function AvatarEditor({
       ))}
       <View
         style={{
-          gap: 10,
+          gap: space.sm,
           borderTopWidth: 1,
           borderTopColor: c.line,
-          paddingTop: 12,
+          paddingTop: space.md,
         }}
       >
         {allowSave ? (
@@ -270,12 +271,12 @@ export function AvatarEditor({
   );
 
   return wide ? (
-    <View style={{ flexDirection: 'row', gap: 24, alignItems: 'flex-start' }}>
+    <View style={{ flexDirection: 'row', gap: space.xl, alignItems: 'flex-start' }}>
       <View style={{ width: '38%' }}>{preview}</View>
       <View style={{ flex: 1 }}>{options}</View>
     </View>
   ) : (
-    <View style={{ gap: 18 }}>
+    <View style={{ gap: space.lg }}>
       {preview}
       {options}
     </View>
@@ -302,8 +303,8 @@ function SmallButton({
       disabled={disabled}
       onPress={onPress}
       style={({ pressed }) => ({
-        minHeight: 40,
-        paddingHorizontal: 14,
+        minHeight: TARGET,
+        paddingHorizontal: space.md,
         justifyContent: 'center',
         borderRadius: radius.control,
         borderWidth: 1,
@@ -312,9 +313,9 @@ function SmallButton({
         opacity: disabled ? 0.45 : pressed ? 0.7 : 1,
       })}
     >
-      <Text style={{ color: c.text, fontWeight: '500', fontSize: 14 }}>
+      <AppText role="secondary" style={{ color: c.text, fontWeight: '500' }}>
         {label}
-      </Text>
+      </AppText>
     </Pressable>
   );
 }

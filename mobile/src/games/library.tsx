@@ -6,7 +6,6 @@ import {
   RefreshControl,
   ScrollView,
   Text,
-  TextInput,
   View,
 } from 'react-native';
 import { useClient } from '../client';
@@ -20,7 +19,8 @@ import {
   quizAccent,
   tKey,
 } from '../builder';
-import { t } from '../i18n';
+import { AppText, EmptyState, SearchField, Skeleton } from '../components';
+import { getLocale, t } from '../i18n';
 import type {
   GameCategories,
   GameQuiz,
@@ -35,7 +35,6 @@ import {
   Busy,
   Button,
   Card,
-  Empty,
   ErrorBanner,
   Label,
   Sheet,
@@ -44,6 +43,7 @@ import {
   styles,
   usePalette,
 } from '../ui';
+import { space, TARGET } from '../theme';
 import { QuizIcon, type QuizIconName } from './icons';
 import { QuizoraMark } from './parts';
 import { ANSWER_ACCENTS, useLayout, usePlay, type PlayPalette } from './theme';
@@ -76,11 +76,10 @@ export function Chip({
       accessibilityLabel={accessibilityLabel ?? label}
       testID={testID}
       onPress={onPress}
-      hitSlop={4}
       style={({ pressed }) => ({
-        minHeight: 38,
-        paddingHorizontal: 14,
-        borderRadius: 19,
+        minHeight: TARGET,
+        paddingHorizontal: space.lg,
+        borderRadius: radius.full,
         alignItems: 'center',
         justifyContent: 'center',
         borderWidth: 1,
@@ -89,15 +88,14 @@ export function Chip({
         opacity: pressed ? 0.7 : 1,
       })}
     >
-      <Text
+      <AppText role="secondary"
         style={{
           color: selected ? c.primary : c.text,
-          fontSize: 14 * c.fontScale,
           fontWeight: selected ? '600' : '400',
         }}
       >
         {label}
-      </Text>
+      </AppText>
     </Pressable>
   );
 }
@@ -131,16 +129,15 @@ export function IconAction({
       disabled={disabled}
       testID={testID}
       onPress={onPress}
-      hitSlop={4}
       style={({ pressed }) => ({
-        minHeight: 44,
-        minWidth: 44,
-        paddingHorizontal: compact ? 0 : 14,
+        minHeight: TARGET,
+        minWidth: TARGET,
+        paddingHorizontal: compact ? 0 : space.lg,
         borderRadius: radius.control,
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'center',
-        gap: 8,
+        gap: space.sm,
         borderWidth: compact ? 0 : 1,
         borderColor: c.line,
         backgroundColor: pressed ? c.subtle : compact ? 'transparent' : c.surface,
@@ -149,7 +146,7 @@ export function IconAction({
     >
       <QuizIcon name={icon} color={color} size={compact ? 20 : 18} />
       {compact ? null : (
-        <Text style={{ color, fontSize: 14 * c.fontScale }}>{label}</Text>
+        <AppText role="secondary" style={{ color }}>{label}</AppText>
       )}
     </Pressable>
   );
@@ -273,10 +270,7 @@ export function QuizLibrary({ navigate }: { navigate: Navigate }) {
       }
     >
       <View style={[styles.row, { justifyContent: 'space-between' }]}>
-        <View style={{ gap: 4, flexShrink: 1 }}>
-          <QuizoraMark />
-          <Label large>{t('Quiz library')}</Label>
-        </View>
+        <QuizoraMark />
         {canCreate ? (
           <Button
             testID="library-create"
@@ -286,29 +280,16 @@ export function QuizLibrary({ navigate }: { navigate: Navigate }) {
           </Button>
         ) : null}
       </View>
-      <TextInput
+      <SearchField
         testID="library-search"
-        accessibilityLabel={t('Search quizzes')}
         placeholder={t('Search quizzes')}
-        placeholderTextColor={c.muted}
         value={search}
         onChangeText={setSearch}
-        returnKeyType="search"
-        style={{
-          backgroundColor: c.input,
-          color: c.text,
-          borderWidth: 1,
-          borderColor: c.inputLine,
-          borderRadius: radius.control,
-          paddingHorizontal: 14,
-          minHeight: 48,
-          fontSize: 16 * c.fontScale,
-        }}
       />
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
-        contentContainerStyle={{ gap: 8, paddingRight: 8 }}
+        contentContainerStyle={{ gap: space.sm, paddingRight: space.sm }}
         accessibilityLabel={t('Filter by category')}
       >
         <Chip label={t('All')} selected={!category} onPress={() => setCategory('')} />
@@ -351,9 +332,10 @@ export function QuizLibrary({ navigate }: { navigate: Navigate }) {
         </View>
       ) : null}
       <ErrorBanner message={error} retry={() => void load()} />
-      {items === null && loading ? <Busy text={t('Loading…')} /> : null}
+      {items === null && loading ? <Skeleton rows={4} /> : null}
       {items !== null && !shown.length ? (
-        <Empty
+        <EmptyState
+          icon="gamepad"
           title={t('No quizzes yet')}
           body={
             search || category || scope !== 'all'
@@ -367,8 +349,8 @@ export function QuizLibrary({ navigate }: { navigate: Navigate }) {
       <View
         style={
           wide
-            ? { flexDirection: 'row', flexWrap: 'wrap', gap: 14 }
-            : { gap: 12 }
+            ? { flexDirection: 'row', flexWrap: 'wrap', gap: space.md }
+            : { gap: space.md }
         }
       >
         {shown.map(quiz => (
@@ -405,34 +387,32 @@ function QuizCard({ quiz, onPress }: { quiz: GameQuiz; onPress: () => void }) {
       })}
     >
       <View style={{ height: 6, backgroundColor: accent }} />
-      <View style={{ padding: 16, gap: 8 }}>
+      <View style={{ padding: space.lg, gap: space.sm }}>
         <View style={[styles.row, { alignItems: 'flex-start' }]}>
-          <Text
+          <AppText role="heading"
             style={{
               flex: 1,
               color: c.text,
-              fontSize: 18 * c.fontScale,
-              fontWeight: '600',
             }}
             numberOfLines={2}
           >
             {quiz.title || t('Untitled quiz')}
-          </Text>
+          </AppText>
           {quiz.status === 'DRAFT' ? <StatusChip label={t('Draft')} /> : null}
         </View>
         {quiz.description ? (
-          <Label muted style={{ fontSize: 14 }}>
+          <AppText role="secondary" tone="muted">
             {quiz.description}
-          </Label>
+          </AppText>
         ) : null}
-        <Text style={{ color: c.muted, fontSize: 13 * c.fontScale }}>
+        <AppText role="secondary" style={{ color: c.muted }}>
           {[
             t(quiz.categoryLabel),
             countLabel(quiz.questionCount, tKey('{count} question'), tKey('{count} questions')),
             minutesLabel(quiz.estimatedSeconds),
           ].join(' · ')}
-        </Text>
-        <Text style={{ color: c.muted, fontSize: 13 * c.fontScale }}>
+        </AppText>
+        <AppText role="secondary" style={{ color: c.muted }}>
           {[
             quiz.isMine ? t('You') : quiz.creatorName ?? '',
             played
@@ -440,13 +420,13 @@ function QuizCard({ quiz, onPress }: { quiz: GameQuiz; onPress: () => void }) {
               : t('Not played yet'),
             quiz.lastPlayedAt
               ? t('Played {day}', {
-                  day: new Date(quiz.lastPlayedAt).toLocaleDateString(),
+                  day: new Date(quiz.lastPlayedAt).toLocaleDateString(getLocale()),
                 })
               : '',
           ]
             .filter(Boolean)
             .join(' · ')}
-        </Text>
+        </AppText>
       </View>
     </Pressable>
   );
@@ -463,9 +443,9 @@ function StatusChip({ label }: { label: string }) {
         paddingVertical: 3,
       }}
     >
-      <Text style={{ color: play.amber, fontSize: 12, fontWeight: '600' }}>
+      <AppText role="caption" style={{ color: play.amber, fontWeight: '600' }}>
         {label}
-      </Text>
+      </AppText>
     </View>
   );
 }
@@ -587,23 +567,23 @@ export function QuizPage({
       ) : (
         <View style={{ height: 8, backgroundColor: accentOf(play, quiz.category, quiz.accentColor) }} />
       )}
-      <View style={{ padding: 20, gap: 8 }}>
+      <View style={{ padding: space.lg, gap: space.sm }}>
         <View style={styles.row}>
-          <QuizoraMark size={20} />
+          <QuizoraMark size={20} color={play.stageText} />
           {quiz.status === 'DRAFT' ? <StatusChip label={t('Draft')} /> : null}
         </View>
-        <Text
+        <AppText role="title"
           accessibilityRole="header"
-          style={{ color: play.stageText, fontSize: 26, fontWeight: '700' }}
+          style={{ color: play.stageText, fontWeight: '700' }}
         >
           {title}
-        </Text>
+        </AppText>
         {quiz.description ? (
-          <Text style={{ color: play.stageMuted, fontSize: 15, lineHeight: 21 }}>
+          <AppText role="body" style={{ color: play.stageMuted }}>
             {quiz.description}
-          </Text>
+          </AppText>
         ) : null}
-        <Text style={{ color: play.stageMuted, fontSize: 13 }}>
+        <AppText role="secondary" style={{ color: play.stageMuted }}>
           {[
             t(quiz.categoryLabel),
             countLabel(quiz.questionCount, tKey('{count} question'), tKey('{count} questions')),
@@ -612,7 +592,7 @@ export function QuizPage({
           ]
             .filter(Boolean)
             .join(' · ')}
-        </Text>
+        </AppText>
       </View>
     </View>
   );
@@ -688,7 +668,7 @@ export function QuizPage({
 
   const questions = (
     <Card>
-      <Label style={styles.sectionTitle}>{t('Questions')}</Label>
+      <Label heading>{t('Questions')}</Label>
       {!quiz.canPreview ? (
         <Label muted>
           {t('{name} keeps the questions private until you play.', {
@@ -702,13 +682,13 @@ export function QuizPage({
           <View
             key={question.id}
             style={{
-              gap: 8,
-              paddingVertical: 10,
+              gap: space.sm,
+              paddingVertical: space.sm,
               borderTopWidth: index ? 1 : 0,
               borderTopColor: c.line,
             }}
           >
-            <Text style={{ color: c.muted, fontSize: 13 * c.fontScale }}>
+            <AppText role="secondary" style={{ color: c.muted }}>
               {[
                 t('Slide {number}', { number: index + 1 }),
                 t(SLIDE_FACTS[question.type].label),
@@ -721,11 +701,11 @@ export function QuizPage({
               ]
                 .filter(Boolean)
                 .join(' · ')}
-            </Text>
+            </AppText>
             {question.prompt ? (
-              <Text style={{ color: c.text, fontSize: 16 * c.fontScale, fontWeight: '500' }}>
+              <AppText role="body" style={{ color: c.text, fontWeight: '500' }}>
                 {question.prompt}
-              </Text>
+              </AppText>
             ) : null}
             {image ? (
               <Image
@@ -739,7 +719,7 @@ export function QuizPage({
               {question.options.map((option, i) => {
                 const accent = play[ANSWER_ACCENTS[i % ANSWER_ACCENTS.length]];
                 return (
-                  <View key={option.id} style={[styles.row, { gap: 10 }]}>
+                  <View key={option.id} style={[styles.row, { gap: space.sm }]}>
                     <View
                       style={{
                         width: 26,
@@ -750,13 +730,13 @@ export function QuizPage({
                         justifyContent: 'center',
                       }}
                     >
-                      <Text style={{ color: play.onAccent, fontWeight: '700', fontSize: 13 }}>
+                      <AppText role="secondary" style={{ color: play.onAccent, fontWeight: '700' }}>
                         {question.type === 'PUZZLE' && quiz.includesAnswers ? i + 1 : OPTION_LABELS[i]}
-                      </Text>
+                      </AppText>
                     </View>
-                    <Text style={{ flex: 1, color: c.text, fontSize: 15 * c.fontScale }}>
+                    <AppText role="body" style={{ flex: 1, color: c.text }}>
                       {option.text}
-                    </Text>
+                    </AppText>
                     {quiz.includesAnswers && isChoice(question.type) && option.isCorrect ? (
                       <Text
                         accessibilityLabel={t('Correct answer')}
@@ -770,9 +750,9 @@ export function QuizPage({
               })}
             </View>
             {quiz.includesAnswers && question.explanation ? (
-              <Label muted style={{ fontSize: 14 }}>
+              <AppText role="secondary" tone="muted">
                 {question.explanation}
-              </Label>
+              </AppText>
             ) : null}
           </View>
         );
@@ -786,7 +766,7 @@ export function QuizPage({
         <ErrorBanner message={error} retry={() => void load()} />
         {hero}
         {wide ? (
-          <View style={{ flexDirection: 'row', gap: 16, alignItems: 'flex-start' }}>
+          <View style={{ flexDirection: 'row', gap: space.lg, alignItems: 'flex-start' }}>
             <View style={{ flex: 3 }}>{questions}</View>
             <View style={{ flex: 2 }}>{actions}</View>
           </View>
@@ -896,9 +876,9 @@ export function SharingSheet({
             <Card key={action}>
               <View style={{ gap: 2 }}>
                 <Label style={{ fontWeight: '600' }}>{t(label)}</Label>
-                <Label muted style={{ fontSize: 14 }}>
+                <AppText role="secondary" tone="muted">
                   {t(hint)}
-                </Label>
+                </AppText>
               </View>
               <View style={styles.wrap} accessibilityRole="radiogroup" accessibilityLabel={t(label)}>
                 {SCOPES.map(({ scope, label: scopeLabel }) => (
@@ -912,7 +892,7 @@ export function SharingSheet({
                 ))}
               </View>
               {rules[action].scope === 'CUSTOM' ? (
-                <View style={{ gap: 8 }}>
+                <View style={{ gap: space.sm }}>
                   {data.members.length ? (
                     <View style={styles.wrap}>
                       {data.members.map(member => (
@@ -928,9 +908,9 @@ export function SharingSheet({
                     <Label muted>{t('No other active family members yet.')}</Label>
                   )}
                   {!rules[action].memberIds.length ? (
-                    <Text style={{ color: c.muted, fontSize: 13 }}>
+                    <AppText role="secondary" style={{ color: c.muted }}>
                       {t('Nobody picked yet, so only the owner can.')}
-                    </Text>
+                    </AppText>
                   ) : null}
                 </View>
               ) : null}

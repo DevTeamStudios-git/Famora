@@ -1,13 +1,13 @@
 import React from 'react';
 import { View, type ViewStyle } from 'react-native';
+import Svg, { Path } from 'react-native-svg';
 
 /**
  * Famora line icons for Android.
  *
  * Semantic names mirror the Lucide icons used on the web (see the mapping
- * below), drawn with plain Views at a consistent 2dp stroke so the app needs
- * no extra native dependency. If a vector library (react-native-svg +
- * lucide-react-native) is added later, only this file has to change.
+ * below), at a consistent 2dp stroke. The first set is drawn with plain Views;
+ * newer ones are react-native-svg paths.
  *
  *   home → Home · calendar → CalendarDays · chat → MessagesSquare
  *   tasks → ListChecks · notebook → BookOpen · contacts → ContactRound
@@ -25,6 +25,12 @@ export type IconName =
   | 'close'
   | 'chevron-down'
   | 'chevron-right'
+  | 'chevron-left'
+  | 'chevron-up'
+  | 'clock'
+  | 'place'
+  | 'video'
+  | 'repeat'
   | 'tasks'
   | 'notebook'
   | 'contacts'
@@ -36,9 +42,80 @@ export type IconName =
   | 'mic'
   | 'stop'
   | 'play'
-  | 'dot';
+  | 'dot'
+  | 'back'
+  | 'plus'
+  | 'more-vertical'
+  | 'gamepad'
+  | 'mail'
+  | 'people'
+  | 'bell'
+  | 'sliders'
+  | 'shield'
+  | 'lock'
+  | 'attach'
+  | 'send'
+  | 'filter'
+  | 'reply'
+  | 'bookmark'
+  | 'pin'
+  | 'pencil'
+  | 'trash'
+  | 'download'
+  | 'file'
+  | 'phone'
+  | 'link';
+
+/** The icon of each family tool, by its server key. */
+export const toolIcons: Record<string, IconName | undefined> = {
+  tasks: 'tasks',
+  notebook: 'notebook',
+  personal: 'lock',
+  contacts: 'contacts',
+  recipes: 'recipes',
+  announcements: 'announcements',
+  files: 'files',
+  memories: 'memories',
+  polls: 'polls',
+};
 
 const STROKE = 2;
+
+/** Newer icons are vector paths on the same 20×20 grid. */
+const PATHS: Partial<Record<IconName, string>> = {
+  back: 'M16.5 10h-13M9 4.5 3.5 10 9 15.5',
+  plus: 'M10 4v12M4 10h12',
+  'chevron-left': 'M12.5 4.5 7 10l5.5 5.5',
+  'chevron-up': 'M4.5 12.5 10 7l5.5 5.5',
+  clock: 'M10 17a7 7 0 1 0 0-14 7 7 0 0 0 0 14ZM10 6v4.2l2.8 1.6',
+  place: 'M10 17.5s5.5-4.9 5.5-9a5.5 5.5 0 0 0-11 0c0 4.1 5.5 9 5.5 9ZM10 10.3a1.9 1.9 0 1 0 0-3.8 1.9 1.9 0 0 0 0 3.8Z',
+  video: 'M2.5 5.5h10v9h-10zM12.5 9l5-2.8v7.6l-5-2.8',
+  repeat: 'M4 9V8a2.5 2.5 0 0 1 2.5-2.5H16M13.5 3 16 5.5 13.5 8M16 11v1a2.5 2.5 0 0 1-2.5 2.5H4M6.5 17 4 14.5 6.5 12',
+  'more-vertical': 'M10 4.5v.01M10 10v.01M10 15.5v.01',
+  gamepad:
+    'M6 5.5h8a4 4 0 0 1 3.9 4.6l-.5 3a2 2 0 0 1-3.5 1L12.5 12h-5l-1.4 2.1a2 2 0 0 1-3.5-1l-.5-3A4 4 0 0 1 6 5.5ZM6.8 7.6v2.4M5.6 8.8H8M13.2 8.8v.01',
+  mail: 'M2.5 4.5h15v11h-15zM3 5l7 6 7-6',
+  people:
+    'M7.5 9.5a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM2 16.5c0-2.9 2.4-4.6 5.5-4.6s5.5 1.7 5.5 4.6M13 3.8a3 3 0 0 1 0 5.4M15.2 12.2c1.8.7 2.8 2.2 2.8 4.3',
+  bell: 'M5 8.5a5 5 0 0 1 10 0c0 3.8 1.7 5 1.7 5H3.3S5 12.3 5 8.5ZM8.2 16.6a2 2 0 0 0 3.6 0',
+  sliders: 'M3 6h6M13.5 6H17M3 14h3.5M11 14h6M11.2 3.8v4.4M8.8 11.8v4.4',
+  shield: 'M10 2.5 16 5v4.6c0 3.8-2.5 6.5-6 7.9-3.5-1.4-6-4.1-6-7.9V5ZM7.4 9.9l1.9 1.9 3.3-3.7',
+  lock: 'M4.5 9h11v8h-11zM7 9V6.3a3 3 0 0 1 6 0V9',
+  attach:
+    'M16.5 9.3 10 15.8a3.6 3.6 0 0 1-5.1-5.1l6.8-6.8a2.4 2.4 0 0 1 3.4 3.4l-6.7 6.7a1.2 1.2 0 0 1-1.7-1.7l5.9-5.9',
+  send: 'M17 3 9 11M17 3l-5 14-3-6-6-3z',
+  filter: 'M3 5h14M6 10h8M8.5 15h3',
+  reply: 'M8 5 3.5 9.5 8 14M3.5 9.5h8a5 5 0 0 1 5 5V16',
+  bookmark: 'M5.5 3h9v14L10 13.5 5.5 17z',
+  pin: 'M10 12.5V17M6.5 3h7M7.5 3v5L5 12.5h10L12.5 8V3',
+  pencil: 'm3.5 16.5.8-3.7 9.2-9.2a1.6 1.6 0 0 1 2.3 0l.6.6a1.6 1.6 0 0 1 0 2.3l-9.2 9.2z',
+  trash: 'M3.5 5.5h13M8 5.5v-2h4v2M5.5 5.5l.7 11h7.6l.7-11M8.5 8.8v4.6M11.5 8.8v4.6',
+  download: 'M10 3v9M6 8.5l4 4 4-4M3.5 16.5h13',
+  file: 'M5 2.5h6.5L15 6v11.5H5zM11 3v3.5h3.5',
+  phone:
+    'M4 3h3l1.5 4-2 1.4a10 10 0 0 0 5.1 5.1l1.4-2 4 1.5v3a1.3 1.3 0 0 1-1.4 1.3A13.2 13.2 0 0 1 2.7 4.4 1.3 1.3 0 0 1 4 3Z',
+  link: 'M8.3 11.7a3 3 0 0 0 4.3 0l3-3a3 3 0 0 0-4.3-4.3l-1 1M11.7 8.3a3 3 0 0 0-4.3 0l-3 3a3 3 0 0 0 4.3 4.3l1-1',
+};
 
 export function Icon({
   name,
@@ -64,6 +141,21 @@ export function Icon({
     abs({ borderColor: color, borderWidth: line, ...v });
   const bar = (v: ViewStyle): ViewStyle =>
     abs({ backgroundColor: color, borderRadius: line / 2, ...v });
+
+  const path = PATHS[name];
+  if (path)
+    return (
+      <Svg width={size} height={size} viewBox="0 0 20 20" style={style}>
+        <Path
+          d={path}
+          stroke={color}
+          strokeWidth={name === 'more-vertical' ? 3 : STROKE}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          fill="none"
+        />
+      </Svg>
+    );
 
   let parts: React.ReactNode = null;
   switch (name) {

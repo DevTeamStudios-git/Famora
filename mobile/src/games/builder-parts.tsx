@@ -1,11 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Image,
-  Keyboard,
-  KeyboardAvoidingView,
-  Modal,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -13,12 +9,12 @@ import {
   type StyleProp,
   type ViewStyle,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 import { useClient } from '../client';
 import { translateIssue, type PublishIssue } from '../builder';
 import { t } from '../i18n';
 import { pickFile } from '../native';
-import { Button, Label, notifyError, radius, styles, usePalette } from '../ui';
+import { Label, notifyError, radius, styles, usePalette } from '../ui';
+export { BottomSheet } from '../components';
 import { QuizIcon, type QuizIconName } from './icons';
 import { Chip, IconAction } from './library';
 
@@ -67,87 +63,6 @@ export function TopBar({ children }: { children: React.ReactNode }) {
     >
       {children}
     </View>
-  );
-}
-
-/** A panel that rises from the bottom, above the keyboard when it is open. */
-export function BottomSheet({
-  title,
-  focus,
-  onClose,
-  children,
-}: {
-  title: string;
-  /** The field to type in as soon as the sheet opens. */
-  focus?: React.RefObject<React.ComponentRef<typeof TextInput> | null>;
-  onClose: () => void;
-  children: React.ReactNode;
-}) {
-  const c = usePalette();
-  return (
-    <Modal
-      transparent
-      animationType={c.reducedMotion ? 'none' : 'fade'}
-      onRequestClose={onClose}
-      // Not autoFocus: Android only opens the keyboard once the window is up.
-      onShow={() => {
-        if (!focus) return;
-        setTimeout(() => focus.current?.focus(), 100);
-        // A slow phone may not have been ready yet: ask once more.
-        setTimeout(() => {
-          if (Keyboard.isVisible()) return;
-          focus.current?.blur();
-          focus.current?.focus();
-        }, 800);
-      }}
-      supportedOrientations={['portrait', 'landscape']}
-    >
-      <KeyboardAvoidingView behavior="padding" style={{ flex: 1, backgroundColor: '#141813aa' }}>
-        <SafeAreaView
-          edges={['top', 'left', 'right']}
-          style={{ flex: 1, justifyContent: 'flex-end', alignItems: 'center' }}
-        >
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={t('Close')}
-            onPress={onClose}
-            style={StyleSheet.absoluteFill}
-          />
-          <View
-            accessibilityViewIsModal
-            style={{
-              width: '100%',
-              maxWidth: 560,
-              maxHeight: '94%',
-              backgroundColor: c.surface,
-              borderTopLeftRadius: radius.panel,
-              borderTopRightRadius: radius.panel,
-            }}
-          >
-            <SafeAreaView edges={['bottom']} style={{ flexShrink: 1 }}>
-              <View style={[styles.row, { paddingLeft: 20, paddingRight: 8, paddingTop: 8 }]}>
-                <Text
-                  accessibilityRole="header"
-                  style={{ flex: 1, color: c.text, fontSize: 19 * c.fontScale, fontWeight: '500' }}
-                >
-                  {title}
-                </Text>
-                <Button quiet testID="sheet-done" onPress={onClose}>
-                  {t('Done')}
-                </Button>
-              </View>
-              <ScrollView
-                style={{ flexGrow: 0, flexShrink: 1 }}
-                contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 6, paddingBottom: 18, gap: 14 }}
-                keyboardShouldPersistTaps="handled"
-              >
-                {children}
-              </ScrollView>
-            </SafeAreaView>
-          </View>
-        </SafeAreaView>
-      </KeyboardAvoidingView>
-    </Modal>
   );
 }
 
