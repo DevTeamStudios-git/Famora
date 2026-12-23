@@ -1,9 +1,22 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useRef, useState, type CSSProperties } from "react";
 
 import { ChessPiece } from "@/components/games/chess/piece";
-import { BOARD_COLORS, PIECE_NAMES, PROMOTIONS, isDark, squareIndex, squareName, type Board, type Side } from "@/lib/games/chess";
+import {
+  BOARD_COLORS,
+  KING_SHARDS,
+  KING_SHARD_SHAPES,
+  PIECE_COLORS,
+  PIECE_NAMES,
+  PROMOTIONS,
+  isDark,
+  squareIndex,
+  squareName,
+  type Board,
+  type Piece,
+  type Side,
+} from "@/lib/games/chess";
 import { useT } from "@/lib/i18n/client";
 import { cn } from "@/lib/utils";
 
@@ -20,6 +33,7 @@ export function ChessBoard({
   legal,
   lastMove,
   checked,
+  checkmated,
   onMove,
 }: {
   board: Board;
@@ -29,6 +43,8 @@ export function ChessBoard({
   lastMove: string | null;
   /** The square of a king in check. */
   checked: string | null;
+  /** The square of a king checkmated on the latest move, which then bursts. */
+  checkmated: string | null;
   onMove: (uci: string) => void;
 }) {
   const t = useT();
@@ -122,6 +138,8 @@ export function ChessBoard({
           const dark = isDark(index);
           const target = targets.has(name);
           const last = lastMove?.slice(0, 2) === name || lastMove?.slice(2, 4) === name;
+          const mate = piece?.kind === "k" && name === checkmated;
+          const check = piece?.kind === "k" && name === checked && !mate;
           const words = [
             name,
             piece ? t(PIECE_NAMES[piece.side][piece.kind]) : t("empty"),
@@ -143,6 +161,7 @@ export function ChessBoard({
                 "relative flex items-center justify-center outline-none focus-visible:z-10 focus-visible:ring-4 focus-visible:ring-inset focus-visible:ring-[#2f5fbd]",
                 movable.has(name) ? "touch-none cursor-grab" : "touch-manipulation",
                 target && "cursor-pointer",
+                mate && "z-20",
               )}
             >
               {last ? <span className="absolute inset-0 bg-[#e7b65a]/60" aria-hidden /> : null}
@@ -150,7 +169,20 @@ export function ChessBoard({
               {name === checked ? <span className="absolute inset-0 border-4 border-[#b3261e] bg-[#b3261e]/35" aria-hidden /> : null}
               {at % 8 === 0 ? <span className="absolute left-0.5 top-0 text-[10px] font-semibold sm:text-xs" aria-hidden>{name[1]}</span> : null}
               {at >= 56 ? <span className="absolute bottom-0 right-0.5 text-[10px] font-semibold sm:text-xs" aria-hidden>{name[0]}</span> : null}
-              {piece ? <ChessPiece piece={piece} className={cn("relative h-[88%] w-[88%]", drag?.from === name && "opacity-30")} /> : null}
+              {piece ? (
+                <>
+                  <ChessPiece
+                    piece={piece}
+                    className={cn(
+                      "relative h-[88%] w-[88%]",
+                      drag?.from === name && "opacity-30",
+                      check && "chess-king-tremble",
+                      mate && "chess-king-burst",
+                    )}
+                  />
+                  {mate ? <KingShards piece={piece} /> : null}
+                </>
+              ) : null}
               {target ? (
                 <span
                   aria-hidden
@@ -202,5 +234,39 @@ export function ChessBoard({
         </div>
       ) : null}
     </div>
+  );
+}
+
+/** The checkmated king's chips, flying out of its square. */
+function KingShards({ piece }: { piece: Piece }) {
+  const { fill, line } = PIECE_COLORS[piece.side];
+  return (
+    <span aria-hidden className="pointer-events-none absolute inset-0 z-10 overflow-visible">
+      {KING_SHARDS.map((shard, index) => (
+        <span
+          key={index}
+          className="chess-shard absolute inset-0 block"
+          style={
+            {
+              "--shard-x": `${(shard.dx * 100).toFixed(1)}%`,
+              "--shard-y": `${(shard.dy * 100).toFixed(1)}%`,
+              "--shard-turn": `${shard.turn}deg`,
+              "--shard-delay": `${Math.round(shard.delay * 950)}ms`,
+            } as CSSProperties
+          }
+        >
+          <svg viewBox="0 0 64 64" className="absolute inset-0 h-full w-full overflow-visible">
+            <polygon
+              points={KING_SHARD_SHAPES[shard.shape]}
+              transform={`translate(${32 + shard.ox * 64} ${32 + shard.oy * 64}) rotate(${shard.tilt}) scale(${shard.scale})`}
+              fill={shard.invert ? line : fill}
+              stroke={shard.invert ? fill : line}
+              strokeWidth={1.8}
+              strokeLinejoin="round"
+            />
+          </svg>
+        </span>
+      ))}
+    </span>
   );
 }

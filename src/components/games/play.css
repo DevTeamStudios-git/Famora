@@ -127,6 +127,54 @@ html[data-larger-text="true"] .famora-play.quizora-workspace {
   .quizora-avatar-idle, .quizora-avatar-pop { animation: none; }
 }
 
+/* Chess ------------------------------------------------------------------- */
+
+/* A checked king shivers in place; a checkmated one bursts into chips. */
+@keyframes chess-king-tremble {
+  0%, 100% { transform: translate(0, 0) rotate(0deg); }
+  15% { transform: translate(-1.4%, 0.4%) rotate(-2.5deg); }
+  30% { transform: translate(1.4%, -0.4%) rotate(2.5deg); }
+  45% { transform: translate(-1%, -0.3%) rotate(-1.7deg); }
+  60% { transform: translate(1%, 0.3%) rotate(1.7deg); }
+  80% { transform: translate(-0.5%, 0) rotate(-0.8deg); }
+}
+.chess-king-tremble {
+  animation: chess-king-tremble 0.34s linear infinite;
+  transform-origin: 50% 85%;
+  will-change: transform;
+}
+@keyframes chess-king-burst {
+  0% { transform: scale(1) rotate(0deg); opacity: 1; }
+  30% { transform: scale(1.1) rotate(-2deg); opacity: 1; }
+  100% { transform: scale(1.32) rotate(3deg); opacity: 0; }
+}
+.chess-king-burst {
+  animation: chess-king-burst 0.34s cubic-bezier(0.3, 0, 0.7, 0.2) both;
+  transform-origin: 50% 60%;
+}
+@keyframes chess-shard-fly {
+  0% { transform: translate(0, 0) rotate(0deg) scale(1); opacity: 0; }
+  8% { opacity: 1; }
+  55% { opacity: 1; }
+  100% {
+    transform: translate(var(--shard-x), var(--shard-y)) rotate(var(--shard-turn)) scale(0.55);
+    opacity: 0;
+  }
+}
+.chess-shard {
+  animation: chess-shard-fly 0.95s cubic-bezier(0.17, 0.67, 0.35, 1) var(--shard-delay, 0ms) both;
+  will-change: transform, opacity;
+}
+html[data-reduced-motion="true"] .chess-king-tremble { animation: none; }
+html[data-reduced-motion="true"] .chess-king-burst { animation: none; }
+html[data-reduced-motion="true"] .chess-shard { display: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .chess-king-tremble { animation: none; }
+  .chess-king-burst { animation: none; }
+  .chess-shard { display: none; }
+}
+
 /* Slides ------------------------------------------------------------------ */
 
 /* A presentation slide on one of the accents. */

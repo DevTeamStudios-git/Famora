@@ -52,9 +52,11 @@ function Loaded({ table, chess }: { table: TableControls; chess: ChessView }) {
   const position = positions[shown];
   const toMove: Side = count % 2 ? 'b' : 'w';
   const active = view.status === 'ACTIVE';
-  const checked = /[+#]$/.test(chess.san[shown - 1] ?? '')
-    ? squareName(kingSquare(position.board, shown % 2 ? 'b' : 'w'))
-    : null;
+  const lastSan = chess.san[shown - 1] ?? '';
+  const checkedKing = squareName(kingSquare(position.board, shown % 2 ? 'b' : 'w'));
+  const checked = /[+#]$/.test(lastSan) ? checkedKing : null;
+  const checkmated =
+    live && view.status === 'FINISHED' && view.result?.reason === 'CHECKMATE' ? checkedKing : null;
   const bottom: Side = (mine === 'b') !== flipped ? 'b' : 'w';
   const top: Side = bottom === 'w' ? 'b' : 'w';
   // Stable, so the board is not rebuilt on every tick.
@@ -121,6 +123,7 @@ function Loaded({ table, chess }: { table: TableControls; chess: ChessView }) {
           legal={legal}
           lastMove={shown ? moves[shown - 1] : null}
           checked={checked}
+          checkmated={checkmated}
           onMove={uci => void move(uci)}
         />
         {strip(bottom)}

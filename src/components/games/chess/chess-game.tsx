@@ -44,7 +44,10 @@ function Loaded({ table, chess }: { table: TableControls; chess: ChessView }) {
   const toMove: Side = chess.moves.length % 2 ? "b" : "w";
   const active = view.status === "ACTIVE";
   const lastSan = chess.san[shown - 1] ?? "";
-  const checked = /[+#]$/.test(lastSan) ? squareName(kingSquare(position.board, shown % 2 ? "b" : "w")) : null;
+  const checkedKing = squareName(kingSquare(position.board, shown % 2 ? "b" : "w"));
+  const checked = /[+#]$/.test(lastSan) ? checkedKing : null;
+  const checkmated =
+    live && view.status === "FINISHED" && view.result?.reason === "CHECKMATE" ? checkedKing : null;
   const bottom: Side = (mine === "b") !== flipped ? "b" : "w";
   const top: Side = bottom === "w" ? "b" : "w";
 
@@ -111,6 +114,7 @@ function Loaded({ table, chess }: { table: TableControls; chess: ChessView }) {
           legal={active && live && !waiting && !busy ? chess.legal : []}
           lastMove={shown ? moves[shown - 1] : null}
           checked={checked}
+          checkmated={checkmated}
           onMove={(uci) => void move(uci)}
         />
         {strip(bottom)}

@@ -57,3 +57,47 @@ export const PIECE_COLORS: Record<Side, { fill: string; line: string }> = {
   b: { fill: "#1f2b3d", line: "#f4e9d8" },
 };
 export const BOARD_COLORS = { light: "#e9e2d2", dark: "#7fa8a1", lightText: "#3d6660", darkText: "#17312e" } as const;
+
+/** One chip of a king bursting on checkmate. Distances are shares of its square. */
+export type KingShard = {
+  dx: number;
+  dy: number;
+  turn: number;
+  delay: number;
+  scale: number;
+  tilt: number;
+  shape: number;
+  ox: number;
+  oy: number;
+  invert: boolean;
+};
+
+/** Irregular chip outlines on a -4..4 grid, the same on web and Android. */
+export const KING_SHARD_SHAPES: readonly string[] = [
+  "-3.5,-1 -1,-3.6 2.6,-2.8 3.7,0.6 1,3.4 -2.4,2.6",
+  "-2.8,-2.6 1.8,-3.4 3.5,-0.8 1.9,2.8 -1.7,3.5 -3.6,0.4",
+  "-3.4,0 -1.8,-3.2 2.4,-2.4 3.4,0.8 0.6,3.6 -2.8,2.2",
+  "-1.8,-3.5 2.8,-1.6 3.5,1.8 0,3.4 -3.4,1.6 -2.6,-1.4",
+  "0,-3.4 3.4,-1.4 2.4,2.6 -1,3.5 -3.4,0.8 -1.8,-2.2",
+  "-3.2,-1.6 0.6,-3.6 3.4,-1.2 2.8,2.2 -0.8,3.6 -3.4,1",
+];
+
+const round = (value: number) => Math.round(value * 1000) / 1000;
+
+/** Eighteen chips, always the same, so both screens burst alike. */
+export const KING_SHARDS: readonly KingShard[] = Array.from({ length: 18 }, (_, index) => {
+  const angle = (index / 18) * Math.PI * 2 + ((index * 37) % 9) * 0.06;
+  const reach = 0.28 + ((index * 29) % 17) / 100;
+  return {
+    dx: round(Math.cos(angle) * reach),
+    dy: round(Math.sin(angle) * reach * 0.9 - 0.08),
+    turn: (((index * 73) % 9) - 4) * 55,
+    delay: ((index * 19) % 6) * 0.018,
+    scale: 0.72 + ((index * 13) % 5) * 0.12,
+    tilt: (index * 53) % 360,
+    shape: index % KING_SHARD_SHAPES.length,
+    ox: round((((index * 7) % 7) - 3) * 0.012),
+    oy: round((((index * 11) % 7) - 3) * 0.012),
+    invert: index % 5 === 3,
+  };
+});

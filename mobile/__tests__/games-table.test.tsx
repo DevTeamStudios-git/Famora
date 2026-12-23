@@ -1,6 +1,6 @@
 import React from 'react';
 import ReactTestRenderer from 'react-test-renderer';
-import { Alert, Text } from 'react-native';
+import { AccessibilityInfo, Alert, Text } from 'react-native';
 import type { HubView, TableSeat, TableView } from '../src/table';
 
 class MockApiError extends Error {
@@ -117,6 +117,7 @@ const screen = (replace = jest.fn(), back = jest.fn()) => (
 
 beforeEach(() => {
   jest.useFakeTimers();
+  jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(false);
   [mockApi, mockGameAction, mockEnter, mockCheck, mockUnsubscribe].forEach(mock => mock.mockReset());
 });
 afterEach(async () => {
@@ -316,9 +317,43 @@ describe('Chess', () => {
     );
     expect(texts(view)).toContain('Checkmate');
     expect(label(view, 'e1')).toBe('e1, White king, in check');
+    expect(view.root.findAll(node => node.props.testID === 'king-explodes').length).toBeGreaterThan(0);
+    expect(view.root.findAll(node => node.props.testID === 'king-shard').length).toBeGreaterThanOrEqual(12);
     await press(view, 'move-1');
     expect(label(view, 'h4')).toBe('h4, empty');
     expect(label(view, 'f3')).toBe('f3, White pawn');
+  });
+
+  test('a king in check trembles, unless the phone reduces motion', async () => {
+    const moves = 'e2e4 e7e5 d1h5 b8c6 h5f7'.split(' ');
+    const view = await open(
+      game(chess({ moves, san: ['e4', 'e5', 'Qh5', 'Nc6', 'Qxf7+'], legal: [] })),
+    );
+    expect(label(view, 'e8')).toBe('e8, Black king, in check');
+    expect(view.root.findAll(node => node.props.testID === 'trembling-king').length).toBeGreaterThan(0);
+
+    (AccessibilityInfo.isReduceMotionEnabled as jest.Mock).mockResolvedValueOnce(true);
+    await ReactTestRenderer.act(async () => {
+      mounted?.unmount();
+    });
+    const still = await open(
+      game(chess({ moves, san: ['e4', 'e5', 'Qh5', 'Nc6', 'Qxf7+'], legal: [] })),
+    );
+    expect(still.root.findAll(node => node.props.testID === 'trembling-king')).toHaveLength(0);
+  });
+
+  test('a checkmated king stays put, without chips, when the phone reduces motion', async () => {
+    (AccessibilityInfo.isReduceMotionEnabled as jest.Mock).mockResolvedValueOnce(true);
+    const moves = 'f2f3 e7e5 g2g4 d8h4'.split(' ');
+    const view = await open(
+      game(chess({ moves, san: ['f3', 'e5', 'g4', 'Qh4#'], legal: [] }), {
+        status: 'FINISHED',
+        turnSeats: [],
+        result: { winners: [1], reason: 'CHECKMATE' },
+      }),
+    );
+    expect(label(view, 'e1')).toBe('e1, White king, in check');
+    expect(view.root.findAll(node => node.props.testID === 'king-shard')).toHaveLength(0);
   });
 
   test("the other player's draw offer can be accepted", async () => {

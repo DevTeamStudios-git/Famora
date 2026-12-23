@@ -1,18 +1,23 @@
-import React, { useMemo, useRef, useState } from 'react';
-import { Animated, Modal, PanResponder, Pressable, View } from 'react-native';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { AccessibilityInfo, Animated, Easing, Modal, PanResponder, Pressable, StyleSheet, View } from 'react-native';
+import Svg, { Polygon } from 'react-native-svg';
 import { AppText, Button } from '../../components';
 import {
   BOARD_COLORS,
+  KING_SHARDS,
+  KING_SHARD_SHAPES,
+  PIECE_COLORS,
   PIECE_NAMES,
   PROMOTIONS,
   isDark,
   squareIndex,
   squareName,
   type Board,
+  type Piece,
   type Side,
 } from '../../chess';
 import { t } from '../../i18n';
-import { radius, space } from '../../theme';
+import { radius, space, usePalette } from '../../theme';
 import { usePlay } from '../theme';
 import { ChessPiece } from './ChessPiece';
 
@@ -40,6 +45,7 @@ export function ChessBoard({
   legal,
   lastMove,
   checked,
+  checkmated,
   onMove,
 }: {
   board: Board;
@@ -49,6 +55,8 @@ export function ChessBoard({
   lastMove: string | null;
   /** The square of a king in check. */
   checked: string | null;
+  /** The square of a king checkmated on the latest move, which then bursts. */
+  checkmated: string | null;
   onMove: (uci: string) => void;
 }) {
   const play = usePlay();
@@ -56,11 +64,29 @@ export function ChessBoard({
   const [selected, setSelected] = useState<string | null>(null);
   const [dragging, setDragging] = useState<string | null>(null);
   const [promoting, setPromoting] = useState<string | null>(null);
+  // The phone's setting (null until it is known) or Famora's own.
+  const [phoneReduces, setPhoneReduces] = useState<boolean | null>(null);
+  const reduceMotion = usePalette().reducedMotion || phoneReduces;
   const offset = useRef(new Animated.ValueXY()).current;
   const grid = useRef<React.ComponentRef<typeof View>>(null);
   const touched = useRef<string | null>(null);
   const moving = useRef(false);
   const cell = width / 8;
+
+  useEffect(() => {
+    let disposed = false;
+    AccessibilityInfo.isReduceMotionEnabled().then(
+      enabled => {
+        if (!disposed) setPhoneReduces(enabled);
+      },
+      () => {
+        if (!disposed) setPhoneReduces(false);
+      },
+    );
+    return () => {
+      disposed = true;
+    };
+  }, []);
 
   const movable = useMemo(() => new Set(legal.map(move => move.slice(0, 2))), [legal]);
   const from = dragging ?? selected;
@@ -152,6 +178,8 @@ export function ChessBoard({
               const dark = isDark(index);
               const target = targets.has(name);
               const last = lastMove?.slice(0, 2) === name || lastMove?.slice(2, 4) === name;
+              const mate = piece?.kind === 'k' && name === checkmated;
+              const check = piece?.kind === 'k' && name === checked && !mate;
               const ink = dark ? BOARD_COLORS.darkText : BOARD_COLORS.lightText;
               const words = [
                 name,
@@ -173,6 +201,7 @@ export function ChessBoard({
                     alignItems: 'center',
                     justifyContent: 'center',
                     backgroundColor: dark ? BOARD_COLORS.dark : BOARD_COLORS.light,
+                    zIndex: mate ? 10 : undefined,
                   }}
                 >
                   {last ? <View style={[fill, { backgroundColor: '#e7b65a99' }]} /> : null}
@@ -185,9 +214,15 @@ export function ChessBoard({
                   {at % 8 === 0 ? <Coordinate text={name[1]} color={ink} style={{ left: 2, top: 0 }} /> : null}
                   {at >= 56 ? <Coordinate text={name[0]} color={ink} style={{ right: 2, bottom: 0 }} /> : null}
                   {piece ? (
-                    <View style={{ opacity: dragging === name ? 0.3 : 1 }}>
-                      <ChessPiece piece={piece} size={cell * 0.88} />
-                    </View>
+                    mate ? (
+                      <ExplodingKing piece={piece} size={cell * 0.88} cell={cell} reduceMotion={reduceMotion} />
+                    ) : check && reduceMotion === false ? (
+                      <TremblingKing piece={piece} size={cell * 0.88} dimmed={dragging === name} />
+                    ) : (
+                      <View style={{ opacity: dragging === name ? 0.3 : 1 }}>
+                        <ChessPiece piece={piece} size={cell * 0.88} />
+                      </View>
+                    )
                   ) : null}
                   {target ? (
                     <View
@@ -273,5 +308,159 @@ function Coordinate({ text, color, style }: { text: string; color: string; style
     >
       {text}
     </AppText>
+  );
+}
+
+/** A king in check: a quick, repeated shiver from side to side. */
+function TremblingKing({ piece, size, dimmed }: { piece: Piece; size: number; dimmed: boolean }) {
+  const shake = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    shake.setValue(0);
+    const wobble = Animated.loop(
+      Animated.sequence([
+        Animated.timing(shake, { toValue: 1, duration: 55, easing: Easing.linear, useNativeDriver: true }),
+        Animated.timing(shake, { toValue: -1, duration: 60, easing: Easing.linear, useNativeDriver: true }),
+        Animated.timing(shake, { toValue: 0.65, duration: 45, easing: Easing.linear, useNativeDriver: true }),
+        Animated.timing(shake, { toValue: -0.65, duration: 45, easing: Easing.linear, useNativeDriver: true }),
+        Animated.timing(shake, { toValue: 0.25, duration: 40, easing: Easing.linear, useNativeDriver: true }),
+        Animated.timing(shake, { toValue: -0.25, duration: 40, easing: Easing.linear, useNativeDriver: true }),
+        Animated.timing(shake, { toValue: 0, duration: 55, easing: Easing.linear, useNativeDriver: true }),
+      ]),
+    );
+    wobble.start();
+    return () => {
+      wobble.stop();
+      shake.setValue(0);
+    };
+  }, [shake]);
+  return (
+    <Animated.View
+      testID="trembling-king"
+      style={{
+        opacity: dimmed ? 0.3 : 1,
+        transform: [
+          { translateX: shake.interpolate({ inputRange: [-1, 1], outputRange: [-size * 0.045, size * 0.045] }) },
+          { rotate: shake.interpolate({ inputRange: [-1, 1], outputRange: ['-3.5deg', '3.5deg'] }) },
+        ],
+      }}
+    >
+      <ChessPiece piece={piece} size={size} />
+    </Animated.View>
+  );
+}
+
+/** A checkmated king: it swells and vanishes as its chips fly out. */
+function ExplodingKing({
+  piece,
+  size,
+  cell,
+  reduceMotion,
+}: {
+  piece: Piece;
+  size: number;
+  cell: number;
+  reduceMotion: boolean | null;
+}) {
+  const progress = useRef(new Animated.Value(0)).current;
+  const [done, setDone] = useState(false);
+  const bursting = reduceMotion === false;
+  useEffect(() => {
+    if (!bursting) return;
+    const animation = Animated.timing(progress, {
+      toValue: 1,
+      duration: 950,
+      easing: Easing.out(Easing.quad),
+      useNativeDriver: true,
+    });
+    animation.start(({ finished }) => {
+      if (finished) setDone(true);
+    });
+    return () => animation.stop();
+  }, [bursting, progress]);
+  if (done) return null;
+  const colors = PIECE_COLORS[piece.side];
+  const kingOpacity = progress.interpolate({
+    inputRange: [0, 0.18, 0.32],
+    outputRange: [1, 1, 0],
+    extrapolate: 'clamp',
+  });
+  const kingScale = progress.interpolate({ inputRange: [0, 0.32], outputRange: [1, 1.32], extrapolate: 'clamp' });
+  const kingTurn = progress.interpolate({ inputRange: [0, 0.32], outputRange: ['0deg', '4deg'], extrapolate: 'clamp' });
+  const shardSize = cell * 0.22;
+  return (
+    <View
+      testID="king-explodes"
+      pointerEvents="none"
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center' }]}
+    >
+      <Animated.View style={{ opacity: kingOpacity, transform: [{ scale: kingScale }, { rotate: kingTurn }] }}>
+        <ChessPiece piece={piece} size={size} />
+      </Animated.View>
+      {bursting
+        ? KING_SHARDS.map((shard, index) => {
+            const local = progress.interpolate({
+              inputRange: [shard.delay, 1],
+              outputRange: [0, 1],
+              extrapolate: 'clamp',
+            });
+            return (
+              <Animated.View
+                key={index}
+                testID="king-shard"
+                style={{
+                  position: 'absolute',
+                  left: (cell - shardSize) / 2,
+                  top: (cell - shardSize) / 2,
+                  width: shardSize,
+                  height: shardSize,
+                  opacity: local.interpolate({
+                    inputRange: [0, 0.08, 0.62, 1],
+                    outputRange: [0, 1, 1, 0],
+                    extrapolate: 'clamp',
+                  }),
+                  transform: [
+                    {
+                      translateX: local.interpolate({
+                        inputRange: [0, 1],
+                        outputRange: [shard.ox * cell, shard.dx * cell],
+                      }),
+                    },
+                    {
+                      translateY: local.interpolate({
+                        inputRange: [0, 1],
+                        outputRange: [shard.oy * cell, shard.dy * cell],
+                      }),
+                    },
+                    {
+                      rotate: local.interpolate({
+                        inputRange: [0, 1],
+                        outputRange: [`${shard.tilt}deg`, `${shard.tilt + shard.turn}deg`],
+                      }),
+                    },
+                    {
+                      scale: local.interpolate({
+                        inputRange: [0, 0.14, 1],
+                        outputRange: [0.4, shard.scale, shard.scale * 0.65],
+                      }),
+                    },
+                  ],
+                }}
+              >
+                <Svg viewBox="-6 -6 12 12" width={shardSize} height={shardSize}>
+                  <Polygon
+                    points={KING_SHARD_SHAPES[shard.shape]}
+                    fill={shard.invert ? colors.line : colors.fill}
+                    stroke={shard.invert ? colors.fill : colors.line}
+                    strokeWidth={1.1}
+                    strokeLinejoin="round"
+                  />
+                </Svg>
+              </Animated.View>
+            );
+          })
+        : null}
+    </View>
   );
 }
