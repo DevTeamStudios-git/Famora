@@ -9,7 +9,7 @@ import {
   type PermissionKey,
 } from "@/lib/authorization/permissions";
 import { getDisplayRoleLabel } from "@/lib/authorization/roles";
-import { FEATURE_KEYS_LIST } from "@/lib/realtime/registry";
+import { FEATURE_KEYS_LIST, FEATURE_LABELS } from "@/lib/realtime/registry";
 import type { Field } from "@/lib/workspace";
 import { getT } from "@/lib/i18n/server";
 import type { Translator } from "@/lib/i18n/types";
@@ -184,9 +184,9 @@ export async function mobileAdmin(section: string) {
     });
     for (const key of FEATURE_KEYS_LIST)
       forms.push({
-        title: key,
+        title: FEATURE_LABELS[key] ? t(FEATURE_LABELS[key]) : key,
         action: "feature",
-        fields: [{ name: "enabled", label: t("Enable {tool}", { tool: t(key) }), type: "checkbox" }],
+        fields: [{ name: "enabled", label: t("Enable {tool}", { tool: t(FEATURE_LABELS[key] ?? key) }), type: "checkbox" }],
         values: {
           key,
           enabled: flags.find((f) => f.key === key)?.enabled ?? true,

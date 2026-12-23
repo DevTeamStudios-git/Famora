@@ -2,6 +2,8 @@
 // These are String values in the database (see prisma/schema.prisma) and are
 // validated centrally here.
 
+import { GAME_NAMES } from "@/lib/games/game-catalog";
+
 export const FEATURE_KEYS = {
   AGENDA: "agenda",
   CHAT: "chat",
@@ -15,11 +17,22 @@ export const FEATURE_KEYS = {
   MEMORIES: "memories",
   ANNOUNCEMENTS: "announcements",
   GAMES: "games",
+  // One switch per Playroom game; `games` above turns the whole section off.
+  GAME_QUIZORA: "games.quizora",
+  GAME_CHESS: "games.chess",
+  GAME_UNO: "games.uno",
 } as const;
 
 export type FeatureKey = (typeof FEATURE_KEYS)[keyof typeof FEATURE_KEYS];
 
 export const FEATURE_KEYS_LIST: readonly string[] = Object.values(FEATURE_KEYS);
+
+/** Readable names for switches whose key is not a plain word. */
+export const FEATURE_LABELS: Partial<Record<string, string>> = {
+  [FEATURE_KEYS.GAME_QUIZORA]: GAME_NAMES.QUIZORA,
+  [FEATURE_KEYS.GAME_CHESS]: GAME_NAMES.CHESS,
+  [FEATURE_KEYS.GAME_UNO]: GAME_NAMES.UNO,
+};
 
 export const NOTIFICATION_TYPES = {
   NEW_FAMILY_MESSAGE: "NEW_FAMILY_MESSAGE",
