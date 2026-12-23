@@ -130,7 +130,7 @@ test('native navigation opens Tasks immediately and submits the create form', as
   await ReactTestRenderer.act(async () =>
     view!.root.findByProps({ testID: 'tab-more' }).props.onPress(),
   );
-  const taskRow = view!.root.findByProps({ accessibilityLabel: 'Tasks' });
+  const taskRow = view!.root.findByProps({ testID: 'tool-tasks' });
   expect(taskRow).toBeDefined();
   await ReactTestRenderer.act(async () => taskRow!.props.onPress());
   await ReactTestRenderer.act(async () =>

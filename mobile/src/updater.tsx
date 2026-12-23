@@ -7,16 +7,12 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import {
-  Alert,
-  AppState,
-  PermissionsAndroid,
-  Platform,
-  View,
-} from 'react-native';
+import { Alert, AppState, PermissionsAndroid, Platform, View } from 'react-native';
 import { appUpdates, type AppUpdateState } from './native';
 import { t, useLocale } from './i18n';
-import { Button, Card, Label, Toggle, styles, usePalette } from './ui';
+import { AppText, ListGroup, ListRow, SectionHeader, SwitchRow } from './components';
+import { radius, space } from './theme';
+import { Button, usePalette } from './ui';
 
 const AUTO_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
 const emptyUpdateState = (): AppUpdateState => ({
@@ -38,9 +34,7 @@ const emptyUpdateState = (): AppUpdateState => ({
 });
 
 /** A downloaded update installs by itself unless the user cancelled that version. */
-const shouldAutoInstall = (
-  state: Pick<AppUpdateState, 'state' | 'installDeclined'>,
-) =>
+const shouldAutoInstall = (state: Pick<AppUpdateState, 'state' | 'installDeclined'>) =>
   state.state === 'READY_TO_INSTALL' && !state.installDeclined;
 
 type UpdatesContextValue = {
@@ -58,8 +52,7 @@ const UpdateContext = createContext<UpdatesContextValue | null>(null);
 
 export function useUpdates(): UpdatesContextValue {
   const value = useContext(UpdateContext);
-  if (!value)
-    throw new Error('useUpdates must be used inside UpdateProvider.');
+  if (!value) throw new Error('useUpdates must be used inside UpdateProvider.');
   return value;
 }
 
@@ -95,10 +88,7 @@ export function updateStatusLabel(state: AppUpdateState): string {
 export function UpdateProvider({ children }: { children: React.ReactNode }) {
   useLocale();
   const updates = appUpdates as typeof appUpdates | undefined;
-  const supported =
-    !!updates &&
-    typeof updates.isSupported === 'function' &&
-    updates.isSupported();
+  const supported = !!updates && typeof updates.isSupported === 'function' && updates.isSupported();
   const [state, setState] = useState<AppUpdateState>(emptyUpdateState);
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
@@ -181,8 +171,7 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
       try {
         const next = await updates.installUpdate();
         applyState(next);
-        if (next.state === 'PERMISSION_REQUIRED')
-          showPermissionAlert(next.latestVersion, manual);
+        if (next.state === 'PERMISSION_REQUIRED') showPermissionAlert(next.latestVersion, manual);
         if (next.state === 'ERROR' && manual) {
           Alert.alert(
             t('Update failed'),
@@ -223,8 +212,7 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
         if (next.state === 'UP_TO_DATE' && manual) {
           Alert.alert(t('No updates'), t('Famora is up to date.'));
         }
-        if (next.state === 'PERMISSION_REQUIRED')
-          showPermissionAlert(next.latestVersion, manual);
+        if (next.state === 'PERMISSION_REQUIRED') showPermissionAlert(next.latestVersion, manual);
         return next;
       } catch (problem) {
         if (manual) {
@@ -247,8 +235,7 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
     if (!supported || !updates) return;
     try {
       applyState(await updates.getState());
-    } catch {
-    }
+    } catch {}
   }, [applyState, supported, updates]);
 
   const refreshAndResume = useCallback(async () => {
@@ -260,9 +247,7 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
       if (resumeInstallRef.current) {
         if (
           next.canInstall &&
-          ['PERMISSION_REQUIRED', 'READY_TO_INSTALL', 'UPDATE_AVAILABLE'].includes(
-            next.state,
-          )
+          ['PERMISSION_REQUIRED', 'READY_TO_INSTALL', 'UPDATE_AVAILABLE'].includes(next.state)
         ) {
           resumeInstallRef.current = false;
           permissionPromptedRef.current = null;
@@ -281,24 +266,12 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
         return;
       }
       const stale =
-        !next.lastCheckedAt ||
-        Date.now() - next.lastCheckedAt >= AUTO_CHECK_INTERVAL_MS;
-      if (
-        stale &&
-        !['CHECKING', 'DOWNLOADING', 'INSTALLING'].includes(next.state)
-      ) {
+        !next.lastCheckedAt || Date.now() - next.lastCheckedAt >= AUTO_CHECK_INTERVAL_MS;
+      if (stale && !['CHECKING', 'DOWNLOADING', 'INSTALLING'].includes(next.state)) {
         void checkInternal(true, false);
       }
-    } catch {
-    }
-  }, [
-    applyState,
-    checkInternal,
-    installInternal,
-    showPermissionAlert,
-    supported,
-    updates,
-  ]);
+    } catch {}
+  }, [applyState, checkInternal, installInternal, showPermissionAlert, supported, updates]);
 
   const downloadAndInstall = useCallback(async () => {
     await checkInternal(false, true);
@@ -307,17 +280,10 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
   const setAutoUpdates = useCallback(
     async (enabled: boolean) => {
       if (!supported || !updates) return;
-      if (
-        enabled &&
-        Platform.OS === 'android' &&
-        Number(Platform.Version) >= 33
-      ) {
+      if (enabled && Platform.OS === 'android' && Number(Platform.Version) >= 33) {
         try {
-          await PermissionsAndroid.request(
-            PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS,
-          );
-        } catch {
-        }
+          await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS);
+        } catch {}
       }
       try {
         const next = await updates.setAutoUpdates(enabled);
@@ -336,12 +302,8 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
           return;
         }
         const stale =
-          !next.lastCheckedAt ||
-          Date.now() - next.lastCheckedAt >= AUTO_CHECK_INTERVAL_MS;
-        if (
-          stale &&
-          !['CHECKING', 'DOWNLOADING', 'INSTALLING'].includes(next.state)
-        ) {
+          !next.lastCheckedAt || Date.now() - next.lastCheckedAt >= AUTO_CHECK_INTERVAL_MS;
+        if (stale && !['CHECKING', 'DOWNLOADING', 'INSTALLING'].includes(next.state)) {
           void checkInternal(true, false);
         }
       } catch (problem) {
@@ -353,14 +315,7 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
         );
       }
     },
-    [
-      applyState,
-      checkInternal,
-      installInternal,
-      showPermissionAlert,
-      supported,
-      updates,
-    ],
+    [applyState, checkInternal, installInternal, showPermissionAlert, supported, updates],
   );
 
   useEffect(() => {
@@ -385,30 +340,18 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
           return;
         }
         const stale =
-          !next.lastCheckedAt ||
-          Date.now() - next.lastCheckedAt >= AUTO_CHECK_INTERVAL_MS;
-        if (
-          stale &&
-          !['CHECKING', 'DOWNLOADING', 'INSTALLING'].includes(next.state)
-        ) {
+          !next.lastCheckedAt || Date.now() - next.lastCheckedAt >= AUTO_CHECK_INTERVAL_MS;
+        if (stale && !['CHECKING', 'DOWNLOADING', 'INSTALLING'].includes(next.state)) {
           void checkInternal(true, false);
         }
-      } catch {
-      }
+      } catch {}
     };
     void load();
     return () => {
       cancelled = true;
       unsubscribe();
     };
-  }, [
-    applyState,
-    checkInternal,
-    installInternal,
-    showPermissionAlert,
-    supported,
-    updates,
-  ]);
+  }, [applyState, checkInternal, installInternal, showPermissionAlert, supported, updates]);
 
   useEffect(() => {
     if (!supported || !updates) return;
@@ -439,12 +382,7 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
       ],
       { cancelable: false },
     );
-  }, [
-    dismissRelaunch,
-    relaunch,
-    state.pendingRelaunch,
-    state.pendingRelaunchVersion,
-  ]);
+  }, [dismissRelaunch, relaunch, state.pendingRelaunch, state.pendingRelaunchVersion]);
 
   useEffect(() => {
     if (!supported || state.pendingRelaunch || !state.autoUpdates) return;
@@ -496,89 +434,81 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
     ],
   );
 
-  return (
-    <UpdateContext.Provider value={value}>{children}</UpdateContext.Provider>
-  );
+  return <UpdateContext.Provider value={value}>{children}</UpdateContext.Provider>;
 }
 
-export function UpdateSettingsCard() {
+export function UpdateSettings() {
   useLocale();
-  const {
-    state,
-    supported,
-    busy,
-    setAutoUpdates,
-    downloadAndInstall,
-    relaunch,
-    dismissRelaunch,
-  } = useUpdates();
+  const { state, supported, busy, setAutoUpdates, downloadAndInstall, relaunch, dismissRelaunch } =
+    useUpdates();
   const c = usePalette();
-  const working =
-    busy || ['CHECKING', 'DOWNLOADING', 'INSTALLING'].includes(state.state);
+  const working = busy || ['CHECKING', 'DOWNLOADING', 'INSTALLING'].includes(state.state);
+  if (!supported)
+    return (
+      <View style={{ gap: space.sm }}>
+        <SectionHeader title={t('App updates')} />
+        <AppText tone="muted">{t('App updates are available in the Android app.')}</AppText>
+      </View>
+    );
   return (
-    <Card>
-      <Label style={styles.sectionTitle}>{t('App updates')}</Label>
-      {supported ? (
-        <>
-          <Label muted>
-            {t('Version {version} (build {build})', {
-              version: state.currentVersion || '—',
-              build: state.currentVersionCode || '—',
-            })}
-          </Label>
-          <Toggle
-            label={t('Install app updates automatically')}
-            value={state.autoUpdates}
-            onChange={value => {
-              void setAutoUpdates(value);
+    <View style={{ gap: space.sm }}>
+      <SectionHeader title={t('App updates')} />
+      <ListGroup>
+        <SwitchRow
+          testID="auto-updates"
+          title={t('Install app updates automatically')}
+          value={state.autoUpdates}
+          onChange={value => {
+            void setAutoUpdates(value);
+          }}
+        />
+        <ListRow
+          testID="manual-update-button"
+          title={t('Download and Install app update(s)')}
+          detail={updateStatusLabel(state)}
+          disabled={working}
+          onPress={() => {
+            void downloadAndInstall();
+          }}
+        />
+      </ListGroup>
+      {state.state === 'DOWNLOADING' ? (
+        <View
+          style={{
+            height: space.sm,
+            borderRadius: radius.full,
+            backgroundColor: c.line,
+            overflow: 'hidden',
+          }}
+        >
+          <View
+            style={{
+              width: `${Math.max(0, Math.min(100, state.progress))}%`,
+              height: space.sm,
+              backgroundColor: c.primary,
             }}
           />
-          <Label muted>
-            {t(
-              'When automatic updates are on, Famora checks GitHub Releases, downloads a newer version and opens the installer. You can still install updates manually at any time.',
-            )}
-          </Label>
-          <Label muted>{updateStatusLabel(state)}</Label>
-          {state.state === 'DOWNLOADING' ? (
-            <View
-              style={{
-                height: 6,
-                borderRadius: 3,
-                backgroundColor: c.line,
-                overflow: 'hidden',
-              }}
-            >
-              <View
-                style={{
-                  width: `${Math.max(0, Math.min(100, state.progress))}%`,
-                  height: 6,
-                  backgroundColor: c.primary,
-                }}
-              />
-            </View>
-          ) : null}
-          {state.pendingRelaunch ? (
-            <>
-              <Button onPress={relaunch}>{t('Relaunch now')}</Button>
-              <Button quiet onPress={dismissRelaunch}>
-                {t('Later')}
-              </Button>
-            </>
-          ) : null}
-          <Button
-            secondary
-            disabled={working}
-            onPress={() => {
-              void downloadAndInstall();
-            }}
-            testID="manual-update-button"
-          >
-            {t('Download and Install app update(s)')}
+        </View>
+      ) : null}
+      {state.pendingRelaunch ? (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }}>
+          <Button onPress={relaunch}>{t('Relaunch now')}</Button>
+          <Button quiet onPress={dismissRelaunch}>
+            {t('Later')}
           </Button>
-        </>
-      ) : (
-        <Label muted>{t('App updates are available in the Android app.')}</Label>
-      )}
-    </Card>
+        </View>
+      ) : null}
+      <AppText role="secondary" tone="muted">
+        {t(
+          'When automatic updates are on, Famora checks GitHub Releases, downloads a newer version and opens the installer. You can still install updates manually at any time.',
+        )}
+      </AppText>
+      <AppText role="secondary" tone="muted">
+        {t('Version {version} (build {build})', {
+          version: state.currentVersion || '—',
+          build: state.currentVersionCode || '—',
+        })}
+      </AppText>
+    </View>
   );
 }

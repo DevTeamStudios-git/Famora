@@ -15,6 +15,7 @@ import android.provider.OpenableColumns
 import android.provider.Settings
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import android.text.format.DateFormat
 import android.util.Base64
 import com.facebook.react.bridge.*
 import com.facebook.react.modules.core.DeviceEventManagerModule
@@ -137,21 +138,23 @@ class FamoraNativeModule(private val context: ReactApplicationContext) : ReactCo
       catch (error: Exception) { picker = null; promise.reject("FILE_PICK", "Could not open the file chooser.", error) }
     }
   }
-  @ReactMethod fun pickDateTime(initialISO: String, promise: Promise) {
+  @ReactMethod fun pickDateTime(initialISO: String, promise: Promise) = pick(initialISO, true, promise)
+  @ReactMethod fun pickDate(initialISO: String, promise: Promise) = pick(initialISO, false, promise)
+  private fun pick(initialISO: String, withTime: Boolean, promise: Promise) {
     val activity = context.currentActivity ?: run { promise.reject("NO_ACTIVITY", "Open Famora before choosing a date."); return }
     val calendar = Calendar.getInstance()
-    try {
-      val format = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC"); isLenient = false }
-      format.parse(initialISO)?.let { calendar.time = it }
-    } catch (_: Exception) { }
+    val format = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC"); isLenient = false }
+    try { format.parse(initialISO)?.let { calendar.time = it } } catch (_: Exception) { }
+    val done = { promise.resolve(format.format(calendar.time)) }
     activity.runOnUiThread {
       DatePickerDialog(activity, { _, year, month, day ->
         calendar.set(year, month, day)
-        TimePickerDialog(activity, { _, hour, minute ->
+        // Noon, so the day stays the same once written in UTC.
+        if (!withTime) { calendar.set(Calendar.HOUR_OF_DAY, 12); done() }
+        else TimePickerDialog(activity, { _, hour, minute ->
           calendar.set(Calendar.HOUR_OF_DAY, hour); calendar.set(Calendar.MINUTE, minute); calendar.set(Calendar.SECOND, 0); calendar.set(Calendar.MILLISECOND, 0)
-          val format = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
-          promise.resolve(format.format(calendar.time))
-        }, calendar.get(Calendar.HOUR_OF_DAY), calendar.get(Calendar.MINUTE), false).apply { setOnCancelListener { promise.resolve(null) }; show() }
+          done()
+        }, calendar.get(Calendar.HOUR_OF_DAY), calendar.get(Calendar.MINUTE), DateFormat.is24HourFormat(activity)).apply { setOnCancelListener { promise.resolve(null) }; show() }
       }, calendar.get(Calendar.YEAR), calendar.get(Calendar.MONTH), calendar.get(Calendar.DAY_OF_MONTH)).apply { setOnCancelListener { promise.resolve(null) }; show() }
     }
   }

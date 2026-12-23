@@ -4,6 +4,7 @@ import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 import { useClient } from '../client';
 import { embedUrl, videoPositionMs, watchUrl, type SlideState, type VideoSource } from '../builder';
 import { t } from '../i18n';
+import { radius, space, TARGET } from '../theme';
 import { Button, usePalette } from '../ui';
 
 // Plays a slide's video in a web view and keeps it close to the host's.
@@ -176,7 +177,7 @@ export function VideoPlayer({
             : t("Watch it on the host's screen. The game goes on from there.")}
         </Text>
         {link ? (
-          <Pressable accessibilityRole="link" onPress={() => void Linking.openURL(link)} style={{ minHeight: 44, justifyContent: 'center' }}>
+          <Pressable accessibilityRole="link" onPress={() => void Linking.openURL(link)} style={{ minHeight: TARGET, justifyContent: 'center' }}>
             <Text style={{ color: '#fff', fontWeight: '600', textDecorationLine: 'underline' }}>{t('Open the video')}</Text>
           </Pressable>
         ) : null}
@@ -227,7 +228,7 @@ export function VideoPlayer({
           accessibilityRole="button"
           accessibilityState={{ selected: !muted }}
           onPress={() => setMuted(!muted)}
-          style={{ position: 'absolute', top: 8, right: 8, minHeight: 44, paddingHorizontal: 14, borderRadius: 22, justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.6)' }}
+          style={{ position: 'absolute', top: 8, right: 8, minHeight: TARGET, paddingHorizontal: space.lg, borderRadius: radius.full, justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.6)' }}
         >
           <Text style={{ color: '#fff', fontSize: 13, fontWeight: '600' }}>{muted ? t('Sound off') : t('Sound on')}</Text>
         </Pressable>
