@@ -5,16 +5,11 @@ export function serverAddress(value: string) {
   const url = new URL(value.trim());
   if (url.username || url.password || url.search || url.hash)
     throw new Error(
-      t(
-        'Enter a server address without credentials, query parameters or fragments.',
-      ),
+      t('Enter a server address without credentials, query parameters or fragments.'),
     );
   if (
     url.protocol !== 'https:' &&
-    !(
-      url.protocol === 'http:' &&
-      ['localhost', '127.0.0.1', '10.0.2.2'].includes(url.hostname)
-    )
+    !(url.protocol === 'http:' && ['localhost', '127.0.0.1', '10.0.2.2'].includes(url.hostname))
   )
     throw new Error(t('Use an HTTPS Famora server.'));
   return url.origin;
@@ -23,61 +18,42 @@ export function initialValues(fields: Field[], existing: Values = {}) {
   return Object.fromEntries(
     fields.map(field => [
       field.name,
-      existing[field.name] ??
-        (field.type === 'checkbox' ? false : field.options?.[0] ?? ''),
+      existing[field.name] ?? (field.type === 'checkbox' ? false : field.options?.[0] ?? ''),
     ]),
   ) as Values;
 }
-export function validateFields(
+/** What the server takes from the app in one request. */
+export const MAX_UPLOAD = 4 * 1024 * 1024;
+/** What is wrong with a form, by field; empty when it can be sent. */
+export function fieldErrors(
   fields: Field[],
   values: Values,
   files: Record<string, PickedFile>,
   editing = false,
-) {
-  for (const field of fields) {
-    if (
-      field.required &&
-      field.type === 'file' &&
-      !editing &&
-      !files[field.name]
-    )
-      return `Choose ${field.label.toLowerCase()}.`;
-    if (
-      field.required &&
-      field.type !== 'file' &&
-      !String(values[field.name] ?? '').trim()
-    )
-      return `${field.label} is required.`;
-    if (
-      field.options &&
-      !field.options.includes(String(values[field.name] ?? ''))
-    )
-      return `Choose a valid ${field.label.toLowerCase()}.`;
-    if (
-      field.type === 'number' &&
-      values[field.name] !== '' &&
-      !Number.isFinite(Number(values[field.name]))
-    )
-      return `${field.label} must be a number.`;
-    if (
-      files[field.name]?.size &&
-      Number(files[field.name].size) > 4 * 1024 * 1024
-    )
-      return 'Choose a file smaller than 4 MB.';
-  }
-  return null;
+): Record<string, string> {
+  const problem = (field: Field) => {
+    const value = String(values[field.name] ?? '').trim();
+    if (field.type === 'file') {
+      const file = files[field.name];
+      if (field.required && !editing && !file) return t('Choose a file.');
+      if (Number(file?.size) > MAX_UPLOAD) return t('Choose a file smaller than 4 MB.');
+      return '';
+    }
+    if (field.required && !value) return t('This field is required.');
+    if (field.options && !field.options.includes(value)) return t('Choose one of the options.');
+    if (field.type === 'number' && value && !Number.isFinite(Number(value)))
+      return t('Enter a number.');
+    return '';
+  };
+  return Object.fromEntries(
+    fields.map(field => [field.name, problem(field)]).filter(([, message]) => message),
+  );
 }
-export function toMultipart(
-  values: Values,
-  files: Record<string, PickedFile> = {},
-) {
+export function toMultipart(values: Values, files: Record<string, PickedFile> = {}) {
   const form = new FormData();
   for (const [key, value] of Object.entries(values))
     if (value != null)
-      form.append(
-        key,
-        value === true ? 'on' : value === false ? '' : String(value),
-      );
+      form.append(key, value === true ? 'on' : value === false ? '' : String(value));
   for (const [key, file] of Object.entries(files))
     form.append(key, {
       uri: file.uri,
@@ -94,13 +70,7 @@ export function optimisticItem(
   return {
     ...previous,
     id,
-    title: String(
-      values.title ||
-        values.name ||
-        values.caption ||
-        values.question ||
-        'Untitled',
-    ),
+    title: String(values.title || values.name || values.caption || values.question || 'Untitled'),
     body: String(values.description || values.body || values.notes || ''),
     detail: [values.status, values.priority].filter(Boolean).join(' · '),
     values,
@@ -110,17 +80,13 @@ export function optimisticItem(
 /** Six weeks around a month, from a Monday as on the web. */
 export function monthDays(year: number, month: number) {
   const offset = (new Date(year, month, 1).getDay() + 6) % 7;
-  return Array.from(
-    { length: 42 },
-    (_, i) => new Date(year, month, i - offset + 1),
-  );
+  return Array.from({ length: 42 }, (_, i) => new Date(year, month, i - offset + 1));
 }
 export function dateKey(value: Date | string) {
   const date = typeof value === 'string' ? new Date(value) : value;
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(
-    2,
-    '0',
-  )}-${String(date.getDate()).padStart(2, '0')}`;
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(
+    date.getDate(),
+  ).padStart(2, '0')}`;
 }
 type Span = { startAt: string; endAt: string; allDay?: boolean };
 /** Whether an event touches a day. Its end is exclusive, as on the web. */
@@ -135,8 +101,7 @@ export function eventUpcomingInMonth(event: Span, month: Date, now: Date) {
   const after = new Date(month.getFullYear(), month.getMonth() + 1, 1);
   const end = new Date(event.endAt);
   // An all-day event lasts until its last day is over, whatever its hours.
-  const over =
-    end <= now && !(event.allDay && eventOnDay(event, dateKey(now)));
+  const over = end <= now && !(event.allDay && eventOnDay(event, dateKey(now)));
   return !over && new Date(event.startAt) < after && end > first;
 }
 /** What is still to come in a month, by day. A long event is listed once. */
@@ -187,9 +152,7 @@ export function threadRows(messages: ChatMessage[]): ThreadRow[] {
     last: at === messages.length - 1 || opensRun(at + 1),
   }));
 }
-export function routeForPath(
-  path: string,
-): { name: string; kind?: string; id?: string } | null {
+export function routeForPath(path: string): { name: string; kind?: string; id?: string } | null {
   const url = new URL(path, 'https://famora.invalid');
   const kinds: Record<string, string> = {
     '/tasks': 'tasks',
@@ -202,22 +165,16 @@ export function routeForPath(
     '/memories': 'memories',
     '/tools/polls': 'polls',
   };
-  if (kinds[url.pathname])
-    return { name: 'workspace', kind: kinds[url.pathname] };
+  if (kinds[url.pathname]) return { name: 'workspace', kind: kinds[url.pathname] };
   if (url.pathname === '/dms')
     return {
       name: 'dms',
       id: url.searchParams.get('conversation') ?? undefined,
     };
   if (
-    [
-      '/agenda',
-      '/chat',
-      '/notifications',
-      '/members',
-      '/search',
-      '/settings',
-    ].includes(url.pathname)
+    ['/agenda', '/chat', '/notifications', '/members', '/search', '/settings'].includes(
+      url.pathname,
+    )
   )
     return { name: url.pathname.slice(1) };
   return null;
@@ -234,10 +191,7 @@ export function isValidGameCode(value: string): boolean {
   return JOIN_CODE_PATTERN.test(normalizeGameCode(value));
 }
 /** Difference between server and device clocks, in milliseconds. */
-export function gameClockOffset(
-  serverNow: string,
-  deviceNow = Date.now(),
-): number {
+export function gameClockOffset(serverNow: string, deviceNow = Date.now()): number {
   const server = Date.parse(serverNow);
   return Number.isFinite(server) ? server - deviceNow : 0;
 }

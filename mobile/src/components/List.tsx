@@ -1,5 +1,5 @@
 import React from 'react';
-import { Pressable, View, type StyleProp, type ViewStyle } from 'react-native';
+import { Pressable, Switch, View, type StyleProp, type ViewStyle } from 'react-native';
 import { radius, space, TARGET, usePalette } from '../theme';
 import { Icon } from '../icons';
 import { AppText } from './AppText';
@@ -148,5 +148,64 @@ export function ListRow({
       </Pressable>
       {action ? <View style={{ paddingRight: space.xs }}>{action}</View> : null}
     </View>
+  );
+}
+
+/** A setting that is on or off. The whole row switches it. */
+export function SwitchRow({
+  title,
+  detail,
+  value,
+  disabled = false,
+  onChange,
+  testID,
+}: {
+  title: string;
+  detail?: string;
+  value: boolean;
+  disabled?: boolean;
+  onChange: (value: boolean) => void;
+  testID?: string;
+}) {
+  const c = usePalette();
+  return (
+    <Pressable
+      accessible
+      accessibilityRole="switch"
+      accessibilityLabel={[title, detail].filter(Boolean).join(', ')}
+      accessibilityState={{ checked: value, disabled }}
+      disabled={disabled}
+      testID={testID}
+      onPress={() => onChange(!value)}
+      style={({ pressed }) => ({
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: space.md,
+        minHeight: c.compact ? TARGET : 56,
+        paddingVertical: c.compact ? space.xs : space.sm,
+        paddingHorizontal: space.lg,
+        backgroundColor: pressed ? c.subtle : 'transparent',
+        opacity: disabled ? 0.45 : 1,
+      })}
+    >
+      <View style={{ flex: 1 }}>
+        <AppText>{title}</AppText>
+        {detail ? (
+          <AppText role="secondary" tone="muted">
+            {detail}
+          </AppText>
+        ) : null}
+      </View>
+      {/* The row speaks for it, and a tap on it reaches the row. */}
+      <View pointerEvents="none" importantForAccessibility="no-hide-descendants">
+        <Switch
+          value={value}
+          onValueChange={onChange}
+          disabled={disabled}
+          trackColor={{ true: c.primary, false: c.line }}
+          thumbColor={value ? c.onPrimary : c.muted}
+        />
+      </View>
+    </Pressable>
   );
 }

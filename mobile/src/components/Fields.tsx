@@ -1,12 +1,82 @@
 import React, { useState } from 'react';
-import { TextInput, useWindowDimensions, View, type TextInputProps } from 'react-native';
+import { Pressable, TextInput, useWindowDimensions, View, type TextInputProps } from 'react-native';
 import { radius, space, TARGET, typeStyle, usePalette } from '../theme';
 import { t } from '../i18n';
-import { Icon } from '../icons';
+import { Icon, type IconName } from '../icons';
 import { AppText } from './AppText';
 import { IconButton } from './IconButton';
 
 type InputRef = React.Ref<React.ComponentRef<typeof TextInput>>;
+
+/** What is wrong with a field, or else what helps to fill it in. */
+export function FieldNote({ error, hint }: { error?: string; hint?: string }) {
+  return error ? (
+    <AppText role="secondary" tone="danger" accessibilityLiveRegion="polite">
+      {error}
+    </AppText>
+  ) : hint ? (
+    <AppText role="secondary" tone="muted">
+      {hint}
+    </AppText>
+  ) : null;
+}
+
+/** Looks like a text field, but opens something to choose from. */
+export function PickerField({
+  label,
+  value,
+  placeholder = t('Choose'),
+  icon = 'chevron-down',
+  hint,
+  error,
+  onPress,
+  testID,
+  children,
+}: {
+  label: string;
+  value?: string;
+  placeholder?: string;
+  icon?: IconName;
+  hint?: string;
+  error?: string;
+  onPress: () => void;
+  testID?: string;
+  /** Extra actions, such as clearing the choice. */
+  children?: React.ReactNode;
+}) {
+  const c = usePalette();
+  return (
+    <View style={{ gap: space.xs }}>
+      <AppText role="secondary">{label}</AppText>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`${label}, ${value || placeholder}`}
+        accessibilityHint={error || hint}
+        testID={testID}
+        onPress={onPress}
+        style={({ pressed }) => ({
+          backgroundColor: pressed ? c.subtle : c.input,
+          borderRadius: radius.control,
+          paddingHorizontal: space.md - (error ? 1 : 0),
+          paddingVertical: space.sm - (error ? 1 : 0),
+          minHeight: TARGET,
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: space.sm,
+          borderWidth: error ? 2 : 1,
+          borderColor: error ? c.danger : c.inputLine,
+        })}
+      >
+        <AppText tone={value ? 'text' : 'muted'} style={{ flex: 1 }}>
+          {value || placeholder}
+        </AppText>
+        <Icon name={icon} color={c.muted} />
+      </Pressable>
+      <FieldNote error={error} hint={hint} />
+      {children}
+    </View>
+  );
+}
 
 /** A labelled field, with its error shown and announced right below it. */
 export function TextField({
@@ -74,15 +144,7 @@ export function TextField({
           textAlignVertical: multiline ? 'top' : 'center',
         }}
       />
-      {error ? (
-        <AppText role="secondary" tone="danger" accessibilityLiveRegion="polite">
-          {error}
-        </AppText>
-      ) : hint ? (
-        <AppText role="secondary" tone="muted">
-          {hint}
-        </AppText>
-      ) : null}
+      <FieldNote error={error} hint={hint} />
     </View>
   );
 }

@@ -67,7 +67,8 @@ export function AppBar({
           />
           <View style={{ flex: 1 }}>
             <SearchField
-              autoFocus
+              // Coming back to results should not cover them with the keyboard.
+              autoFocus={!search.value}
               testID="app-bar-search"
               value={search.value}
               placeholder={search.placeholder}

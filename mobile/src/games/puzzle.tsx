@@ -1,8 +1,10 @@
 import React, { useRef, useState } from 'react';
 import { Image, PanResponder, Text, Vibration, View } from 'react-native';
 import { moveItem } from '../builder';
+import { AppText } from '../components';
 import { t } from '../i18n';
 import { radius, usePalette } from '../ui';
+import { space, TARGET } from '../theme';
 import { QuizIcon } from './icons';
 import { IconAction } from './library';
 import { ANSWER_ACCENTS, usePlay } from './theme';
@@ -45,9 +47,9 @@ function Piece({
         minHeight: ROW,
         flexDirection: 'row',
         alignItems: 'center',
-        gap: 10,
+        gap: space.sm,
         paddingLeft: 10,
-        paddingRight: 4,
+        paddingRight: space.xs,
         borderRadius: radius.card,
         borderWidth: 2,
         borderColor: mark === undefined ? 'transparent' : mark ? play.green : play.coral,
@@ -66,14 +68,14 @@ function Piece({
       ) : null}
       <View style={{ flex: 1 }}>
         {item.text ? (
-          <Text numberOfLines={2} style={{ color: c.text, fontSize: 16 * c.fontScale, fontWeight: '500' }}>
+          <AppText role="body" numberOfLines={2} style={{ color: c.text, fontWeight: '500' }}>
             {item.text}
-          </Text>
+          </AppText>
         ) : null}
         {item.description ? (
-          <Text numberOfLines={1} style={{ color: c.muted, fontSize: 13 * c.fontScale }}>
+          <AppText role="secondary" numberOfLines={1} style={{ color: c.muted }}>
             {item.description}
-          </Text>
+          </AppText>
         ) : null}
       </View>
       {children}
@@ -181,7 +183,7 @@ function Row({
       <Piece item={item} index={index} url={url}>
         <IconAction compact icon="up" label={t('Move {name} up', { name })} disabled={disabled || index === 0} onPress={() => onMove(index, index - 1)} />
         <IconAction compact icon="down" label={t('Move {name} down', { name })} disabled={disabled || index === count - 1} onPress={() => onMove(index, index + 1)} />
-        <View {...pan.panHandlers} testID={`puzzle-handle-${index + 1}`} style={{ width: 40, height: 48, alignItems: 'center', justifyContent: 'center' }}>
+        <View {...pan.panHandlers} testID={`puzzle-handle-${index + 1}`} style={{ width: TARGET, height: TARGET, alignItems: 'center', justifyContent: 'center' }}>
           <QuizIcon name="grip" color={c.muted} />
         </View>
       </Piece>

@@ -8,7 +8,7 @@ import { Composer } from '../src/conversation/Composer';
 import { MessageList } from '../src/conversation/MessageList';
 import { setLocale } from '../src/i18n';
 import { startRecording, stopRecording } from '../src/native';
-import { SettingsScreen } from '../src/resources';
+import { SettingsScreen } from '../src/settings';
 import { Busy, Empty } from '../src/ui';
 
 let mockStatus: ((status: string) => void) | undefined;
@@ -90,7 +90,7 @@ jest.mock('../src/native', () => ({
   stopRecording: jest.fn(),
 }));
 jest.mock('../src/updater', () => ({
-  UpdateSettingsCard: () => null,
+  UpdateSettings: () => null,
   useUpdates: () => ({ state: { currentVersion: '1.2' } }),
 }));
 jest.mock('react-native-safe-area-context', () => ({
@@ -274,9 +274,11 @@ test('the event editor shows words and keeps a custom repeat rule', async () => 
 });
 
 test('settings sections show words instead of stored values', async () => {
-  await render(<SettingsScreen section="appearance" />);
+  await render(<SettingsScreen section="appearance" navigate={() => {}} />);
   expect(texts()).toContain('Same as phone');
-  expect(texts()).toContain('Off');
+  expect(
+    view.root.findAllByProps({ testID: 'preference-largerText' })[0].props.value,
+  ).toBe(false);
   expect(texts()).not.toContain('Default');
 });
 

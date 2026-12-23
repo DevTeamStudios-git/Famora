@@ -2,8 +2,10 @@ import React from 'react';
 import { Text, TextInput, View, type ViewStyle } from 'react-native';
 import Svg, { Circle, Path, Rect, Ellipse } from 'react-native-svg';
 import { normalizeGameCode } from '../model';
+import { AppText } from '../components';
 import { t } from '../i18n';
 import { Avatar, Button, Label, radius, usePalette } from '../ui';
+import { space } from '../theme';
 import { QuizAvatar } from './QuizAvatar';
 import { usePlay } from './theme';
 import type { PlayerCard, StandingRow } from './types';
@@ -24,7 +26,7 @@ export function QuizoraMark({
   const play = usePlay();
   return (
     <View
-      style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}
+      style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}
       accessible
       accessibilityLabel="Quizora"
     >
@@ -83,9 +85,9 @@ export function Stage({
       style={[
         {
           backgroundColor: play.stage,
-          borderRadius: 24,
-          padding: 20,
-          gap: 10,
+          borderRadius: radius.panel,
+          padding: space.lg,
+          gap: space.sm,
           alignItems: 'center',
         },
         style,
@@ -147,13 +149,13 @@ export function Pill({
       style={{
         backgroundColor: colors.bg,
         borderRadius: 16,
-        paddingHorizontal: 12,
+        paddingHorizontal: space.md,
         paddingVertical: 6,
       }}
     >
-      <Text style={{ color: colors.fg, fontSize: 13, fontWeight: '500' }}>
+      <AppText role="secondary" style={{ color: colors.fg, fontWeight: '500' }}>
         {children}
-      </Text>
+      </AppText>
     </View>
   );
 }
@@ -202,9 +204,9 @@ export function CodeBoxes({
               justifyContent: 'center',
             }}
           >
-            <Text style={{ fontSize: 26, fontWeight: '600', color: c.text }}>
+            <AppText role="title" style={{ color: c.text }}>
               {value[i] ?? ''}
-            </Text>
+            </AppText>
           </View>
         ))}
       </View>
@@ -272,11 +274,11 @@ export function LobbyLocked({
       accessibilityRole="alert"
       style={{
         backgroundColor: c.surface,
-        borderRadius: 24,
+        borderRadius: radius.panel,
         borderWidth: 1,
         borderColor: c.line,
-        padding: 24,
-        gap: 12,
+        padding: space.xl,
+        gap: space.md,
         alignItems: 'center',
       }}
     >
@@ -287,12 +289,12 @@ export function LobbyLocked({
       <Label style={{ textAlign: 'center' }}>
         {t('Sorry, this game is no longer accepting players.')}
       </Label>
-      <Label muted style={{ textAlign: 'center', fontSize: 13 }}>
+      <AppText role="secondary" tone="muted" style={{ textAlign: 'center' }}>
         {t(
           'The host may open it again in a moment. If you were already playing, you can still rejoin.',
         )}
-      </Label>
-      <View style={{ alignSelf: 'stretch', gap: 8 }}>
+      </AppText>
+      <View style={{ alignSelf: 'stretch', gap: space.sm }}>
         <Button onPress={onTryAgain}>{t('Try again')}</Button>
         <Button secondary onPress={onBack}>
           {t('Back to Playroom')}
@@ -307,15 +309,15 @@ export function Standings({ rows }: { rows: StandingRow[] }) {
   const c = usePalette();
   const play = usePlay();
   return (
-    <View style={{ gap: 8 }}>
+    <View style={{ gap: space.sm }}>
       {rows.map(row => (
         <View
           key={row.participantId}
           style={{
             flexDirection: 'row',
             alignItems: 'center',
-            gap: 10,
-            padding: 10,
+            gap: space.sm,
+            padding: space.sm,
             borderRadius: radius.card,
             borderWidth: row.isYou ? 2 : 1,
             borderColor: row.isYou ? play.amber : c.line,
@@ -333,16 +335,16 @@ export function Standings({ rows }: { rows: StandingRow[] }) {
             {row.rank}
           </Text>
           <PlayerBadge player={row} size={36} />
-          <Text
+          <AppText role="body"
             numberOfLines={1}
-            style={{ flex: 1, color: c.text, fontSize: 15, fontWeight: '500' }}
+            style={{ flex: 1, color: c.text, fontWeight: '500' }}
           >
             {row.name}
             {row.isYou ? <Text style={{ color: c.muted }}> {t('(you)')}</Text> : null}
-          </Text>
-          <Text style={{ color: c.text, fontWeight: '700', fontSize: 16 }}>
+          </AppText>
+          <AppText role="body" style={{ color: c.text, fontWeight: '700' }}>
             {row.score.toLocaleString()}
-          </Text>
+          </AppText>
         </View>
       ))}
     </View>

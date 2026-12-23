@@ -5,6 +5,7 @@ import type { Field } from './types';
 import { getLocale, LOCALE_LABELS, t } from './i18n';
 import { tKey } from './avatar';
 import { dateKey } from './model';
+import { PERMISSIONS } from './permissions';
 
 const OPTIONS: Record<string, string> = {
   // Appearance
@@ -41,6 +42,15 @@ const OPTIONS: Record<string, string> = {
   DRAFT: tKey('Draft'),
   SCHEDULED: tKey('Scheduled'),
   ARCHIVED: tKey('Archived'),
+  // Family administration
+  ACTIVE: tKey('Active'),
+  DISABLED: tKey('Disabled'),
+  FAMILY_CHIEF: tKey('Family Chief'),
+  CO_FAMILY_CHIEF: tKey('Co-Family Chief'),
+  MEMBER: tKey('Member'),
+  default: tKey('Follow the role'),
+  allow: tKey('Always allow'),
+  deny: tKey('Never allow'),
   // Playroom
   'Family names': tKey('Family names'),
   Randomized: tKey('Randomized'),
@@ -62,12 +72,17 @@ const OPTIONS: Record<string, string> = {
   'MM/dd/yyyy': '12/31/2026',
 };
 
+/** What a permission allows, or nothing when this version does not know it. */
+export const permissionLabel = (key: string): string | undefined =>
+  Object.prototype.hasOwnProperty.call(PERMISSIONS, key) ? t(PERMISSIONS[key]) : undefined;
+
 /** The text for one of a field's options. */
 export function optionLabel(option: string): string {
   if (Object.prototype.hasOwnProperty.call(LOCALE_LABELS, option))
     return LOCALE_LABELS[option as keyof typeof LOCALE_LABELS];
-  if (Object.prototype.hasOwnProperty.call(OPTIONS, option))
-    return t(OPTIONS[option]);
+  if (Object.prototype.hasOwnProperty.call(OPTIONS, option)) return t(OPTIONS[option]);
+  const permission = permissionLabel(option);
+  if (permission) return permission;
   return t(option.replaceAll('_', ' '));
 }
 
@@ -96,8 +111,7 @@ export function repeatChoices(current?: string) {
     value,
     label: t(label),
   }));
-  if (current && !(current in REPEATS))
-    choices.push({ value: current, label: t('Custom repeat') });
+  if (current && !(current in REPEATS)) choices.push({ value: current, label: t('Custom repeat') });
   return choices;
 }
 
@@ -130,9 +144,7 @@ export function rsvpLabel(rsvp: string): string {
 
 /** One-letter weekday names in the app's language, in the grid's order. */
 export function weekdayLetters(days: Date[]): string[] {
-  return days
-    .slice(0, 7)
-    .map(day => day.toLocaleDateString(getLocale(), { weekday: 'narrow' }));
+  return days.slice(0, 7).map(day => day.toLocaleDateString(getLocale(), { weekday: 'narrow' }));
 }
 
 export function greeting(name: string, now: Date): string {
@@ -176,8 +188,7 @@ export function shortDay(value: string, now = new Date()): string {
 export function shortWhen(value: string, now = new Date()): string {
   const soon = [0, 1].some(
     days =>
-      dateKey(value) ===
-      dateKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() + days)),
+      dateKey(value) === dateKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() + days)),
   );
   return soon ? `${shortDay(value, now)}, ${timeLabel(value)}` : shortDay(value, now);
 }

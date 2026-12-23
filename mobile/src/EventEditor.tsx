@@ -1,13 +1,12 @@
 import React, { useRef, useState } from 'react';
-import { Alert, KeyboardAvoidingView, Modal, ScrollView, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { View, type ScrollView } from 'react-native';
 import { useAction, useResource } from './client';
-import { AppText, Button, Chip, IconButton, ListGroup, ListRow, TextField } from './components';
+import { AppText, Button, Chip, FormFrame, ListGroup, ListRow, TextField } from './components';
 import { getLocale, t } from './i18n';
 import { reminderLabel, REMINDERS, repeatChoices, timeLabel, visibilityChoices } from './labels';
 import { dateKey } from './model';
 import { pickDateTime } from './native';
-import { CONTENT_WIDTH, space, usePalette } from './theme';
+import { space, usePalette } from './theme';
 import type { AgendaEvent } from './types';
 import { Choice, ErrorBanner, Toggle } from './ui';
 
@@ -62,8 +61,7 @@ export function EventEditor({
       link: event?.videoCallLink || '',
       visibility: event?.visibility || 'FAMILY',
       reminders: event?.reminders?.map(reminder => reminder.minutesBefore) || [],
-      timeZone:
-        event?.timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
+      timeZone: event?.timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
     };
   });
   const [draft, setDraft] = useState(initial);
@@ -71,23 +69,18 @@ export function EventEditor({
   const [more, setMore] = useState(
     Boolean(initial.link || initial.reminders.length || initial.visibility !== 'FAMILY'),
   );
-  const [errors, setErrors] = useState<{ title?: string; end?: string; zone?: string }>({});
+  const [errors, setErrors] = useState<{
+    title?: string;
+    end?: string;
+    zone?: string;
+  }>({});
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
-  const set = (patch: Partial<typeof draft>) =>
-    setDraft(current => ({ ...current, ...patch }));
+  const set = (patch: Partial<typeof draft>) => setDraft(current => ({ ...current, ...patch }));
   const toggle = <T,>(list: T[], item: T) =>
     list.includes(item) ? list.filter(other => other !== item) : [...list, item];
 
-  const close = () => {
-    if (busy) return;
-    if (JSON.stringify(draft) === JSON.stringify(initial)) return onClose();
-    Alert.alert(t('Discard your unsaved changes?'), undefined, [
-      { text: t('Keep editing'), style: 'cancel' },
-      { text: t('Discard'), style: 'destructive', onPress: onClose },
-    ]);
-  };
   const pick = (which: 'start' | 'end') => {
     void pickDateTime(draft[which].toISOString(), draft.allDay)
       .then(iso => {
@@ -100,7 +93,11 @@ export function EventEditor({
           const by = current.allDay
             ? midnight(picked).getTime() - midnight(current.start).getTime()
             : picked.getTime() - current.start.getTime();
-          return { ...current, start: picked, end: new Date(current.end.getTime() + by) };
+          return {
+            ...current,
+            start: picked,
+            end: new Date(current.end.getTime() + by),
+          };
         });
       })
       .catch(problem => setError(problem.message));
@@ -168,202 +165,179 @@ export function EventEditor({
   const reminders = [...new Set([...REMINDERS, ...draft.reminders])].sort((a, b) => a - b);
 
   return (
-    <Modal animationType={c.reducedMotion ? 'none' : 'slide'} onRequestClose={close}>
-      <SafeAreaView style={{ flex: 1, backgroundColor: c.background }}>
-        <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
-          <View
-            style={{
-              flexDirection: 'row',
-              alignItems: 'center',
-              gap: space.xs,
-              paddingLeft: space.xs,
-              paddingRight: space.lg,
-              paddingVertical: space.xs,
-              borderBottomWidth: 1,
-              borderBottomColor: c.line,
-              backgroundColor: c.surface,
-            }}
-          >
-            <IconButton icon="close" label={t('Close')} disabled={busy} onPress={close} />
-            <AppText role="heading" accessibilityRole="header" style={{ flex: 1 }}>
-              {event ? t('Edit event') : t('New event')}
+    <FormFrame
+      title={event ? t('Edit event') : t('New event')}
+      busy={busy}
+      changed={JSON.stringify(draft) !== JSON.stringify(initial)}
+      banner={error ? <ErrorBanner message={error} /> : null}
+      scroll={scroll}
+      onClose={onClose}
+      onSave={() => void save()}
+    >
+      <TextField
+        testID="field-title"
+        label={t('Title')}
+        value={draft.title}
+        maxLength={200}
+        error={errors.title}
+        onChangeText={title => {
+          set({ title });
+          if (errors.title) setErrors({ ...errors, title: undefined });
+        }}
+      />
+      {section(
+        t('When'),
+        <>
+          {event?.recurrenceRule ? (
+            <AppText role="secondary" tone="muted">
+              {t('Changes apply to the entire series.')}
             </AppText>
-            <Button testID="form-save" disabled={busy} onPress={() => void save()}>
-              {busy ? t('Saving…') : t('Save')}
-            </Button>
-          </View>
-          {error ? (
-            <View style={{ padding: space.lg, paddingBottom: 0 }}>
-              <ErrorBanner message={error} />
-            </View>
           ) : null}
-          <ScrollView
-            ref={scroll}
-            keyboardShouldPersistTaps="handled"
-            contentContainerStyle={{
-              width: '100%',
-              maxWidth: CONTENT_WIDTH,
-              alignSelf: 'center',
-              padding: space.lg,
-              paddingBottom: space.xxl,
-              gap: space.xl,
-            }}
-          >
-            <TextField
-              testID="field-title"
-              label={t('Title')}
-              value={draft.title}
-              maxLength={200}
-              error={errors.title}
-              onChangeText={title => {
-                set({ title });
-                if (errors.title) setErrors({ ...errors, title: undefined });
-              }}
+          <ListGroup>
+            <View style={{ paddingHorizontal: space.lg, paddingVertical: space.xs }}>
+              <Toggle
+                label={t('All-day event')}
+                value={draft.allDay}
+                onChange={allDay => set({ allDay })}
+              />
+            </View>
+            <ListRow
+              testID="event-start"
+              title={t('Starts')}
+              trailing={when(draft.start)}
+              onPress={() => pick('start')}
             />
-            {section(
-              t('When'),
-              <>
-                {event?.recurrenceRule ? (
-                  <AppText role="secondary" tone="muted">
-                    {t('Changes apply to the entire series.')}
-                  </AppText>
-                ) : null}
-                <ListGroup>
-                  <View style={{ paddingHorizontal: space.lg, paddingVertical: space.xs }}>
-                    <Toggle
-                      label={t('All-day event')}
-                      value={draft.allDay}
-                      onChange={allDay => set({ allDay })}
-                    />
-                  </View>
-                  <ListRow
-                    testID="event-start"
-                    title={t('Starts')}
-                    trailing={when(draft.start)}
-                    onPress={() => pick('start')}
-                  />
-                  <ListRow
-                    testID="event-end"
-                    title={t('Ends')}
-                    trailing={when(draft.end)}
-                    onPress={() => pick('end')}
-                  />
-                </ListGroup>
-                {errors.end ? (
-                  <AppText role="secondary" tone="danger" accessibilityLiveRegion="polite">
-                    {errors.end}
-                  </AppText>
-                ) : null}
-                <Choice
-                  label={t('Repeat')}
-                  value={draft.repeat}
-                  // A series with a custom rule keeps it as an extra choice.
-                  options={repeatChoices(event?.recurrenceRule)}
-                  onChange={repeat => set({ repeat })}
+            <ListRow
+              testID="event-end"
+              title={t('Ends')}
+              trailing={when(draft.end)}
+              onPress={() => pick('end')}
+            />
+          </ListGroup>
+          {errors.end ? (
+            <AppText role="secondary" tone="danger" accessibilityLiveRegion="polite">
+              {errors.end}
+            </AppText>
+          ) : null}
+          <Choice
+            label={t('Repeat')}
+            value={draft.repeat}
+            // A series with a custom rule keeps it as an extra choice.
+            options={repeatChoices(event?.recurrenceRule)}
+            onChange={repeat => set({ repeat })}
+          />
+        </>,
+      )}
+      {meta?.members.length
+        ? section(
+            t('People'),
+            <View
+              style={{
+                flexDirection: 'row',
+                flexWrap: 'wrap',
+                columnGap: space.sm,
+              }}
+            >
+              {meta.members.map(member => (
+                <Chip
+                  key={member.id}
+                  label={member.displayName}
+                  selected={draft.people.includes(member.id)}
+                  onPress={() => set({ people: toggle(draft.people, member.id) })}
                 />
-              </>,
-            )}
-            {meta?.members.length
-              ? section(
-                  t('People'),
-                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: space.sm }}>
-                    {meta.members.map(member => (
-                      <Chip
-                        key={member.id}
-                        label={member.displayName}
-                        selected={draft.people.includes(member.id)}
-                        onPress={() => set({ people: toggle(draft.people, member.id) })}
-                      />
-                    ))}
-                  </View>,
-                )
-              : null}
-            {section(
-              t('Details'),
-              <>
-                <TextField
-                  testID="field-location"
-                  label={t('Location')}
-                  value={draft.location}
-                  maxLength={500}
-                  onChangeText={location => set({ location })}
-                />
-                <TextField
-                  testID="field-description"
-                  label={t('Description')}
-                  value={draft.description}
-                  maxLength={5000}
-                  multiline
-                  onChangeText={description => set({ description })}
-                />
-                <Choice
-                  label={t('Category')}
-                  value={draft.category}
-                  options={[
-                    { value: '', label: t('No category') },
-                    ...(meta?.categories || []).map(category => ({
-                      value: category.id,
-                      label: category.name,
-                    })),
-                  ]}
-                  onChange={category => set({ category })}
-                />
-              </>,
-            )}
-            {more ? (
-              section(
-                t('More options'),
-                <>
-                  <Choice
-                    label={t('Visibility')}
-                    value={draft.visibility}
-                    options={visibilityChoices()}
-                    onChange={visibility => set({ visibility })}
-                  />
-                  <View style={{ gap: space.xs }}>
-                    <AppText role="secondary">{t('Reminders')}</AppText>
-                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: space.sm }}>
-                      {reminders.map(minutes => (
-                        <Chip
-                          key={minutes}
-                          label={reminderLabel(minutes)}
-                          selected={draft.reminders.includes(minutes)}
-                          onPress={() => set({ reminders: toggle(draft.reminders, minutes) })}
-                        />
-                      ))}
-                    </View>
-                  </View>
-                  <TextField
-                    testID="field-videoCallLink"
-                    label={t('Video call link')}
-                    value={draft.link}
-                    placeholder="https://"
-                    keyboardType="url"
-                    onChangeText={link => set({ link })}
-                  />
-                  <TextField
-                    testID="field-timeZone"
-                    label={t('Time zone')}
-                    value={draft.timeZone}
-                    autoCapitalize="none"
-                    error={errors.zone}
-                    onChangeText={timeZone => set({ timeZone })}
-                  />
-                </>,
-              )
-            ) : (
-              <Button
-                variant="tonal"
-                testID="more-options"
-                icon="chevron-down"
-                onPress={() => setMore(true)}
+              ))}
+            </View>,
+          )
+        : null}
+      {section(
+        t('Details'),
+        <>
+          <TextField
+            testID="field-location"
+            label={t('Location')}
+            value={draft.location}
+            maxLength={500}
+            onChangeText={location => set({ location })}
+          />
+          <TextField
+            testID="field-description"
+            label={t('Description')}
+            value={draft.description}
+            maxLength={5000}
+            multiline
+            onChangeText={description => set({ description })}
+          />
+          <Choice
+            label={t('Category')}
+            value={draft.category}
+            options={[
+              { value: '', label: t('No category') },
+              ...(meta?.categories || []).map(category => ({
+                value: category.id,
+                label: category.name,
+              })),
+            ]}
+            onChange={category => set({ category })}
+          />
+        </>,
+      )}
+      {more ? (
+        section(
+          t('More options'),
+          <>
+            <Choice
+              label={t('Visibility')}
+              value={draft.visibility}
+              options={visibilityChoices()}
+              onChange={visibility => set({ visibility })}
+            />
+            <View style={{ gap: space.xs }}>
+              <AppText role="secondary">{t('Reminders')}</AppText>
+              <View
+                style={{
+                  flexDirection: 'row',
+                  flexWrap: 'wrap',
+                  columnGap: space.sm,
+                }}
               >
-                {t('More options')}
-              </Button>
-            )}
-          </ScrollView>
-        </KeyboardAvoidingView>
-      </SafeAreaView>
-    </Modal>
+                {reminders.map(minutes => (
+                  <Chip
+                    key={minutes}
+                    label={reminderLabel(minutes)}
+                    selected={draft.reminders.includes(minutes)}
+                    onPress={() => set({ reminders: toggle(draft.reminders, minutes) })}
+                  />
+                ))}
+              </View>
+            </View>
+            <TextField
+              testID="field-videoCallLink"
+              label={t('Video call link')}
+              value={draft.link}
+              placeholder="https://"
+              keyboardType="url"
+              onChangeText={link => set({ link })}
+            />
+            <TextField
+              testID="field-timeZone"
+              label={t('Time zone')}
+              value={draft.timeZone}
+              autoCapitalize="none"
+              error={errors.zone}
+              onChangeText={timeZone => set({ timeZone })}
+            />
+          </>,
+        )
+      ) : (
+        <Button
+          variant="tonal"
+          testID="more-options"
+          icon="chevron-down"
+          onPress={() => setMore(true)}
+        >
+          {t('More options')}
+        </Button>
+      )}
+    </FormFrame>
   );
 }

@@ -26,13 +26,9 @@ import { WorkspaceScreen } from './workspace';
 import { HomeScreen } from './home';
 import { AgendaScreen, EventScreen } from './agenda';
 import { ChatScreen, DMScreen } from './chat';
-import {
-  AdminScreen,
-  MembersScreen,
-  NotificationsScreen,
-  SearchScreen,
-  SettingsScreen,
-} from './resources';
+import { AdminScreen } from './admin';
+import { MembersScreen, NotificationsScreen, SearchScreen } from './resources';
+import { SettingsScreen } from './settings';
 import type { Route } from './types';
 import { GamesHome, JoinGame } from './games/screens';
 import { GameResults, GameScreen } from './games/live';
@@ -108,7 +104,8 @@ export default function Famora() {
   }, [session?.user.id]);
   useEffect(() => {
     const listener = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (query !== null) {
+      // Closing the family search leaves its screen; a list only stops searching.
+      if (query !== null && route.name !== 'search') {
         setFind(null);
         return true;
       }
@@ -186,7 +183,7 @@ export default function Famora() {
       case 'members':
         return permitted('members.read') ? <MembersScreen /> : <Unavailable />;
       case 'search':
-        return <SearchScreen navigate={navigate} />;
+        return <SearchScreen query={query ?? ''} navigate={navigate} />;
       case 'games':
         return permitted('games.play', 'games') ? (
           <GamesHome navigate={navigate} replace={replace} />
@@ -250,6 +247,7 @@ export default function Famora() {
           <SettingsScreen
             key={route.section || 'all'}
             section={route.section}
+            navigate={navigate}
           />
         );
       case 'admin':
@@ -342,7 +340,14 @@ export default function Famora() {
                 subtitle={route.name === 'home' ? longDate(new Date()) : undefined}
                 onBack={stack.length > 1 ? back : undefined}
                 search={
-                  searching && query !== null
+                  route.name === 'search'
+                    ? {
+                        value: query ?? '',
+                        placeholder: t('Search your family'),
+                        onChange: next => setFind({ route, query: next }),
+                        onClose: back,
+                      }
+                    : searching && query !== null
                     ? {
                         value: query,
                         placeholder: searching,

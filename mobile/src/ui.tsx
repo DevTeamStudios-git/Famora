@@ -1,9 +1,8 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
   Image,
-  KeyboardAvoidingView,
   Modal,
   Pressable,
   ScrollView,
@@ -16,12 +15,22 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { Field, PickedFile, Values } from './types';
-import { initialValues, validateFields } from './model';
+import { fieldErrors, initialValues } from './model';
 import { pickDateTime, pickFile } from './native';
 import { Icon } from './icons';
 import { getLocale, t } from './i18n';
 import { optionLabel } from './labels';
-import { AppText, BottomSheet, Button as BaseButton, ListRow, TextField } from './components';
+import {
+  AppText,
+  BottomSheet,
+  Button as BaseButton,
+  FieldNote,
+  FormFrame,
+  ListRow,
+  PickerField,
+  SearchField,
+  TextField,
+} from './components';
 import { radius, space, TARGET, usePalette } from './theme';
 
 /*
@@ -76,10 +85,10 @@ export function Button({
       ? 'destructiveText'
       : 'text'
     : secondary
-    ? 'tonal'
-    : danger
-    ? 'destructive'
-    : 'primary';
+      ? 'tonal'
+      : danger
+        ? 'destructive'
+        : 'primary';
   return <BaseButton {...rest} variant={variant} />;
 }
 
@@ -110,13 +119,7 @@ export function Card({
     </View>
   );
 }
-export function ErrorBanner({
-  message,
-  retry,
-}: {
-  message: string;
-  retry?: () => void;
-}) {
+export function ErrorBanner({ message, retry }: { message: string; retry?: () => void }) {
   const c = usePalette();
   if (!message) return null;
   return (
@@ -160,10 +163,7 @@ export function Sheet({
 }) {
   const c = usePalette();
   return (
-    <Modal
-      animationType={c.reducedMotion ? 'none' : 'slide'}
-      onRequestClose={onClose}
-    >
+    <Modal animationType={c.reducedMotion ? 'none' : 'slide'} onRequestClose={onClose}>
       <SafeAreaView style={{ flex: 1, backgroundColor: c.surface }}>
         <View
           style={[
@@ -184,10 +184,7 @@ export function Sheet({
             {t('Close')}
           </Button>
         </View>
-        <ScrollView
-          contentContainerStyle={styles.content}
-          keyboardShouldPersistTaps="handled"
-        >
+        <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
           {children}
         </ScrollView>
       </SafeAreaView>
@@ -248,58 +245,74 @@ export function Choice({
   label,
   value,
   options,
+  error,
+  testID,
   onChange,
 }: {
   label: string;
   value: string;
   options: { value: string; label: string }[];
+  error?: string;
+  testID?: string;
   onChange: (value: string) => void;
 }) {
   const [open, setOpen] = useState(false);
-  const c = usePalette();
   return (
-    <View style={{ gap: 6 }}>
-      <AppText role="secondary">{label}</AppText>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={`${label}, ${
-          options.find(x => x.value === value)?.label || t('Choose')
-        }`}
+    <>
+      <PickerField
+        label={label}
+        value={options.find(option => option.value === value)?.label}
+        error={error}
+        testID={testID}
         onPress={() => setOpen(true)}
-        style={{
-          backgroundColor: c.input,
-          borderRadius: radius.control,
-          paddingHorizontal: space.md,
-          minHeight: TARGET,
-          alignItems: 'center',
-          gap: space.sm,
-          borderWidth: 1,
-          borderColor: c.inputLine,
-          flexDirection: 'row',
-          justifyContent: 'space-between',
-        }}
-      >
-        <Label style={{ flex: 1 }}>{options.find(x => x.value === value)?.label || t('Choose')}</Label>
-        <Icon name="chevron-down" color={c.muted} />
-      </Pressable>
+      />
       {open ? (
-        <BottomSheet title={label} closeLabel={t('Cancel')} onClose={() => setOpen(false)}>
-          <View style={{ marginHorizontal: -space.lg }}>
-            {options.map(option => (
-              <ListRow
-                key={option.value}
-                title={option.label}
-                selected={value === option.value}
-                onPress={() => {
-                  onChange(option.value);
-                  setOpen(false);
-                }}
-              />
-            ))}
-          </View>
-        </BottomSheet>
+        <ChoiceSheet
+          title={label}
+          value={value}
+          options={options}
+          onClose={() => setOpen(false)}
+          onChange={onChange}
+        />
       ) : null}
-    </View>
+    </>
+  );
+}
+/** One choice out of several; picking one closes the sheet. */
+export function ChoiceSheet({
+  title,
+  value,
+  options,
+  onChange,
+  onClose,
+}: {
+  title: string;
+  value: string;
+  options: { value: string; label: string }[];
+  onChange: (value: string) => void;
+  onClose: () => void;
+}) {
+  const [search, setSearch] = useState('');
+  const words = search.trim().toLowerCase();
+  return (
+    <BottomSheet title={title} closeLabel={t('Cancel')} onClose={onClose}>
+      {options.length > 12 ? <SearchField value={search} onChangeText={setSearch} /> : null}
+      <View style={{ marginHorizontal: -space.lg }}>
+        {options
+          .filter(option => option.label.toLowerCase().includes(words))
+          .map(option => (
+            <ListRow
+              key={option.value}
+              title={option.label}
+              selected={value === option.value}
+              onPress={() => {
+                onClose();
+                onChange(option.value);
+              }}
+            />
+          ))}
+      </View>
+    </BottomSheet>
   );
 }
 export function Toggle({
@@ -341,7 +354,8 @@ export function FormModal({
   initialFiles = {},
   members = [],
   editing = false,
-  submit = t('Save'),
+  unsaved = false,
+  submit,
   onClose,
   onSave,
 }: {
@@ -351,231 +365,234 @@ export function FormModal({
   initialFiles?: Record<string, PickedFile>;
   members?: { id: string; name: string }[];
   editing?: boolean;
+  /** The values come from a save that failed: closing would lose them. */
+  unsaved?: boolean;
   submit?: string;
   onClose: () => void;
   onSave: (values: Values, files: Record<string, PickedFile>) => Promise<void>;
 }) {
-  const [draft, setDraft] = useState(() => ({
+  const [initial] = useState(() => ({
     ...values,
     ...initialValues(fields, values),
   }));
+  const [draft, setDraft] = useState<Values>(initial);
   const [files, setFiles] = useState<Record<string, PickedFile>>(initialFiles);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [errors, setErrors] = useState<Record<string, string>>({});
   const c = usePalette();
-  const change = (name: string, value: string | boolean) =>
+  const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  /** Where each field starts, to bring the first wrong one into view. */
+  const tops = useRef<Record<string, number>>({});
+  const settle = (name: string) => setErrors(current => ({ ...current, [name]: '' }));
+  const change = (name: string, value: string | boolean) => {
     setDraft(current => ({ ...current, [name]: value }));
+    settle(name);
+  };
+  const failed = (problem: unknown) =>
+    setError(problem instanceof Error ? problem.message : t('Could not save.'));
   const save = async () => {
-    const invalid = validateFields(fields, draft, files, editing);
-    if (invalid) {
-      setError(invalid);
+    const found = fieldErrors(fields, draft, files, editing);
+    setErrors(found);
+    setError('');
+    const first = fields.find(field => found[field.name]);
+    if (first) {
+      scroll.current?.scrollTo({
+        y: Math.max(0, (tops.current[first.name] ?? 0) - space.lg),
+        animated: !c.reducedMotion,
+      });
       return;
     }
     setBusy(true);
-    setError('');
     try {
       await onSave(draft, files);
     } catch (problem) {
-      setError(problem instanceof Error ? problem.message : t('Could not save.'));
+      failed(problem);
     } finally {
       setBusy(false);
     }
   };
+  const control = (field: Field) => {
+    const value = draft[field.name];
+    // The web takes 10 MB and says so in the label; the app stops at 4 MB.
+    const name =
+      field.type === 'file' ? field.label.replace(/\s*\([^)]*\b10\s?M[Bo]\)$/, '') : field.label;
+    const label = `${name}${field.required ? ' *' : ''}`;
+    const common = {
+      label,
+      error: errors[field.name],
+      testID: `field-${field.name}`,
+    };
+    const choices =
+      field.choices ||
+      (field.name === 'assigneeId'
+        ? [
+            { value: '', label: t('Unassigned') },
+            ...members.map(m => ({ value: m.id, label: m.name })),
+          ]
+        : field.options?.map(option => ({
+            value: option,
+            label: optionLabel(option),
+          })));
+    if (field.type === 'checkbox')
+      return (
+        <Toggle
+          label={field.label}
+          value={value === true}
+          onChange={next => change(field.name, next)}
+        />
+      );
+    if (choices && field.multiple) {
+      const chosen = String(value || '')
+        .split(',')
+        .filter(Boolean);
+      return (
+        <View style={{ gap: space.xs }}>
+          <AppText role="secondary">{label}</AppText>
+          {choices.map(option => (
+            <Toggle
+              key={option.value}
+              label={option.label}
+              value={chosen.includes(option.value)}
+              onChange={checked =>
+                change(
+                  field.name,
+                  [
+                    ...chosen.filter(item => item !== option.value),
+                    ...(checked ? [option.value] : []),
+                  ].join(','),
+                )
+              }
+            />
+          ))}
+          <FieldNote error={errors[field.name]} />
+        </View>
+      );
+    }
+    if (choices)
+      return (
+        <Choice
+          {...common}
+          value={String(value ?? '')}
+          options={choices}
+          onChange={next => change(field.name, next)}
+        />
+      );
+    if (field.type === 'file')
+      return (
+        <PickerField
+          {...common}
+          icon="attach"
+          value={files[field.name]?.name}
+          placeholder={t('Choose file')}
+          hint={
+            editing
+              ? `${t('Leave empty to keep the current file.')} ${t('Up to 4 MB.')}`
+              : t('Up to 4 MB.')
+          }
+          onPress={() => {
+            void pickFile()
+              .then(file => {
+                if (!file) return;
+                setFiles(current => ({ ...current, [field.name]: file }));
+                settle(field.name);
+              })
+              .catch(failed);
+          }}
+        />
+      );
+    if (field.type === 'date' || field.type === 'datetime-local') {
+      const dateOnly = field.type === 'date';
+      return (
+        <PickerField
+          {...common}
+          icon="calendar"
+          placeholder={t('Choose date')}
+          value={
+            value
+              ? // A day without an hour is stored in UTC and must stay that day.
+                new Date(String(value)).toLocaleString(getLocale(), {
+                  year: 'numeric',
+                  month: 'short',
+                  day: 'numeric',
+                  ...(dateOnly ? { timeZone: 'UTC' } : { hour: 'numeric', minute: '2-digit' }),
+                })
+              : undefined
+          }
+          onPress={() => {
+            void pickDateTime(
+              // Noon keeps the calendar on the same day in every time zone.
+              value
+                ? dateOnly
+                  ? `${String(value).slice(0, 10)}T12:00:00.000Z`
+                  : String(value)
+                : new Date().toISOString(),
+              dateOnly,
+            )
+              .then(date => {
+                if (date) change(field.name, dateOnly ? date.slice(0, 10) : date);
+              })
+              .catch(failed);
+          }}
+        >
+          {value && !field.required ? (
+            <Button
+              quiet
+              style={{ alignSelf: 'flex-start', paddingHorizontal: space.xs }}
+              onPress={() => change(field.name, '')}
+            >
+              {t('Clear date')}
+            </Button>
+          ) : null}
+        </PickerField>
+      );
+    }
+    return (
+      <TextField
+        {...common}
+        value={String(value ?? '')}
+        onChangeText={next => change(field.name, next)}
+        multiline={field.type === 'textarea'}
+        keyboardType={
+          field.type === 'number'
+            ? 'numeric'
+            : field.type === 'email'
+              ? 'email-address'
+              : field.type === 'url'
+                ? 'url'
+                : 'default'
+        }
+      />
+    );
+  };
   return (
-    <Modal
-      animationType={c.reducedMotion ? 'none' : 'slide'}
-      onRequestClose={() => {
-        if (!busy) onClose();
+    <FormFrame
+      title={title}
+      submit={submit}
+      busy={busy}
+      changed={
+        unsaved ||
+        (files !== initialFiles && Object.keys(files).length > 0) ||
+        fields.some(field => draft[field.name] !== initial[field.name])
+      }
+      banner={error ? <ErrorBanner message={error} /> : null}
+      scroll={scroll}
+      onClose={onClose}
+      onSave={() => {
+        void save();
       }}
     >
-      <SafeAreaView style={{ flex: 1, backgroundColor: c.surface }}>
-        <KeyboardAvoidingView
-          style={{ flex: 1 }}
-          behavior="padding"
+      {fields.map(field => (
+        <View
+          key={field.name}
+          onLayout={event => {
+            tops.current[field.name] = event.nativeEvent.layout.y;
+          }}
         >
-          <View
-            style={{
-              paddingLeft: space.xs,
-              paddingRight: space.lg,
-              paddingVertical: space.xs,
-              flexDirection: 'row',
-              alignItems: 'center',
-              gap: 10,
-              borderBottomWidth: 1,
-              borderBottomColor: c.line,
-            }}
-          >
-            <Button quiet onPress={onClose} disabled={busy}>
-              {t('Cancel')}
-            </Button>
-            <AppText role="heading" accessibilityRole="header" style={{ flex: 1 }}>
-              {title}
-            </AppText>
-            <Button
-              testID="form-save"
-              onPress={() => {
-                void save();
-              }}
-              disabled={busy}
-            >
-              {busy ? t('Saving…') : submit}
-            </Button>
-          </View>
-          <ScrollView
-            keyboardShouldPersistTaps="handled"
-            contentContainerStyle={{ padding: space.lg, gap: space.lg, paddingBottom: space.xxl }}
-          >
-            <ErrorBanner message={error} />
-            {fields.map(field => {
-              const value = draft[field.name];
-              const choices =
-                field.choices ||
-                (field.name === 'assigneeId'
-                  ? [
-                      { value: '', label: t('Unassigned') },
-                      ...members.map(m => ({ value: m.id, label: m.name })),
-                    ]
-                  : field.options?.map(option => ({
-                      value: option,
-                      label: optionLabel(option),
-                    })));
-              if (field.type === 'checkbox')
-                return (
-                  <Toggle
-                    key={field.name}
-                    label={field.label}
-                    value={value === true}
-                    onChange={next => change(field.name, next)}
-                  />
-                );
-              if (choices && field.multiple)
-                return (
-                  <View key={field.name} style={{ gap: 6 }}>
-                    <AppText role="secondary">{field.label}</AppText>
-                    {choices.map(option => (
-                      <Toggle
-                        key={option.value}
-                        label={option.label}
-                        value={String(value || '')
-                          .split(',')
-                          .includes(option.value)}
-                        onChange={checked =>
-                          change(
-                            field.name,
-                            [
-                              ...String(value || '')
-                                .split(',')
-                                .filter(item => item && item !== option.value),
-                              ...(checked ? [option.value] : []),
-                            ].join(','),
-                          )
-                        }
-                      />
-                    ))}
-                  </View>
-                );
-              if (choices)
-                return (
-                  <Choice
-                    key={field.name}
-                    label={field.label}
-                    value={String(value ?? '')}
-                    options={choices}
-                    onChange={next => change(field.name, next)}
-                  />
-                );
-              if (field.type === 'file')
-                return (
-                  <View key={field.name} style={{ gap: 8 }}>
-                    <AppText role="secondary">{field.label}</AppText>
-                    <Button
-                      secondary
-                      onPress={() => {
-                        void pickFile()
-                          .then(file => {
-                            if (file)
-                              setFiles(current => ({
-                                ...current,
-                                [field.name]: file,
-                              }));
-                          })
-                          .catch(problem => setError(problem.message));
-                      }}
-                    >
-                      {files[field.name]?.name || t('Choose file')}
-                    </Button>
-                    {editing ? (
-                      <Label muted>{t('Leave empty to keep the current file.')}</Label>
-                    ) : null}
-                  </View>
-                );
-              if (field.type === 'date' || field.type === 'datetime-local')
-                return (
-                  <View key={field.name} style={{ gap: 6 }}>
-                    <AppText role="secondary">{field.label}</AppText>
-                    <Button
-                      secondary
-                      onPress={() => {
-                        void pickDateTime(
-                          String(value || new Date().toISOString()),
-                          field.type === 'date',
-                        )
-                          .then(date => {
-                            if (date)
-                              change(
-                                field.name,
-                                field.type === 'date'
-                                  ? date.slice(0, 10)
-                                  : date,
-                              );
-                          })
-                          .catch(problem => setError(problem.message));
-                      }}
-                    >
-                      {value
-                        ? new Date(String(value)).toLocaleString(
-                            getLocale(),
-                            field.type === 'date'
-                              ? {
-                                  year: 'numeric',
-                                  month: 'short',
-                                  day: 'numeric',
-                                }
-                              : undefined,
-                          )
-                        : t('Choose date')}
-                    </Button>
-                    {value && !field.required ? (
-                      <Button quiet onPress={() => change(field.name, '')}>
-                        {t('Clear date')}
-                      </Button>
-                    ) : null}
-                  </View>
-                );
-              return (
-                <TextField
-                  key={field.name}
-                  testID={`field-${field.name}`}
-                  label={`${field.label}${field.required ? ' *' : ''}`}
-                  value={String(value ?? '')}
-                  onChangeText={next => change(field.name, next)}
-                  multiline={field.type === 'textarea'}
-                  keyboardType={
-                    field.type === 'number'
-                      ? 'numeric'
-                      : field.type === 'email'
-                      ? 'email-address'
-                      : field.type === 'url'
-                      ? 'url'
-                      : 'default'
-                  }
-                />
-              );
-            })}
-          </ScrollView>
-        </KeyboardAvoidingView>
-      </SafeAreaView>
-    </Modal>
+          {control(field)}
+        </View>
+      ))}
+    </FormFrame>
   );
 }
 export function confirmDelete(
@@ -583,22 +600,16 @@ export function confirmDelete(
   operation: () => Promise<void>,
   question = t('Delete {title}?', { title }),
 ) {
-  Alert.alert(
-    question,
-    t('This will remove the item from your family workspace.'),
-    [
-      { text: t('Cancel'), style: 'cancel' },
-      {
-        text: t('Delete'),
-        style: 'destructive',
-        onPress: () => {
-          void operation().catch(problem =>
-            Alert.alert(t('Could not delete'), problem.message),
-          );
-        },
+  Alert.alert(question, t('This will remove the item from your family workspace.'), [
+    { text: t('Cancel'), style: 'cancel' },
+    {
+      text: t('Delete'),
+      style: 'destructive',
+      onPress: () => {
+        void operation().catch(problem => Alert.alert(t('Could not delete'), problem.message));
       },
-    ],
-  );
+    },
+  ]);
 }
 export function notifyError(problem: unknown) {
   Alert.alert(

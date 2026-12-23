@@ -577,6 +577,7 @@ export function WorkspaceScreen({ kind, query = '' }: { kind: string; query?: st
           initialFiles={draft?.files}
           members={members}
           editing={editor !== 'new'}
+          unsaved={!!draft}
           onClose={() => setEditor(null)}
           onSave={save}
         />

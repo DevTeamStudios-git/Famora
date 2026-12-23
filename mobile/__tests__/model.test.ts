@@ -1,5 +1,5 @@
 import 'react-native-url-polyfill/auto';
-import {dateKey,eventOnDay,eventUpcomingInMonth,initialValues,monthDays,optimisticItem,routeForPath,serverAddress,validateFields} from '../src/model';
+import {dateKey,eventOnDay,eventUpcomingInMonth,initialValues,monthDays,optimisticItem,routeForPath,serverAddress,fieldErrors} from '../src/model';
 
 test('server selection accepts HTTPS and emulator loopback but rejects credential and insecure remote origins',()=>{
  expect(serverAddress(' https://famora.example/path ')).toBe('https://famora.example');
@@ -9,11 +9,12 @@ test('server selection accepts HTTPS and emulator loopback but rejects credentia
 test('forms preserve explicit false values and validate required inputs and upload bounds',()=>{
  const fields=[{name:'title',label:'Title',required:true},{name:'shared',label:'Shared',type:'checkbox'},{name:'status',label:'Status',options:['TODO','DONE']}];
  expect(initialValues(fields,{title:'Shopping',shared:false})).toEqual({title:'Shopping',shared:false,status:'TODO'});
- expect(validateFields(fields,{title:'',status:'TODO'},{ })).toBe('Title is required.');
- expect(validateFields(fields,{title:'Shopping',status:'OTHER'},{ })).toBe('Choose a valid status.');
- expect(validateFields([{name:'file',label:'File',type:'file',required:true}],{},{})).toBe('Choose file.');
- expect(validateFields([{name:'file',label:'File',type:'file',required:true}],{}, {},true)).toBeNull();
- expect(validateFields([{name:'file',label:'File',type:'file'}],{},{file:{uri:'content://file',name:'photo.png',type:'image/png',size:5*1024*1024}})).toContain('4 MB');
+ expect(fieldErrors(fields,{title:'',status:'OTHER'},{ })).toEqual({title:'This field is required.',status:'Choose one of the options.'});
+ expect(fieldErrors([{name:'servings',label:'Servings',type:'number'}],{servings:'four'},{ })).toEqual({servings:'Enter a number.'});
+ expect(fieldErrors([{name:'servings',label:'Servings',type:'number'}],{servings:''},{ })).toEqual({});
+ expect(fieldErrors([{name:'file',label:'File',type:'file',required:true}],{},{})).toEqual({file:'Choose a file.'});
+ expect(fieldErrors([{name:'file',label:'File',type:'file',required:true}],{}, {},true)).toEqual({});
+ expect(fieldErrors([{name:'file',label:'File',type:'file'}],{},{file:{uri:'content://file',name:'photo.png',type:'image/png',size:5*1024*1024}}).file).toContain('4 MB');
 });
 test('optimistic changes preserve attachments and show edits immediately while awaiting persistence',()=>{
  const previous={id:'task',title:'Old',body:'Before',url:'https://signed.example/file',values:{title:'Old'}};

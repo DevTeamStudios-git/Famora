@@ -1,6 +1,6 @@
 import React from 'react';
 import ReactTestRenderer from 'react-test-renderer';
-import { Alert, AppState, Switch, Text } from 'react-native';
+import { Alert, AppState, Text } from 'react-native';
 
 import type { AppUpdateState } from '../src/native';
 
@@ -56,7 +56,7 @@ jest.mock('../src/native', () => ({
 
 import {
   UpdateProvider,
-  UpdateSettingsCard,
+  UpdateSettings,
   updateStatusLabel,
   useUpdates,
 } from '../src/updater';
@@ -80,7 +80,7 @@ const mount = async (withCard = false) => {
     view = ReactTestRenderer.create(
       <UpdateProvider>
         <Probe />
-        {withCard ? <UpdateSettingsCard /> : null}
+        {withCard ? <UpdateSettings /> : null}
       </UpdateProvider>,
     );
   });
@@ -175,11 +175,11 @@ test('disabling automatic updates stops automatic checks but manual install stil
 test('the settings toggle saves the automatic update preference', async () => {
   const view = await mount(true);
   const toggle = view.root
-    .findAllByType(Switch)
-    .find(node => node.props.accessibilityLabel === 'Install app updates automatically');
-  expect(toggle).toBeDefined();
+    .findAllByProps({ testID: 'auto-updates' })
+    .find(node => node.props.accessibilityRole === 'switch');
+  expect(toggle!.props.accessibilityLabel).toBe('Install app updates automatically');
   await ReactTestRenderer.act(async () => {
-    toggle!.props.onValueChange(false);
+    toggle!.props.onPress();
     await new Promise<void>(resolve => setTimeout(resolve, 0));
   });
   expect(mockUpdateApi.setAutoUpdates).toHaveBeenCalledWith(false);
