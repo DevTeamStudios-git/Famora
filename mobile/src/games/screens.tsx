@@ -122,7 +122,7 @@ export function GamesHome({
   );
   const continuing = active.length ? (
     <Card>
-      <Label style={styles.sectionTitle}>{t('Continue playing')}</Label>
+      <Label heading>{t('Continue playing')}</Label>
       {active.map(game => (
         <Row
           key={game.sessionId}
@@ -135,7 +135,7 @@ export function GamesHome({
   ) : null;
   const quizzes = (
     <Card>
-      <Label style={styles.sectionTitle}>{t('Quizzes')}</Label>
+      <Label heading>{t('Quizzes')}</Label>
       <Label muted>
         {t('Browse your family’s quizzes, or build a new one.')}
       </Label>
@@ -162,7 +162,7 @@ export function GamesHome({
   );
   const hosting = can('games.host') ? (
     <Card>
-      <Label style={styles.sectionTitle}>{t('Host a quiz')}</Label>
+      <Label heading>{t('Host a quiz')}</Label>
       {library.map(quiz => (
         <Row
           key={quiz.id}
@@ -182,7 +182,7 @@ export function GamesHome({
   ) : null;
   const history = recent.length ? (
     <Card>
-      <Label style={styles.sectionTitle}>{t('Recent games')}</Label>
+      <Label heading>{t('Recent games')}</Label>
       {recent.slice(0, 6).map(game => (
         <Row
           key={game.sessionId}
@@ -209,10 +209,7 @@ export function GamesHome({
         />
       }
     >
-      <View style={{ gap: 4 }}>
-        <QuizoraMark />
-        <Label large>{t('Playroom')}</Label>
-      </View>
+      <QuizoraMark />
       <ErrorBanner message={error ?? ''} retry={() => void load()} />
       {wide ? (
         <View style={{ flexDirection: 'row', gap: 16, alignItems: 'flex-start' }}>
@@ -415,9 +412,6 @@ export function JoinGame({
         >
           <Icon name="play" color={play.teal} />
         </View>
-        <Label large style={{ textAlign: 'center' }}>
-          {t('Join a game')}
-        </Label>
         <Label muted style={{ textAlign: 'center' }}>
           {t('Enter the six characters shown on the host’s screen.')}
         </Label>

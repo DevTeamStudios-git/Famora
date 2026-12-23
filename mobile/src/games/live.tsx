@@ -269,7 +269,7 @@ function PlayerLobby({
   );
   const players = (
     <Card>
-      <Label style={styles.sectionTitle}>{t('Players in the room')}</Label>
+      <Label heading>{t('Players in the room')}</Label>
       <PlayerGrid players={view.players} />
       <Button
         quiet
@@ -412,7 +412,7 @@ export function PlayerStage({
   if (view.state === 'LEADERBOARD' && view.standings)
     return (
       <Card>
-        <Label style={styles.sectionTitle}>{t('Leaderboard')}</Label>
+        <Label heading>{t('Leaderboard')}</Label>
         <Standings rows={view.standings} />
       </Card>
     );
@@ -659,7 +659,7 @@ function PlayerReveal({ view, media }: { view: ParticipantView; media: LoadingMe
       </Stage>
       {puzzle && q && view.reveal ? (
         <>
-          <Label style={styles.sectionTitle}>{t('The right order')}</Label>
+          <Label heading>{t('The right order')}</Label>
           <PuzzleOrder items={q.options} order={view.reveal.correctOptionIds} urls={media.optionUrls} />
           {mine.length && result?.status !== 'CORRECT' ? (
             <Label muted>
@@ -787,7 +787,7 @@ function HostLobby({ view, act, onSettings }: { view: HostView; act: Act; onSett
   const players = (
     <Card>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-        <Label style={[styles.sectionTitle, { flex: 1 }]}>
+        <Label heading style={{ flex: 1 }}>
           {t('Players')} ({view.playerCount})
         </Label>
         {/* Host or games moderator: both may lock. */}
@@ -865,7 +865,7 @@ export function HostStage({
   if (view.state === 'LEADERBOARD' && view.standings)
     return (
       <Card>
-        <Label style={styles.sectionTitle}>
+        <Label heading>
           {q.index + 1 >= view.slideCount ? t('Final standings') : t('Leaderboard')}
         </Label>
         <Standings rows={view.standings} />
@@ -1123,7 +1123,7 @@ function HostSettings({ view, act, onClose }: { view: HostView; act: Act; onClos
         {lobby ? t('Everything can be changed until you start the game.') : t('Some settings are locked now that the game has started.')}
       </Label>
       <Card>
-        <Label style={styles.sectionTitle}>{t('Players')}</Label>
+        <Label heading>{t('Players')}</Label>
         <Choice
           label={t('Player names')}
           value={s.nameMode}
@@ -1213,7 +1213,7 @@ export function GameResults({ id, navigate }: { id: string; navigate: Navigate }
   );
   const mine = results.me ? (
     <Card>
-      <Label style={styles.sectionTitle}>{t('Your game')}</Label>
+      <Label heading>{t('Your game')}</Label>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 16 }}>
         <Stat label={t('Score')} value={results.me.stats.score.toLocaleString()} />
         <Stat label={t('Accuracy')} value={`${Math.round(results.me.stats.accuracy * 100)}%`} />
@@ -1224,7 +1224,7 @@ export function GameResults({ id, navigate }: { id: string; navigate: Navigate }
   ) : null;
   const polls = results.polls?.length ? (
     <Card>
-      <Label style={styles.sectionTitle}>{t('Polls')}</Label>
+      <Label heading>{t('Polls')}</Label>
       {results.polls.map(poll => (
         <View key={poll.index} style={{ gap: 8 }}>
           <Label>{poll.prompt}</Label>
@@ -1239,7 +1239,7 @@ export function GameResults({ id, navigate }: { id: string; navigate: Navigate }
   ) : null;
   const rankings = (
     <Card>
-      <Label style={styles.sectionTitle}>{t('Final rankings')}</Label>
+      <Label heading>{t('Final rankings')}</Label>
       <Standings rows={results.standings} />
     </Card>
   );

@@ -79,6 +79,7 @@ type NativeServices = {
   createPKCE(): Promise<{ verifier: string; challenge: string }>;
   pickFile(): Promise<PickedFile | null>;
   pickDateTime(initialISO: string): Promise<string | null>;
+  pickDate(initialISO: string): Promise<string | null>;
   downloadFile(url: string, name: string, mime: string): Promise<number>;
   startRecording(): Promise<void>;
   stopRecording(): Promise<PickedFile | null>;
@@ -157,8 +158,10 @@ export const secureStorage = {
 };
 export const createPKCE = () => requireNative().createPKCE();
 export const pickFile = () => requireNative().pickFile();
-export const pickDateTime = (initialISO: string, _dateOnly = false) =>
-  requireNative().pickDateTime(initialISO);
+export const pickDateTime = (initialISO: string, dateOnly = false) =>
+  dateOnly
+    ? requireNative().pickDate(initialISO)
+    : requireNative().pickDateTime(initialISO);
 export async function downloadFile(
   url: string,
   name: string,

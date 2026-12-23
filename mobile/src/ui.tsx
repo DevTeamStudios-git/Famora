@@ -1,18 +1,14 @@
-import React, { createContext, useContext, useState } from 'react';
+import React, { useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
   Image,
   KeyboardAvoidingView,
   Modal,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   Switch,
-  Text,
-  TextInput,
-  useColorScheme,
   View,
   type ViewStyle,
   type TextStyle,
@@ -22,137 +18,49 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import type { Field, PickedFile, Values } from './types';
 import { initialValues, validateFields } from './model';
 import { pickDateTime, pickFile } from './native';
-import { useClient } from './client';
 import { Icon } from './icons';
-import { t } from './i18n';
-export { Icon, type IconName } from './icons';
+import { getLocale, t } from './i18n';
+import { optionLabel } from './labels';
+import { AppText, BottomSheet, Button as BaseButton, ListRow, TextField } from './components';
+import { radius, space, TARGET, usePalette } from './theme';
 
 /*
- * Famora "Family Almanac" palette — a deliberate mirror of the web token
- * contract in src/app/globals.css. Keep the two in step role-for-role:
- *
- *   native       web variable
- *   ----------   ---------------------
- *   background   --background
- *   surface      --card
- *   text         --foreground
- *   muted        --muted-foreground
- *   line         --border
- *   primary      --primary            (evergreen ink accent)
- *   onPrimary    --primary-foreground
- *   tint         --accent             (selected / quiet surfaces)
- *   onTint       --accent-foreground
- *   subtle       --secondary
- *   input        --card + --input border
- *   danger       --destructive
- *   success      --success
+ * What the screens import today. The theme lives in `theme/` and the shared
+ * controls in `components/`; a screen that is remastered imports from there
+ * directly, and what only this file still holds goes away with the last one.
  */
-export const radius = { control: 10, card: 16, panel: 20, chip: 8 } as const;
-const light = {
-  dark: false,
-  background: '#f5f5f1',
-  surface: '#ffffff',
-  text: '#242923',
-  muted: '#646c63',
-  line: '#e0e2da',
-  primary: '#3f684f',
-  onPrimary: '#ffffff',
-  tint: '#e7eee7',
-  onTint: '#294b35',
-  subtle: '#ecede8',
-  input: '#ffffff',
-  inputLine: '#c8cdc4',
-  danger: '#a7443d',
-  success: '#3f684f',
-  fontScale: 1,
-  reducedMotion: false,
-  compact: false,
-};
-const dark: typeof light = {
-  dark: true,
-  background: '#171a18',
-  surface: '#1f2420',
-  text: '#e7e9e4',
-  muted: '#aab2a9',
-  line: '#363d37',
-  primary: '#a7c4aa',
-  onPrimary: '#17231a',
-  tint: '#2c3a2f',
-  onTint: '#dce9dc',
-  subtle: '#2a302b',
-  input: '#1f2420',
-  inputLine: '#4a554b',
-  danger: '#e58c83',
-  success: '#a7c4aa',
-  fontScale: 1,
-  reducedMotion: false,
-  compact: false,
-};
-type Palette = typeof light;
-const ThemeContext = createContext<Palette>(light);
-export function AppTheme({ children }: { children: React.ReactNode }) {
-  const { session } = useClient();
-  const scheme = useColorScheme();
-  const mode = session?.preferences.appearance?.theme;
-  const base =
-    mode === 'dark' || (mode !== 'light' && scheme === 'dark') ? dark : light;
-  const accessibility = session?.preferences.accessibility;
-  return (
-    <ThemeContext.Provider
-      value={{
-        ...base,
-        fontScale: accessibility?.largerText === true ? 1.15 : 1,
-        reducedMotion: accessibility?.reducedMotion === true,
-        compact: session?.preferences.appearance?.density === 'compact',
-        line:
-          accessibility?.highContrast === true
-            ? base === dark
-              ? '#8d978e'
-              : '#8a9288'
-            : base.line,
-      }}
-    >
-      {children}
-    </ThemeContext.Provider>
-  );
-}
-export const usePalette = () => useContext(ThemeContext);
+export { Icon, type IconName } from './icons';
+export { AppTheme, radius, usePalette } from './theme';
+export { Avatar, EmptyState as Empty, IconButton, TextField as Input } from './components';
+
 export function Label({
   children,
   muted = false,
   large = false,
+  heading = false,
   style,
 }: {
   children: React.ReactNode;
   muted?: boolean;
   large?: boolean;
+  heading?: boolean;
   style?: StyleProp<TextStyle>;
 }) {
-  const c = usePalette();
   return (
-    <Text
-      style={[
-        {
-          color: muted ? c.muted : c.text,
-          fontSize: (large ? 24 : 15) * c.fontScale,
-          lineHeight: (large ? 31 : 23) * c.fontScale,
-        },
-        style,
-      ]}
+    <AppText
+      role={large ? 'title' : heading ? 'heading' : 'body'}
+      tone={muted ? 'muted' : 'text'}
+      style={style}
     >
       {children}
-    </Text>
+    </AppText>
   );
 }
 export function Button({
-  children,
-  onPress,
   secondary = false,
   quiet = false,
   danger = false,
-  disabled = false,
-  testID,
-  style,
+  ...rest
 }: {
   children: React.ReactNode;
   onPress: () => void;
@@ -163,52 +71,18 @@ export function Button({
   testID?: string;
   style?: StyleProp<ViewStyle>;
 }) {
-  const c = usePalette();
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityState={{ disabled }}
-      disabled={disabled}
-      testID={testID}
-      onPress={onPress}
-      style={({ pressed }) => [
-        {
-          minHeight: 46,
-          borderRadius: radius.control,
-          paddingHorizontal: 18,
-          paddingVertical: 11,
-          alignItems: 'center',
-          justifyContent: 'center',
-          backgroundColor: quiet
-            ? 'transparent'
-            : secondary
-            ? c.subtle
-            : danger
-            ? c.danger
-            : c.primary,
-          opacity: disabled ? 0.45 : pressed ? 0.75 : 1,
-        },
-        style,
-      ]}
-    >
-      <Text
-        style={{
-          color: quiet
-            ? danger
-              ? c.danger
-              : c.primary
-            : secondary
-            ? c.text
-            : c.onPrimary,
-          fontSize: 15 * c.fontScale,
-          fontWeight: '500',
-        }}
-      >
-        {children}
-      </Text>
-    </Pressable>
-  );
+  const variant = quiet
+    ? danger
+      ? 'destructiveText'
+      : 'text'
+    : secondary
+    ? 'tonal'
+    : danger
+    ? 'destructive'
+    : 'primary';
+  return <BaseButton {...rest} variant={variant} />;
 }
+
 export function Card({
   children,
   style,
@@ -223,8 +97,9 @@ export function Card({
         {
           backgroundColor: c.surface,
           borderRadius: radius.card,
-          padding: c.compact ? 14 : 18,
-          gap: 11,
+          paddingHorizontal: space.lg,
+          paddingVertical: c.compact ? space.md : space.lg,
+          gap: space.md,
           borderWidth: 1,
           borderColor: c.line,
         },
@@ -232,61 +107,6 @@ export function Card({
       ]}
     >
       {children}
-    </View>
-  );
-}
-export function Input({
-  label,
-  value,
-  onChangeText,
-  multiline = false,
-  placeholder,
-  keyboardType,
-  secureTextEntry = false,
-  testID,
-}: {
-  label?: string;
-  value: string;
-  onChangeText: (value: string) => void;
-  multiline?: boolean;
-  placeholder?: string;
-  keyboardType?: 'default' | 'email-address' | 'numeric' | 'url' | 'phone-pad';
-  secureTextEntry?: boolean;
-  testID?: string;
-}) {
-  const c = usePalette();
-  return (
-    <View style={{ gap: 6 }}>
-      {label ? <Label>{label}</Label> : null}
-      <TextInput
-        accessibilityLabel={label || placeholder}
-        testID={testID}
-        value={value}
-        onChangeText={onChangeText}
-        multiline={multiline}
-        placeholder={placeholder}
-        placeholderTextColor={c.muted}
-        keyboardType={keyboardType}
-        secureTextEntry={secureTextEntry}
-        autoCapitalize={
-          keyboardType === 'email-address' || keyboardType === 'url'
-            ? 'none'
-            : 'sentences'
-        }
-        style={{
-          backgroundColor: c.input,
-          color: c.text,
-          borderWidth: 1,
-          borderColor: c.inputLine,
-          borderRadius: radius.control,
-          paddingHorizontal: 14,
-          paddingVertical: 12,
-          fontSize: 16 * c.fontScale,
-          minHeight: 48,
-          textAlignVertical: multiline ? 'top' : 'center',
-          ...(multiline ? { minHeight: 125 } : null),
-        }}
-      />
     </View>
   );
 }
@@ -311,7 +131,7 @@ export function ErrorBanner({
         gap: 8,
       }}
     >
-      <Text style={{ color: c.danger, lineHeight: 21 }}>{message}</Text>
+      <AppText tone="danger">{message}</AppText>
       {retry ? (
         <Button secondary onPress={retry}>
           {t('Try again')}
@@ -320,28 +140,7 @@ export function ErrorBanner({
     </View>
   );
 }
-export function Empty({
-  title = 'Nothing here yet',
-  body = 'Add the first item to get started.',
-}: {
-  title?: string;
-  body?: string;
-}) {
-  return (
-    <View
-      style={{
-        paddingVertical: 40,
-        paddingHorizontal: 24,
-        alignItems: 'center',
-        gap: 8,
-      }}
-    >
-      <Label large>{title}</Label>
-      <Label muted>{body}</Label>
-    </View>
-  );
-}
-export function Busy({ text = 'Loading your family…' }: { text?: string }) {
+export function Busy({ text = t('Loading your family…') }: { text?: string }) {
   const c = usePalette();
   return (
     <View style={{ padding: 34, gap: 16, alignItems: 'center' }}>
@@ -370,14 +169,17 @@ export function Sheet({
           style={[
             styles.row,
             {
-              paddingHorizontal: 20,
-              paddingVertical: 10,
+              paddingLeft: space.lg,
+              paddingRight: space.xs,
+              paddingVertical: space.xs,
               borderBottomWidth: 1,
               borderBottomColor: c.line,
             },
           ]}
         >
-          <Text style={{ flex: 1, fontSize: 22, color: c.text }}>{title}</Text>
+          <AppText role="heading" accessibilityRole="header" style={{ flex: 1 }}>
+            {title}
+          </AppText>
           <Button quiet onPress={onClose}>
             {t('Close')}
           </Button>
@@ -390,40 +192,6 @@ export function Sheet({
         </ScrollView>
       </SafeAreaView>
     </Modal>
-  );
-}
-export function Avatar({
-  name,
-  url,
-  size = 42,
-}: {
-  name: string;
-  url?: string;
-  size?: number;
-}) {
-  const c = usePalette();
-  return url ? (
-    <Image
-      source={{ uri: url }}
-      style={{ width: size, height: size, borderRadius: size / 2 }}
-    />
-  ) : (
-    <View
-      style={{
-        width: size,
-        height: size,
-        borderRadius: size / 2,
-        backgroundColor: c.tint,
-        alignItems: 'center',
-        justifyContent: 'center',
-      }}
-    >
-      <Text
-        style={{ fontSize: size * 0.4, color: c.primary, fontWeight: '600' }}
-      >
-        {name.trim().slice(0, 1).toUpperCase() || 'F'}
-      </Text>
-    </View>
   );
 }
 export function Row({
@@ -447,9 +215,9 @@ export function Row({
       accessibilityLabel={onPress ? title : undefined}
       onPress={onPress}
       style={({ pressed }) => ({
-        paddingVertical: c.compact ? 10 : 14,
-        minHeight: 46,
-        paddingHorizontal: 4,
+        paddingVertical: c.compact ? space.xs : space.md,
+        minHeight: TARGET,
+        paddingHorizontal: space.xs,
         flexDirection: 'row',
         alignItems: 'center',
         gap: 12,
@@ -458,9 +226,13 @@ export function Row({
         borderBottomColor: c.line,
       })}
     >
-      <View style={{ flex: 1, gap: 3 }}>
+      <View style={{ flex: 1 }}>
         <Label>{title}</Label>
-        {body ? <Label muted>{body}</Label> : null}
+        {body ? (
+          <AppText role="secondary" tone="muted">
+            {body}
+          </AppText>
+        ) : null}
       </View>
       {typeof trailing === 'string' ? (
         <Label muted>{trailing}</Label>
@@ -487,7 +259,7 @@ export function Choice({
   const c = usePalette();
   return (
     <View style={{ gap: 6 }}>
-      <Label>{label}</Label>
+      <AppText role="secondary">{label}</AppText>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`${label}, ${
@@ -497,60 +269,36 @@ export function Choice({
         style={{
           backgroundColor: c.input,
           borderRadius: radius.control,
-          padding: 15,
+          paddingHorizontal: space.md,
+          minHeight: TARGET,
+          alignItems: 'center',
+          gap: space.sm,
           borderWidth: 1,
           borderColor: c.inputLine,
           flexDirection: 'row',
           justifyContent: 'space-between',
         }}
       >
-        <Label>{options.find(x => x.value === value)?.label || t('Choose')}</Label>
+        <Label style={{ flex: 1 }}>{options.find(x => x.value === value)?.label || t('Choose')}</Label>
         <Icon name="chevron-down" color={c.muted} />
       </Pressable>
-      <Modal
-        visible={open}
-        transparent
-        animationType={c.reducedMotion ? 'none' : 'fade'}
-        onRequestClose={() => setOpen(false)}
-      >
-        <Pressable
-          onPress={() => setOpen(false)}
-          style={{
-            flex: 1,
-            backgroundColor: '#141813aa',
-            justifyContent: 'flex-end',
-          }}
-        >
-          <Pressable
-            onPress={() => {}}
-            style={{
-              backgroundColor: c.surface,
-              borderTopLeftRadius: radius.panel,
-              borderTopRightRadius: radius.panel,
-              padding: 24,
-              maxHeight: '75%',
-            }}
-          >
-            <Label large>{label}</Label>
-            <ScrollView>
-              {options.map(option => (
-                <Row
-                  key={option.value}
-                  title={option.label}
-                  trailing={value === option.value ? <Icon name="check" color={c.primary} /> : undefined}
-                  onPress={() => {
-                    onChange(option.value);
-                    setOpen(false);
-                  }}
-                />
-              ))}
-            </ScrollView>
-            <Button quiet onPress={() => setOpen(false)}>
-              {t('Cancel')}
-            </Button>
-          </Pressable>
-        </Pressable>
-      </Modal>
+      {open ? (
+        <BottomSheet title={label} closeLabel={t('Cancel')} onClose={() => setOpen(false)}>
+          <View style={{ marginHorizontal: -space.lg }}>
+            {options.map(option => (
+              <ListRow
+                key={option.value}
+                title={option.label}
+                selected={value === option.value}
+                onPress={() => {
+                  onChange(option.value);
+                  setOpen(false);
+                }}
+              />
+            ))}
+          </View>
+        </BottomSheet>
+      ) : null}
     </View>
   );
 }
@@ -570,7 +318,7 @@ export function Toggle({
         flexDirection: 'row',
         gap: 12,
         alignItems: 'center',
-        paddingVertical: 5,
+        minHeight: TARGET,
       }}
     >
       <View style={{ flex: 1 }}>
@@ -593,7 +341,7 @@ export function FormModal({
   initialFiles = {},
   members = [],
   editing = false,
-  submit = 'Save',
+  submit = t('Save'),
   onClose,
   onSave,
 }: {
@@ -643,12 +391,13 @@ export function FormModal({
       <SafeAreaView style={{ flex: 1, backgroundColor: c.surface }}>
         <KeyboardAvoidingView
           style={{ flex: 1 }}
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          behavior="padding"
         >
           <View
             style={{
-              paddingHorizontal: 20,
-              paddingVertical: 12,
+              paddingLeft: space.xs,
+              paddingRight: space.lg,
+              paddingVertical: space.xs,
               flexDirection: 'row',
               alignItems: 'center',
               gap: 10,
@@ -659,16 +408,9 @@ export function FormModal({
             <Button quiet onPress={onClose} disabled={busy}>
               {t('Cancel')}
             </Button>
-            <Text
-              style={{
-                fontSize: 20,
-                color: c.text,
-                fontWeight: '500',
-                flex: 1,
-              }}
-            >
+            <AppText role="heading" accessibilityRole="header" style={{ flex: 1 }}>
               {title}
-            </Text>
+            </AppText>
             <Button
               testID="form-save"
               onPress={() => {
@@ -681,7 +423,7 @@ export function FormModal({
           </View>
           <ScrollView
             keyboardShouldPersistTaps="handled"
-            contentContainerStyle={{ padding: 22, gap: 20, paddingBottom: 48 }}
+            contentContainerStyle={{ padding: space.lg, gap: space.lg, paddingBottom: space.xxl }}
           >
             <ErrorBanner message={error} />
             {fields.map(field => {
@@ -695,7 +437,7 @@ export function FormModal({
                     ]
                   : field.options?.map(option => ({
                       value: option,
-                      label: t(option.replaceAll('_', ' ')),
+                      label: optionLabel(option),
                     })));
               if (field.type === 'checkbox')
                 return (
@@ -709,7 +451,7 @@ export function FormModal({
               if (choices && field.multiple)
                 return (
                   <View key={field.name} style={{ gap: 6 }}>
-                    <Label>{field.label}</Label>
+                    <AppText role="secondary">{field.label}</AppText>
                     {choices.map(option => (
                       <Toggle
                         key={option.value}
@@ -745,7 +487,7 @@ export function FormModal({
               if (field.type === 'file')
                 return (
                   <View key={field.name} style={{ gap: 8 }}>
-                    <Label>{field.label}</Label>
+                    <AppText role="secondary">{field.label}</AppText>
                     <Button
                       secondary
                       onPress={() => {
@@ -770,7 +512,7 @@ export function FormModal({
               if (field.type === 'date' || field.type === 'datetime-local')
                 return (
                   <View key={field.name} style={{ gap: 6 }}>
-                    <Label>{field.label}</Label>
+                    <AppText role="secondary">{field.label}</AppText>
                     <Button
                       secondary
                       onPress={() => {
@@ -792,7 +534,7 @@ export function FormModal({
                     >
                       {value
                         ? new Date(String(value)).toLocaleString(
-                            undefined,
+                            getLocale(),
                             field.type === 'date'
                               ? {
                                   year: 'numeric',
@@ -811,7 +553,7 @@ export function FormModal({
                   </View>
                 );
               return (
-                <Input
+                <TextField
                   key={field.name}
                   testID={`field-${field.name}`}
                   label={`${field.label}${field.required ? ' *' : ''}`}
@@ -836,9 +578,13 @@ export function FormModal({
     </Modal>
   );
 }
-export function confirmDelete(title: string, operation: () => Promise<void>) {
+export function confirmDelete(
+  title: string,
+  operation: () => Promise<void>,
+  question = t('Delete {title}?', { title }),
+) {
   Alert.alert(
-    t('Delete {title}?', { title }),
+    question,
     t('This will remove the item from your family workspace.'),
     [
       { text: t('Cancel'), style: 'cancel' },
@@ -861,45 +607,10 @@ export function notifyError(problem: unknown) {
   );
 }
 export const styles = StyleSheet.create({
-  content: { padding: 20, gap: 16, paddingBottom: 30 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  sectionTitle: { fontSize: 19, fontWeight: '500' },
-  caption: { fontSize: 12, lineHeight: 18 },
+  content: { padding: space.lg, gap: space.lg, paddingBottom: space.xxl },
+  row: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
 });
-/** Square, icon-only control with a 44dp touch target and an accessible name. */
-export function IconButton({
-  icon,
-  label,
-  onPress,
-  testID,
-}: {
-  icon: React.ComponentProps<typeof Icon>['name'];
-  label: string;
-  onPress: () => void;
-  testID?: string;
-}) {
-  const c = usePalette();
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      testID={testID}
-      onPress={onPress}
-      hitSlop={4}
-      style={({ pressed }) => ({
-        width: 44,
-        height: 44,
-        borderRadius: radius.control,
-        alignItems: 'center',
-        justifyContent: 'center',
-        backgroundColor: pressed ? c.subtle : 'transparent',
-      })}
-    >
-      <Icon name={icon} color={c.muted} />
-    </Pressable>
-  );
-}
 /** The Famora logo: the "F" leaf with the family inside, on its dark tile. */
 export function FamoraMark({ size = 32 }: { size?: number }) {
   return (

@@ -16,7 +16,7 @@ import {
 } from 'react-native';
 import { appUpdates, type AppUpdateState } from './native';
 import { t, useLocale } from './i18n';
-import { Button, Card, Label, Toggle, styles, usePalette } from './ui';
+import { Button, Card, Label, Toggle, usePalette } from './ui';
 
 const AUTO_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
 const emptyUpdateState = (): AppUpdateState => ({
@@ -517,7 +517,7 @@ export function UpdateSettingsCard() {
     busy || ['CHECKING', 'DOWNLOADING', 'INSTALLING'].includes(state.state);
   return (
     <Card>
-      <Label style={styles.sectionTitle}>{t('App updates')}</Label>
+      <Label heading>{t('App updates')}</Label>
       {supported ? (
         <>
           <Label muted>

@@ -20,7 +20,7 @@ import {
   quizAccent,
   tKey,
 } from '../builder';
-import { t } from '../i18n';
+import { getLocale, t } from '../i18n';
 import type {
   GameCategories,
   GameQuiz,
@@ -273,10 +273,7 @@ export function QuizLibrary({ navigate }: { navigate: Navigate }) {
       }
     >
       <View style={[styles.row, { justifyContent: 'space-between' }]}>
-        <View style={{ gap: 4, flexShrink: 1 }}>
-          <QuizoraMark />
-          <Label large>{t('Quiz library')}</Label>
-        </View>
+        <QuizoraMark />
         {canCreate ? (
           <Button
             testID="library-create"
@@ -440,7 +437,7 @@ function QuizCard({ quiz, onPress }: { quiz: GameQuiz; onPress: () => void }) {
               : t('Not played yet'),
             quiz.lastPlayedAt
               ? t('Played {day}', {
-                  day: new Date(quiz.lastPlayedAt).toLocaleDateString(),
+                  day: new Date(quiz.lastPlayedAt).toLocaleDateString(getLocale()),
                 })
               : '',
           ]
@@ -688,7 +685,7 @@ export function QuizPage({
 
   const questions = (
     <Card>
-      <Label style={styles.sectionTitle}>{t('Questions')}</Label>
+      <Label heading>{t('Questions')}</Label>
       {!quiz.canPreview ? (
         <Label muted>
           {t('{name} keeps the questions private until you play.', {

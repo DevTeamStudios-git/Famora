@@ -1,11 +1,11 @@
 import Link from "next/link";
-import { CalendarDays, CalendarRange, Sparkles } from "lucide-react";
+import { CalendarDays, CalendarRange, NotebookPen } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { getT } from "@/lib/i18n/server";
 
 const TABS = [
   { id: "family", href: "/agenda", title: "Family Agenda", icon: CalendarDays },
-  { id: "tempo", href: "/agenda/tempo", title: "Family Tempo", icon: Sparkles },
+  { id: "tempo", href: "/agenda/tempo", title: "Family Tempo", icon: NotebookPen },
   { id: "personal", href: "/agenda/personal", title: "Personal Agenda", icon: CalendarRange },
 ] as const;
 

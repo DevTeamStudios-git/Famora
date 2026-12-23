@@ -4,31 +4,17 @@ import {
   Pressable,
   RefreshControl,
   ScrollView,
-  Text,
   View,
 } from 'react-native';
 import { useAction, useClient, useResource } from './client';
 import type {
-  AgendaEvent,
   Field,
   Notification,
   Route,
   Values,
-  Workspace,
 } from './types';
 import { routeForPath, toMultipart } from './model';
 
-const toolIcons: Record<string, IconName> = {
-  tasks: 'tasks',
-  notebook: 'notebook',
-  personal: 'notebook',
-  contacts: 'contacts',
-  recipes: 'recipes',
-  announcements: 'announcements',
-  files: 'files',
-  memories: 'memories',
-  polls: 'polls',
-};
 import {
   Avatar,
   Button,
@@ -36,8 +22,6 @@ import {
   Empty,
   ErrorBanner,
   FormModal,
-  Icon,
-  type IconName,
   Input,
   Label,
   Busy,
@@ -47,7 +31,8 @@ import {
   usePalette,
 } from './ui';
 
-import { LOCALES, LOCALE_LABELS, t } from './i18n';
+import { getLocale, LOCALES, LOCALE_LABELS, t } from './i18n';
+import { preferenceLabel } from './labels';
 import { UpdateSettingsCard, useUpdates } from './updater';
 export type Navigate = (route: Route) => void;
 export function navigatePath(path: string, navigate: Navigate) {
@@ -59,178 +44,6 @@ export function navigatePath(path: string, navigate: Navigate) {
     const route = routeForPath(path);
     if (route) navigate(route);
   }
-}
-export function HomeScreen({ navigate }: { navigate: Navigate }) {
-  const { session } = useClient();
-  const c = usePalette();
-  const can = (key: string) => session?.permissions.includes(key);
-  const {
-    data: tasks,
-    loading,
-    error,
-    refresh,
-  } = useResource<Workspace>(session?.modules.tasks ? 'workspace/tasks' : null);
-  const { data: events } = useResource<AgendaEvent[]>(
-    can('agenda.read') ? 'agenda' : null,
-  );
-  const { data: announcements } = useResource<Workspace>(
-    session?.modules.announcements ? 'workspace/announcements' : null,
-  );
-  const openTasks =
-    tasks?.items.filter(item => item.values.status !== 'COMPLETED') || [];
-  return (
-    <ScrollView
-      contentContainerStyle={styles.content}
-      refreshControl={
-        <RefreshControl
-          refreshing={loading && !!tasks}
-          onRefresh={() => {
-            void refresh();
-          }}
-          tintColor={c.primary}
-        />
-      }
-    >
-      <View
-        style={{
-          gap: 4,
-          paddingBottom: 18,
-          borderBottomWidth: 1,
-          borderBottomColor: c.line,
-        }}
-      >
-        <Label muted style={{ fontSize: 13 * c.fontScale }}>
-          {new Date().toLocaleDateString(undefined, {
-            weekday: 'long',
-            month: 'long',
-            day: 'numeric',
-          })}
-        </Label>
-        <Label large>{t('A little more together.')}</Label>
-        <Label muted>
-          {t('Hi {name}, welcome to {family}.', {
-            name: session?.user.displayName.split(' ')[0] ?? '',
-            family: session?.family.name ?? '',
-          })}
-        </Label>
-      </View>
-      <ErrorBanner message={error} />
-      {can('agenda.read') ? (
-        <Card>
-          <Label style={styles.sectionTitle}>{t('Coming up')}</Label>
-          {events?.slice(0, 4).map(event => (
-            <Row
-              key={`${event.id}-${event.startAt}`}
-              title={event.title}
-              body={new Date(event.startAt).toLocaleString(undefined, {
-                weekday: 'short',
-                month: 'short',
-                day: 'numeric',
-                hour: 'numeric',
-                minute: '2-digit',
-              })}
-              onPress={() =>
-                navigate({ name: 'event', id: event.id, item: event })
-              }
-            />
-          ))}
-          {!events?.length ? <Label muted>{t('No upcoming events.')}</Label> : null}
-        </Card>
-      ) : null}
-      {session?.modules.tasks ? (
-        <Card>
-          <View style={[styles.row, { justifyContent: 'space-between' }]}>
-            <Label style={styles.sectionTitle}>{t('Open tasks')}</Label>
-            <Button
-              quiet
-              onPress={() => navigate({ name: 'workspace', kind: 'tasks' })}
-            >
-              {t('View all')}
-            </Button>
-          </View>
-          {openTasks.slice(0, 4).map(item => (
-            <Row
-              key={item.id}
-              title={item.title}
-              body={item.detail}
-              onPress={() => navigate({ name: 'workspace', kind: 'tasks' })}
-            />
-          ))}
-          {!openTasks.length ? (
-            <Label muted>{t('Your task list is clear.')}</Label>
-          ) : null}
-        </Card>
-      ) : null}
-      {announcements?.items.length ? (
-        <Card>
-          <Label style={styles.sectionTitle}>{t('Announcements')}</Label>
-          {announcements.items.slice(0, 3).map(item => (
-            <Row
-              key={item.id}
-              title={item.title}
-              body={item.body}
-              onPress={() =>
-                navigate({ name: 'workspace', kind: 'announcements' })
-              }
-            />
-          ))}
-        </Card>
-      ) : null}
-      {can('games.play') &&
-      session?.features.find(flag => flag.key === 'games')?.enabled !== false ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={t('Playroom')}
-          testID="home-playroom"
-          onPress={() => navigate({ name: 'games' })}
-          style={({ pressed }) => ({
-            flexDirection: 'row',
-            alignItems: 'center',
-            gap: 12,
-            padding: 16,
-            borderRadius: 20,
-            backgroundColor: c.dark ? '#141c29' : '#1f2b3d',
-            opacity: pressed ? 0.8 : 1,
-          })}
-        >
-          <Icon name="play" color="#f0947d" />
-          <View style={{ flex: 1 }}>
-            <Text style={{ color: '#f4f1ea', fontSize: 16, fontWeight: '600' }}>
-              {t('Playroom')}
-            </Text>
-            <Text style={{ color: '#b9c2d0', fontSize: 13 }}>
-              {t('Join or host a family quiz')}
-            </Text>
-          </View>
-          <Icon name="chevron-right" color="#b9c2d0" size={16} />
-        </Pressable>
-      ) : null}
-      <Label style={styles.sectionTitle}>{t('Shortcuts')}</Label>
-      <Card style={{ paddingVertical: 4, gap: 0 }}>
-        {Object.entries(session?.modules || {}).map(([kind, tool], index) => (
-          <Pressable
-            key={kind}
-            accessibilityRole="button"
-            accessibilityLabel={tool.title}
-            onPress={() => navigate({ name: 'workspace', kind })}
-            style={({ pressed }) => ({
-              flexDirection: 'row',
-              alignItems: 'center',
-              gap: 12,
-              minHeight: 48,
-              borderTopWidth: index ? 1 : 0,
-              borderTopColor: c.line,
-              opacity: pressed ? 0.65 : 1,
-            })}
-          >
-            <Icon name={toolIcons[kind] ?? 'grid'} color={c.muted} />
-            <Label style={{ flex: 1 }}>{tool.title}</Label>
-            <Icon name="chevron-right" color={c.muted} size={16} />
-          </Pressable>
-        ))}
-      </Card>
-    </ScrollView>
-  );
 }
 export function SearchScreen({ navigate }: { navigate: Navigate }) {
   const [query, setQuery] = useState('');
@@ -247,7 +60,6 @@ export function SearchScreen({ navigate }: { navigate: Navigate }) {
       contentContainerStyle={styles.content}
       keyboardShouldPersistTaps="handled"
     >
-      <Label large>{t('Search Famora')}</Label>
       <Input
         label={t('Search your family')}
         placeholder={t('Tasks, notes, files and events')}
@@ -305,17 +117,17 @@ export function NotificationsScreen({ navigate }: { navigate: Navigate }) {
         />
       }
     >
-      <View style={[styles.row, { justifyContent: 'space-between' }]}>
-        <Label large>{t('Notifications')}</Label>
+      {data?.length ? (
         <Button
           quiet
+          style={{ alignSelf: 'flex-end' }}
           onPress={() => {
             void read();
           }}
         >
           {t('Read all')}
         </Button>
-      </View>
+      ) : null}
       <ErrorBanner message={error} />
       {loading && !data ? <Busy /> : null}
       {data?.map(item => (
@@ -337,7 +149,7 @@ export function NotificationsScreen({ navigate }: { navigate: Navigate }) {
               {item.title}
             </Label>
             {item.body ? <Label muted>{item.body}</Label> : null}
-            <Label muted>{new Date(item.createdAt).toLocaleString()}</Label>
+            <Label muted>{new Date(item.createdAt).toLocaleString(getLocale())}</Label>
           </Card>
         </Pressable>
       ))}
@@ -373,7 +185,6 @@ export function MembersScreen() {
         />
       }
     >
-      <Label large>{t('Your family')}</Label>
       <ErrorBanner message={error} />
       {loading && !data ? <Busy /> : null}
       {data?.map(member => (
@@ -451,18 +262,16 @@ export function SettingsScreen({
   return (
     <>
       <ScrollView contentContainerStyle={styles.content}>
-        <Label large>{selected?.title || t('Settings')}</Label>
         {selected ? (
           <Card>
-            <Label>{selected.title}</Label>
             {selected.fields.map(field => (
               <Row
                 key={field.name}
                 title={field.label}
-                body={String(
+                body={preferenceLabel(
+                  field,
                   session?.preferences[section!]?.[field.name] ??
-                    selected.defaults[field.name] ??
-                    'Default',
+                    selected.defaults[field.name],
                 )}
               />
             ))}
@@ -480,7 +289,7 @@ export function SettingsScreen({
                   size={58}
                 />
                 <View style={{ flex: 1 }}>
-                  <Label style={styles.sectionTitle}>{user.displayName}</Label>
+                  <Label heading>{user.displayName}</Label>
                   <Label muted>{user.email}</Label>
                 </View>
               </View>
@@ -489,7 +298,7 @@ export function SettingsScreen({
               </Button>
             </Card>
             <Card>
-              <Label style={styles.sectionTitle}>{t('Your preferences')}</Label>
+              <Label heading>{t('Your preferences')}</Label>
               {Object.entries(session?.preferenceSections || {}).map(
                 ([key, config]) => (
                   <Row
@@ -501,7 +310,7 @@ export function SettingsScreen({
               )}
             </Card>
             <Card>
-              <Label style={styles.sectionTitle}>{t('Your access')}</Label>
+              <Label heading>{t('Your access')}</Label>
               <Label>
                 {session?.family.name} · {t(session?.role.replaceAll('_', ' ') ?? '')}
               </Label>
@@ -521,7 +330,7 @@ export function SettingsScreen({
               </Button>
             </Card>
             <Card>
-              <Label style={styles.sectionTitle}>{t('Connection & sessions')}</Label>
+              <Label heading>{t('Connection & sessions')}</Label>
               <Label muted>{server}</Label>
               <Button secondary onPress={() => setServerEditor(true)}>
                 {t('Change server')}
@@ -549,7 +358,7 @@ export function SettingsScreen({
             </Card>
             <UpdateSettingsCard />
             <Card>
-              <Label style={styles.sectionTitle}>{t('About Famora')}</Label>
+              <Label heading>{t('About Famora')}</Label>
               <Label muted>
                 {t('Family planning, conversations and shared memories in one place. This Android app uses native phone controls and encrypted Android Keystore session storage.')}
               </Label>
@@ -629,13 +438,20 @@ type AdminData = {
 export function AdminScreen({
   section = 'overview',
   navigate,
+  onTitle,
 }: {
   section?: string;
   navigate: Navigate;
+  /** Names the app bar after the section, which the server titles. */
+  onTitle: (title: string) => void;
 }) {
   const { data, loading, error, refresh } = useResource<AdminData>(
     `admin/${section}`,
   );
+  const title = data?.title;
+  useEffect(() => {
+    if (title) onTitle(title);
+  }, [title, onTitle]);
   const { api, refreshSession } = useClient();
   const [form, setForm] = useState<AdminForm | null>(null);
   const [search, setSearch] = useState('');
@@ -654,7 +470,6 @@ export function AdminScreen({
           />
         }
       >
-        <Label large>{data?.title || t('Family administration')}</Label>
         <ErrorBanner
           message={error}
           retry={() => {
@@ -686,7 +501,7 @@ export function AdminScreen({
           )
           .map((item, index) => (
             <Card key={`${item.action}-${item.title}-${index}`}>
-              <Label style={styles.sectionTitle}>{item.title}</Label>
+              <Label heading>{item.title}</Label>
               <Button secondary onPress={() => setForm(item)}>
                 {item.submit || t('Manage')}
               </Button>
@@ -700,7 +515,7 @@ export function AdminScreen({
           )
           .map(item => (
             <Card key={item.id}>
-              <Label style={styles.sectionTitle}>{item.title}</Label>
+              <Label heading>{item.title}</Label>
               <Label muted>{item.body}</Label>
               {item.path ? (
                 <Button

@@ -1,16 +1,20 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Pressable, View } from 'react-native';
 import {
-  FlatList,
-  Image,
-  KeyboardAvoidingView,
-  Linking,
-  Platform,
-  Pressable,
-  RefreshControl,
-  ScrollView,
-  Text,
-  View,
-} from 'react-native';
+  AppText,
+  Avatar,
+  BottomSheet,
+  Chip,
+  EmptyState,
+  FAB,
+  IconButton,
+  ListGroup,
+  ListRow,
+  Page,
+  SearchField,
+  Skeleton,
+  type BarAction,
+} from './components';
 import {
   useAction,
   useClient,
@@ -18,62 +22,69 @@ import {
   setCached,
   getCached,
 } from './client';
-import type { ChatMessage, DMData, PickedFile, Route } from './types';
-import {
-  Button,
-  Card,
-  Choice,
-  Empty,
-  ErrorBanner,
-  FormModal,
-  Input,
-  Label,
-  Sheet,
-  Busy,
-  Avatar,
-  confirmDelete,
-  notifyError,
-  styles,
-  usePalette,
-  Icon,
-  IconButton,
-  radius,
-} from './ui';
-import { download, pickFile, startRecording, stopRecording } from './native';
-
+import { Composer } from './conversation/Composer';
+import { MessageList } from './conversation/MessageList';
 import { getLocale, t } from './i18n';
+import { Icon, type IconName } from './icons';
+import { pickFile } from './native';
+import { CONTENT_WIDTH, radius, space, TARGET, usePalette } from './theme';
+import type { ChatMessage, DMData, PickedFile, Route } from './types';
+import { confirmDelete, ErrorBanner, FormModal, notifyError } from './ui';
+
 type ChatData = {
   conversationId: string;
   messages: ChatMessage[];
   pinnedMessages?: ChatMessage[];
   savedMessages?: ChatMessage[];
 };
-export function ChatScreen() {
-  const { data, loading, error, refresh } = useResource<ChatData>(
+type Filter = 'all' | 'pinned' | 'saved';
+const EMOJI = ['👍', '❤️', '😂', '🎉', '😮', '🙏'];
+const NO_MESSAGES: ChatMessage[] = [];
+export function ChatScreen({
+  onActions,
+}: {
+  /** Puts this screen's own buttons in the app bar. */
+  onActions?: (actions: BarAction[]) => void;
+}) {
+  const { data, error, refresh } = useResource<ChatData>(
     'chat',
     10000,
   );
   const { session, api, supabase } = useClient();
   const action = useAction();
+  const ink = usePalette();
   const [body, setBody] = useState('');
   const [reply, setReply] = useState<ChatMessage | null>(null);
   const [selected, setSelected] = useState<ChatMessage | null>(null);
   const [editing, setEditing] = useState<ChatMessage | null>(null);
   const [busy, setBusy] = useState(false);
-  const [recording, setRecording] = useState(false);
   const [attachments, setAttachments] = useState<PickedFile[]>([]);
-  const [filter, setFilter] = useState('all');
+  const [filter, setFilter] = useState<Filter>('all');
+  const [choosing, setChoosing] = useState(false);
+  const [connection, setConnection] = useState<
+    'connecting' | 'live' | 'reconnecting'
+  >('connecting');
   const [typing, setTyping] = useState<
     Record<string, { name: string; until: number }>
   >({});
-  const c = usePalette();
-  const list = useRef<FlatList<ChatMessage>>(null);
   const channelRef = useRef<ReturnType<
     NonNullable<typeof supabase>['channel']
   > | null>(null);
   const can = (key: string) => session?.permissions.includes(key) || false;
+  const filterLabel = t('Filter messages');
+  useEffect(() => {
+    onActions?.([
+      {
+        icon: 'filter',
+        label: filterLabel,
+        testID: 'chat-filter',
+        onPress: () => setChoosing(true),
+      },
+    ]);
+  }, [onActions, filterLabel]);
   useEffect(() => {
     if (!supabase || !session || !data?.conversationId) return;
+    let subscribed = true;
     const channel = supabase
       .channel(`family:${session.family.id}:chat`, {
         config: { private: true },
@@ -115,10 +126,15 @@ export function ChatScreen() {
           }));
       })
       .subscribe(status => {
+        // Closing this channel on the way out also reports a status.
+        if (!subscribed) return;
+        setConnection(status === 'SUBSCRIBED' ? 'live' : 'reconnecting');
         if (status === 'SUBSCRIBED') void refresh();
       });
     channelRef.current = channel;
     return () => {
+      subscribed = false;
+      setConnection('connecting');
       channelRef.current = null;
       void supabase.removeChannel(channel);
     };
@@ -162,9 +178,10 @@ export function ChatScreen() {
         },
       });
   };
-  const send = async (attachment?: PickedFile, voice = false) => {
+  /** Says whether the message went through. */
+  const send = async (attachment?: PickedFile, voice = false): Promise<boolean> => {
     if ((!body.trim() && !attachment && !attachments.length) || !data || busy)
-      return;
+      return false;
     const text = body.trim(),
       previous = getCached<ChatData>('chat');
     const pendingId = `pending-${Date.now()}`;
@@ -189,6 +206,7 @@ export function ChatScreen() {
       isPinned: false,
       isSavedByMe: false,
     };
+    setFilter('all');
     if (previous)
       setCached('chat', {
         ...previous,
@@ -232,282 +250,174 @@ export function ChatScreen() {
           : {}),
       });
       await refresh();
+      return true;
     } catch (problem) {
       if (previous) setCached('chat', previous);
       setBody(text);
+      setReply(reply);
       if (!voice) setAttachments(queuedFiles);
       notifyError(problem);
+      return false;
     } finally {
       setBusy(false);
     }
   };
-  const record = async () => {
-    try {
-      if (recording) {
-        setRecording(false);
-        const file = await stopRecording();
-        if (file) await send(file, true);
-      } else {
-        await startRecording();
-        setRecording(true);
+  const messageAction = useCallback(
+    async (kind: string, message: ChatMessage, value?: string) => {
+      setSelected(null);
+      try {
+        await action(`chat-${kind}`, message.id, value);
+        await refresh();
+      } catch (problem) {
+        notifyError(problem);
       }
-    } catch (problem) {
-      setRecording(false);
-      notifyError(problem);
-    }
-  };
-  useEffect(
-    () => () => {
-      if (recording) void stopRecording().catch(() => {});
     },
-    [recording],
+    [action, refresh],
   );
-  const messageAction = async (
-    kind: string,
-    message: ChatMessage,
-    value?: string,
-  ) => {
-    setSelected(null);
+  const react = useCallback(
+    (message: ChatMessage, emoji: string) => {
+      void messageAction('react', message, emoji);
+    },
+    [messageAction],
+  );
+  const attach = async () => {
     try {
-      await action(`chat-${kind}`, message.id, value);
-      await refresh();
+      const file = await pickFile();
+      if (!file) return;
+      if (file.size > 4 * 1024 * 1024)
+        throw new Error(t('Choose a chat file smaller than 4 MB.'));
+      setAttachments(current => [...current, file]);
     } catch (problem) {
       notifyError(problem);
     }
   };
-  const source =
-    filter === 'pinned'
-      ? data?.pinnedMessages ?? data?.messages
-      : filter === 'saved'
-      ? data?.savedMessages ?? data?.messages
-      : data?.messages;
-  const visible = (source || []).filter(
-    message =>
-      filter === 'all' ||
-      (filter === 'pinned' ? message.isPinned : message.isSavedByMe),
-  );
+  const messages = useMemo(() => {
+    if (filter === 'all') return data?.messages ?? NO_MESSAGES;
+    const listed =
+      (filter === 'pinned' ? data?.pinnedMessages : data?.savedMessages) ??
+      data?.messages ??
+      NO_MESSAGES;
+    return listed.filter(message =>
+      filter === 'pinned' ? message.isPinned : message.isSavedByMe,
+    );
+  }, [data, filter]);
+  const options = (message: ChatMessage) => {
+    const entries: (
+      | { title: string; icon: IconName; danger?: boolean; onPress: () => void }
+      | false
+    )[] = [
+      can('chat.send') && {
+        title: t('Reply'),
+        icon: 'reply',
+        onPress: () => {
+          setReply(message);
+          setSelected(null);
+        },
+      },
+      {
+        title: message.isSavedByMe ? t('Unsave') : t('Save message'),
+        icon: 'bookmark',
+        onPress: () => {
+          void messageAction('save', message);
+        },
+      },
+      can('chat.pin_any_message') && {
+        title: message.isPinned ? t('Unpin') : t('Pin message'),
+        icon: 'pin',
+        onPress: () => {
+          void messageAction('pin', message);
+        },
+      },
+      message.isMine &&
+        can('chat.edit_own') && {
+          title: t('Edit message'),
+          icon: 'pencil',
+          onPress: () => {
+            setEditing(message);
+            setSelected(null);
+          },
+        },
+      ((message.isMine && can('chat.edit_own')) || can('chat.delete_any_message')) && {
+        title: t('Delete message'),
+        icon: 'trash',
+        danger: true,
+        onPress: () =>
+          confirmDelete(
+            t('Message'),
+            () => messageAction('delete', message),
+            t('Delete this message?'),
+          ),
+      },
+    ];
+    return entries.filter(entry => entry !== false);
+  };
+  const filters: { value: Filter; label: string; icon: IconName }[] = [
+    { value: 'all', label: t('All messages'), icon: 'chat' },
+    { value: 'pinned', label: t('Pinned'), icon: 'pin' },
+    { value: 'saved', label: t('Saved'), icon: 'bookmark' },
+  ];
+  const writers = Object.values(typing)
+    .map(entry => entry.name)
+    .join(', ');
   return (
-    <KeyboardAvoidingView
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      style={{ flex: 1 }}
-    >
-      <View style={{ paddingHorizontal: 20, paddingTop: 16, gap: 12 }}>
-        <View style={styles.row}>
-          <Label large>{t('Family chat')}</Label>
-          <View style={{ flex: 1 }} />
-          <View style={[styles.row, { gap: 6 }]}>
-            <Icon name="dot" color={c.success} size={12} />
-            <Label muted>{t('Live')}</Label>
-          </View>
-        </View>
-        <View style={styles.wrap}>
-          {['all', 'pinned', 'saved'].map(value => (
-            <Button
-              key={value}
-              secondary={value !== filter}
-              onPress={() => setFilter(value)}
-            >
-              {value[0].toUpperCase() + value.slice(1)}
-            </Button>
-          ))}
-        </View>
-        <ErrorBanner
-          message={error}
-          retry={() => {
-            void refresh();
-          }}
-        />
-      </View>
-      <FlatList
-        ref={list}
-        data={visible}
-        keyExtractor={message => message.id}
-        contentContainerStyle={{ padding: 20, gap: 13, flexGrow: 1 }}
-        refreshControl={
-          <RefreshControl
-            refreshing={loading && !!data}
-            onRefresh={() => {
-              void refresh();
-            }}
-            tintColor={c.primary}
+    <View style={{ flex: 1 }}>
+      <Banner error={error} retry={refresh} />
+      {filter !== 'all' ? (
+        <View style={{ flexDirection: 'row', paddingHorizontal: space.lg }}>
+          <Chip
+            removable
+            label={filters.find(entry => entry.value === filter)!.label}
+            testID="chat-filter-chip"
+            onPress={() => setFilter('all')}
           />
-        }
-        onContentSizeChange={() => {
-          if (filter === 'all') list.current?.scrollToEnd({ animated: false });
-        }}
-        ListEmptyComponent={
-          loading && !data ? (
-            <Busy />
-          ) : (
-            <Empty
-              title={
-                filter === 'all'
-                  ? t('Start the conversation')
-                  : filter === 'pinned'
-                  ? t('No pinned messages')
-                  : t('No saved messages')
-              }
-              body={t('Your family’s messages will appear here.')}
-            />
-          )
-        }
-        renderItem={({ item: message }) => (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={t('{name}: {message}. Hold for message options.', {
-              name: message.sender?.displayName || t('Family member'),
-              message: message.deletedAt ? t('Message removed') : message.body,
-            })}
-            onLongPress={() => {
-              if (!message.pending && !message.deletedAt) setSelected(message);
-            }}
-            delayLongPress={350}
-            style={{
-              maxWidth: '92%',
-              alignSelf: message.isMine ? 'flex-end' : 'flex-start',
-            }}
-          >
-            <View
-              style={{
-                backgroundColor: message.isMine ? c.tint : c.surface,
-                borderRadius: radius.card,
-                borderWidth: message.isMine ? 0 : 1,
-                borderColor: c.line,
-                padding: 14,
-                gap: 7,
-                opacity: message.pending ? 0.6 : 1,
-              }}
-            >
-              {!message.isMine ? (
-                <Text style={{ color: c.primary, fontWeight: '600' }}>
-                  {message.sender?.displayName || t('Family member')}
-                </Text>
-              ) : null}
-              {message.replyTo ? (
-                <View
-                  style={{
-                    paddingLeft: 10,
-                    borderLeftWidth: 3,
-                    borderLeftColor: c.primary,
-                  }}
-                >
-                  <Label muted>
-                    {message.replyTo.sender?.displayName || t('Reply')}
-                  </Label>
-                  <Text
-                    numberOfLines={2}
-                    style={{ color: c.muted, fontSize: 13 }}
-                  >
-                    {message.replyTo.body}
-                  </Text>
-                </View>
-              ) : null}
-              <Label>
-                {message.deletedAt ? t('Message removed') : message.body}
-              </Label>
-              {!message.deletedAt
-                ? message.attachments.map(attachment => (
-                    <View key={attachment.id} style={{ gap: 6 }}>
-                      {attachment.mimeType.startsWith('image/') &&
-                      attachment.url ? (
-                        <Image
-                          source={{ uri: attachment.url }}
-                          accessibilityLabel={attachment.fileName}
-                          style={{ width: 220, height: 170, borderRadius: 12 }}
-                        />
-                      ) : null}
-                      <Button
-                        secondary
-                        onPress={() => {
-                          if (!attachment.url) return;
-                          if (
-                            attachment.mimeType.startsWith('audio/') ||
-                            attachment.mimeType.startsWith('video/')
-                          )
-                            void Linking.openURL(attachment.url).catch(
-                              notifyError,
-                            );
-                          else
-                            void download(
-                              attachment.url,
-                              attachment.fileName,
-                              attachment.mimeType,
-                            ).catch(notifyError);
-                        }}
-                      >
-                        {attachment.mimeType.startsWith('audio/')
-                          ? `${t('Play voice message')}${
-                              message.voiceDurationMs
-                                ? ` · ${Math.round(
-                                    message.voiceDurationMs / 1000,
-                                  )} s`
-                                : ''
-                            }`
-                          : attachment.fileName}
-                      </Button>
-                    </View>
-                  ))
-                : null}
-              <View style={styles.wrap}>
-                {message.reactions.map(reaction => (
-                  <Button
-                    key={reaction.emoji}
-                    secondary={!reaction.reactedByMe}
-                    quiet={!reaction.reactedByMe}
-                    disabled={!can('chat.react')}
-                    onPress={() => {
-                      void messageAction('react', message, reaction.emoji);
-                    }}
-                  >
-                    {reaction.emoji} {reaction.count}
-                  </Button>
-                ))}
-              </View>
-              <Text
-                style={{ color: c.muted, fontSize: 11, textAlign: 'right' }}
-              >
-                {message.isPinned ? `${t('Pinned')} · ` : ''}
-                {message.isSavedByMe ? `${t('Saved')} · ` : ''}
-                {message.pending
-                  ? t('Sending…')
-                  : new Date(message.createdAt).toLocaleTimeString(getLocale(), {
-                      hour: 'numeric',
-                      minute: '2-digit',
-                    })}
-                {message.editedAt ? ` · ${t('edited')}` : ''}
-              </Text>
-            </View>
-          </Pressable>
-        )}
-      />
-      {Object.values(typing).length ? (
-        <View style={{ paddingHorizontal: 22, paddingBottom: 5 }}>
-          <Label muted>
-            {Object.values(typing)
-              .map(entry => entry.name)
-              .join(', ')}{' '}
-            {t('typing…')}
-          </Label>
         </View>
       ) : null}
+      {connection === 'reconnecting' ? (
+        <Status>{t('Reconnecting…')}</Status>
+      ) : null}
+      <MessageList
+        messages={messages}
+        live={filter === 'all'}
+        loading={!data && !error}
+        onRefresh={refresh}
+        emptyTitle={
+          filter === 'all'
+            ? t('Start the conversation')
+            : filter === 'pinned'
+            ? t('No pinned messages')
+            : t('No saved messages')
+        }
+        emptyBody={
+          filter === 'all'
+            ? t('Your family’s messages will appear here.')
+            : t('Hold a message to see what you can do with it.')
+        }
+        onOptions={setSelected}
+        onReact={can('chat.react') ? react : undefined}
+      />
+      {writers ? <Status>{`${writers} ${t('typing…')}`}</Status> : null}
       {can('chat.send') ? (
-        <View
-          style={{
-            padding: 12,
-            paddingBottom: 8,
-            borderTopWidth: 1,
-            borderTopColor: c.line,
-            backgroundColor: c.surface,
-            gap: 8,
+        <Composer
+          placeholder={t('Message your family')}
+          value={body}
+          onChangeText={type}
+          busy={busy}
+          ready={Boolean(body.trim() || attachments.length)}
+          onSend={() => {
+            void send();
           }}
+          onAttach={() => {
+            void attach();
+          }}
+          attachDisabled={attachments.length >= 10}
+          onVoice={clip => send(clip, true)}
         >
           {reply ? (
-            <View style={styles.row}>
-              <View style={{ flex: 1 }}>
-                <Text numberOfLines={1} style={{ color: c.muted }}>
-                  {t('Replying to')} {reply.sender?.displayName}: {reply.body}
-                </Text>
-              </View>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
+              <Icon name="reply" color={ink.muted} />
+              <AppText role="secondary" tone="muted" numberOfLines={1} style={{ flex: 1 }}>
+                {t('Replying to')} {reply.sender?.displayName}: {reply.body}
+              </AppText>
               <IconButton
                 icon="close"
                 label={t('Cancel reply')}
@@ -515,150 +425,105 @@ export function ChatScreen() {
               />
             </View>
           ) : null}
-          {recording ? (
-            <View style={[styles.row, { gap: 8 }]}>
-              <Icon name="dot" color={c.danger} size={14} />
-              <Label>{t('Recording voice message… Tap Stop to send.')}</Label>
-            </View>
-          ) : null}
           {attachments.length ? (
-            <View style={styles.wrap}>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }}>
               {attachments.map((file, index) => (
-                <Button
+                <Chip
                   key={`${file.uri}-${index}`}
-                  secondary
+                  removable
+                  label={file.name}
+                  accessibilityLabel={t('Remove {name}', { name: file.name })}
                   onPress={() =>
-                    setAttachments(current =>
-                      current.filter((_, at) => at !== index),
-                    )
+                    setAttachments(current => current.filter((_, at) => at !== index))
                   }
-                >
-                  {file.name} {t('· Remove')}
-                </Button>
+                />
               ))}
             </View>
           ) : null}
-          <View style={[styles.row, { alignItems: 'flex-end' }]}>
-            <Button
-              quiet
-              disabled={busy || recording || attachments.length >= 10}
-              onPress={() => {
-                void pickFile()
-                  .then(file => {
-                    if (file) {
-                      if (file.size > 4 * 1024 * 1024)
-                        throw new Error(
-                          t('Choose a chat file smaller than 4 MB.'),
-                        );
-                      setAttachments(current => [...current, file]);
-                    }
-                  })
-                  .catch(notifyError);
-              }}
-            >
-              ＋
-            </Button>
-            <View style={{ flex: 1 }}>
-              <Input
-                placeholder={t('Message your family')}
-                value={body}
-                onChangeText={type}
+        </Composer>
+      ) : null}
+      {choosing ? (
+        <BottomSheet
+          title={t('Filter messages')}
+          closeLabel={t('Close')}
+          onClose={() => setChoosing(false)}
+        >
+          <SheetRows>
+            {filters.map(entry => (
+              <ListRow
+                key={entry.value}
+                title={entry.label}
+                leading={<Icon name={entry.icon} color={ink.muted} />}
+                selected={filter === entry.value}
+                testID={`chat-filter-${entry.value}`}
+                onPress={() => {
+                  setFilter(entry.value);
+                  setChoosing(false);
+                }}
               />
-            </View>
-            <Button
-              disabled={
-                busy || recording || (!body.trim() && !attachments.length)
-              }
-              onPress={() => {
-                void send();
-              }}
-            >
-              {t('Send')}
-            </Button>
-          </View>
-          <Button
-            quiet
-            disabled={busy || attachments.length > 0}
-            onPress={() => {
-              void record();
-            }}
-          >
-            {recording ? t('Stop and send voice') : t('Record voice message')}
-          </Button>
-        </View>
+            ))}
+          </SheetRows>
+        </BottomSheet>
       ) : null}
       {selected ? (
-        <Sheet title={t('Message options')} onClose={() => setSelected(null)}>
-          <Label>{selected.body}</Label>
-          {can('chat.send') ? (
-            <Button
-              secondary
-              onPress={() => {
-                setReply(selected);
-                setSelected(null);
-              }}
-            >
-              {t('Reply')}
-            </Button>
+        <BottomSheet
+          title={t('Message options')}
+          closeLabel={t('Close')}
+          onClose={() => setSelected(null)}
+        >
+          {selected.body ? (
+            <AppText role="secondary" tone="muted" numberOfLines={2}>
+              {selected.body}
+            </AppText>
           ) : null}
           {can('chat.react') ? (
-            <View style={styles.wrap}>
-              {['👍', '❤️', '😂', '🎉', '😮', '🙏'].map(emoji => (
-                <Button
-                  key={emoji}
-                  secondary
-                  onPress={() => {
-                    void messageAction('react', selected, emoji);
-                  }}
-                >
-                  {emoji}
-                </Button>
-              ))}
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between' }}>
+              {EMOJI.map(emoji => {
+                const chosen = selected.reactions.some(
+                  reaction => reaction.emoji === emoji && reaction.reactedByMe,
+                );
+                return (
+                  <Pressable
+                    key={emoji}
+                    accessibilityRole="button"
+                    accessibilityLabel={t('React with {emoji}', { emoji })}
+                    accessibilityState={{ selected: chosen }}
+                    onPress={() => react(selected, emoji)}
+                    style={({ pressed }) => ({
+                      width: TARGET,
+                      height: TARGET,
+                      borderRadius: radius.full,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      backgroundColor: chosen || pressed ? ink.tint : ink.subtle,
+                      borderWidth: 1,
+                      borderColor: chosen ? ink.primary : 'transparent',
+                    })}
+                  >
+                    <AppText role="title" allowFontScaling={false}>
+                      {emoji}
+                    </AppText>
+                  </Pressable>
+                );
+              })}
             </View>
           ) : null}
-          <Button
-            secondary
-            onPress={() => {
-              void messageAction('save', selected);
-            }}
-          >
-            {selected.isSavedByMe ? t('Unsave') : t('Save message')}
-          </Button>
-          {can('chat.pin_any_message') ? (
-            <Button
-              secondary
-              onPress={() => {
-                void messageAction('pin', selected);
-              }}
-            >
-              {selected.isPinned ? t('Unpin') : t('Pin message')}
-            </Button>
-          ) : null}
-          {selected.isMine && can('chat.edit_own') ? (
-            <Button
-              secondary
-              onPress={() => {
-                setEditing(selected);
-                setSelected(null);
-              }}
-            >
-              {t('Edit message')}
-            </Button>
-          ) : null}
-          {(selected.isMine && can('chat.edit_own')) ||
-          can('chat.delete_any_message') ? (
-            <Button
-              danger
-              onPress={() =>
-                confirmDelete('this message', () =>
-                  messageAction('delete', selected),
-                )
-              }
-            >
-              {t('Delete message')}
-            </Button>
-          ) : null}
-        </Sheet>
+          <SheetRows>
+            {options(selected).map(option => (
+              <ListRow
+                key={option.title}
+                title={option.title}
+                danger={option.danger}
+                // An action, not a link to a page.
+                trailing={null}
+                leading={
+                  <Icon name={option.icon} color={option.danger ? ink.danger : ink.muted} />
+                }
+                onPress={option.onPress}
+              />
+            ))}
+          </SheetRows>
+        </BottomSheet>
       ) : null}
       {editing ? (
         <FormModal
@@ -680,29 +545,97 @@ export function ChatScreen() {
           }}
         />
       ) : null}
-    </KeyboardAvoidingView>
+    </View>
+  );
+}
+
+/** Rows that reach the edges of a sheet. */
+function SheetRows({ children }: { children: React.ReactNode }) {
+  return <View style={{ marginHorizontal: -space.lg }}>{children}</View>;
+}
+function Banner({ error, retry }: { error: string; retry: () => Promise<void> }) {
+  if (!error) return null;
+  return (
+    <View style={{ paddingHorizontal: space.lg, paddingBottom: space.sm }}>
+      <ErrorBanner
+        message={error}
+        retry={() => {
+          void retry();
+        }}
+      />
+    </View>
+  );
+}
+/** A quiet line about the conversation itself. */
+function Status({ children }: { children: string }) {
+  return (
+    <AppText
+      role="caption"
+      tone="muted"
+      accessibilityLiveRegion="polite"
+      style={{
+        width: '100%',
+        maxWidth: CONTENT_WIDTH,
+        alignSelf: 'center',
+        paddingHorizontal: space.lg,
+        paddingVertical: space.xs,
+      }}
+    >
+      {children}
+    </AppText>
   );
 }
 
 export function DMScreen({
   id,
   navigate,
+  onTitle,
 }: {
   id?: string;
   navigate: (route: Route) => void;
+  /** Names the app bar after the other people in the conversation. */
+  onTitle: (title: string) => void;
 }) {
   const path = id ? `dms/${id}` : 'dms';
-  const { data, loading, error, refresh } = useResource<DMData>(
+  const { data, error, refresh } = useResource<DMData>(
     path,
     id ? 8000 : 0,
   );
   const { session, supabase } = useClient();
   const action = useAction();
   const [body, setBody] = useState('');
-  const [target, setTarget] = useState('');
+  const [picking, setPicking] = useState(false);
+  const [search, setSearch] = useState('');
   const [busy, setBusy] = useState(false);
-  const c = usePalette();
-  const list = useRef<FlatList<DMData['messages'][number]>>(null);
+  const me = session?.memberId;
+  const others = (conversation?: DMData['conversations'][number]) =>
+    (conversation?.members ?? [])
+      .filter(member => member.memberId !== me)
+      .map(member => member.member.user.displayName);
+  const company = others(data?.conversations.find(entry => entry.id === id));
+  const names = company.join(', ');
+  const messages = useMemo<ChatMessage[]>(
+    () =>
+      (data?.messages ?? []).map(message => ({
+        id: message.id,
+        body: message.body,
+        createdAt: message.createdAt,
+        isMine: message.senderMemberId === me,
+        sender: {
+          memberId: message.senderMemberId,
+          displayName: message.sender?.user.displayName ?? '',
+        },
+        pending: message.id.startsWith('pending-'),
+        isPinned: false,
+        isSavedByMe: false,
+        reactions: [],
+        attachments: [],
+      })),
+    [data?.messages, me],
+  );
+  useEffect(() => {
+    if (names) onTitle(names);
+  }, [names, onTitle]);
   useEffect(() => {
     if (!id || !supabase) return;
     const channel = supabase
@@ -755,209 +688,127 @@ export function DMScreen({
       setBusy(false);
     }
   };
-  if (!id)
-    return (
-      <ScrollViewWrapper loading={loading && !!data} refresh={refresh}>
-        <Label large>{t('Direct messages')}</Label>
-        <ErrorBanner
-          message={error}
-          retry={() => {
-            void refresh();
-          }}
-        />
-        {session?.permissions.includes('dms.send') ? (
-          <Card>
-            <Choice
-              label={t('Family member')}
-              value={target}
-              onChange={setTarget}
-              options={[
-                { value: '', label: t('Choose a member') },
-                ...(data?.members || []).map(member => ({
-                  value: member.id,
-                  label: member.user.displayName,
-                })),
-              ]}
-            />
-            <Button
-              disabled={!target || busy}
-              onPress={() => {
-                setBusy(true);
-                void action<{ id: string }>('dm-start', target)
-                  .then(result => navigate({ name: 'dms', id: result.id }))
-                  .catch(notifyError)
-                  .finally(() => setBusy(false));
-              }}
-            >
-              {t('Start conversation')}
-            </Button>
-          </Card>
-        ) : null}
-        {loading && !data ? <Busy /> : null}
-        {data?.conversations.map(conversation => (
-          <Pressable
-            key={conversation.id}
-            accessibilityRole="button"
-            onPress={() => navigate({ name: 'dms', id: conversation.id })}
-          >
-            <Card>
-              <View style={styles.row}>
-                <Avatar
-                  name={conversation.members
-                    .filter(member => member.memberId !== session?.memberId)
-                    .map(member => member.member.user.displayName)
-                    .join(', ')}
-                />
-                <Label>
-                  {conversation.members
-                    .filter(member => member.memberId !== session?.memberId)
-                    .map(member => member.member.user.displayName)
-                    .join(', ') || t('Conversation')}
-                </Label>
-              </View>
-            </Card>
-          </Pressable>
-        ))}
-        {!loading && !data?.conversations.length ? (
-          <Empty
-            title={t('A private place to talk')}
-            body={t('Choose a family member to start a conversation.')}
-          />
-        ) : null}
-      </ScrollViewWrapper>
+  if (!id) {
+    const members = [...(data?.members ?? [])].sort((a, b) =>
+      a.user.displayName.localeCompare(b.user.displayName, getLocale()),
     );
-  return (
-    <KeyboardAvoidingView
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      style={{ flex: 1 }}
-    >
-      <View style={{ padding: 16 }}>
-        <Label large>
-          {data?.conversations
-            .find(conversation => conversation.id === id)
-            ?.members.filter(member => member.memberId !== session?.memberId)
-            .map(member => member.member.user.displayName)
-            .join(', ') || t('Direct message')}
-        </Label>
-        <ErrorBanner
-          message={error}
-          retry={() => {
-            void refresh();
-          }}
-        />
-      </View>
-      <FlatList
-        ref={list}
-        data={data?.messages || []}
-        keyExtractor={message => message.id}
-        contentContainerStyle={{ padding: 20, gap: 12, flexGrow: 1 }}
-        onContentSizeChange={() =>
-          list.current?.scrollToEnd({ animated: false })
-        }
-        refreshControl={
-          <RefreshControl
-            refreshing={loading && !!data}
-            onRefresh={() => {
-              void refresh();
-            }}
-            tintColor={c.primary}
-          />
-        }
-        ListEmptyComponent={
-          loading && !data ? (
-            <Busy />
-          ) : (
-            <Empty
-              title={t('Say hello')}
-              body={t('Only the participants can read this conversation.')}
+    const wanted = search.trim().toLocaleLowerCase(getLocale());
+    const found = members.filter(member =>
+      member.user.displayName.toLocaleLowerCase(getLocale()).includes(wanted),
+    );
+    return (
+      <>
+        <Page
+          onRefresh={refresh}
+          fab={
+            session?.permissions.includes('dms.send') && members.length ? (
+              <FAB
+                label={t('New message')}
+                testID="dm-new"
+                onPress={() => {
+                  setSearch('');
+                  setPicking(true);
+                }}
+              />
+            ) : undefined
+          }
+        >
+          {error ? (
+            <ErrorBanner
+              message={error}
+              retry={() => {
+                void refresh();
+              }}
             />
-          )
-        }
-        renderItem={({ item: message }) => (
-          <View
-            style={{
-              alignSelf:
-                message.senderMemberId === session?.memberId
-                  ? 'flex-end'
-                  : 'flex-start',
-              maxWidth: '88%',
-              backgroundColor:
-                message.senderMemberId === session?.memberId
-                  ? c.tint
-                  : c.surface,
-              padding: 15,
-              borderRadius: radius.card,
-              gap: 5,
-            }}
+          ) : null}
+          {!data && !error ? <Skeleton /> : null}
+          <ListGroup>
+            {data?.conversations.map(conversation => {
+              const title = others(conversation).join(', ') || t('Conversation');
+              return (
+                <ListRow
+                  key={conversation.id}
+                  title={title}
+                  leading={<Avatar name={title} size={40} />}
+                  onPress={() => navigate({ name: 'dms', id: conversation.id })}
+                />
+              );
+            })}
+          </ListGroup>
+          {data && !data.conversations.length ? (
+            <EmptyState
+              icon="mail"
+              title={t('A private place to talk')}
+              body={t('Choose a family member to start a conversation.')}
+            />
+          ) : null}
+        </Page>
+        {picking ? (
+          <BottomSheet
+            title={t('New message')}
+            closeLabel={t('Close')}
+            onClose={() => setPicking(false)}
           >
-            <Label>{message.body}</Label>
-            <Text style={{ color: c.muted, fontSize: 11 }}>
-              {message.id.startsWith('pending-')
-                ? t('Sending…')
-                : new Date(message.createdAt).toLocaleTimeString(undefined, {
-                    hour: 'numeric',
-                    minute: '2-digit',
-                  })}
-            </Text>
-          </View>
-        )}
+            {/* A handful of people is quicker to read than to search. */}
+            {members.length > 6 ? (
+              <SearchField
+                value={search}
+                onChangeText={setSearch}
+                placeholder={t('Search members')}
+              />
+            ) : null}
+            <SheetRows>
+              {found.map(member => (
+                <ListRow
+                  key={member.id}
+                  title={member.user.displayName}
+                  leading={<Avatar name={member.user.displayName} size={40} />}
+                  disabled={busy}
+                  testID={`dm-member-${member.id}`}
+                  onPress={() => {
+                    setBusy(true);
+                    void action<{ id: string }>('dm-start', member.id)
+                      .then(result => {
+                        setPicking(false);
+                        navigate({ name: 'dms', id: result.id });
+                      })
+                      .catch(notifyError)
+                      .finally(() => setBusy(false));
+                  }}
+                />
+              ))}
+            </SheetRows>
+            {!found.length ? (
+              <AppText tone="muted">{t('No one matches.')}</AppText>
+            ) : null}
+          </BottomSheet>
+        ) : null}
+      </>
+    );
+  }
+  return (
+    <View style={{ flex: 1 }}>
+      <Banner error={error} retry={refresh} />
+      <MessageList
+        messages={messages}
+        loading={!data && !error}
+        onRefresh={refresh}
+        // The app bar already says who the other person is.
+        showSenders={company.length > 1}
+        emptyTitle={t('Say hello')}
+        emptyBody={t('Only the participants can read this conversation.')}
       />
       {session?.permissions.includes('dms.send') ? (
-        <View
-          style={[
-            styles.row,
-            {
-              padding: 12,
-              backgroundColor: c.surface,
-              borderTopWidth: 1,
-              borderTopColor: c.line,
-            },
-          ]}
-        >
-          <View style={{ flex: 1 }}>
-            <Input
-              placeholder={t('Write a private message')}
-              value={body}
-              onChangeText={setBody}
-            />
-          </View>
-          <Button
-            disabled={busy || !body.trim()}
-            onPress={() => {
-              void send();
-            }}
-          >
-            {t('Send')}
-          </Button>
-        </View>
-      ) : null}
-    </KeyboardAvoidingView>
-  );
-}
-function ScrollViewWrapper({
-  children,
-  loading,
-  refresh,
-}: {
-  children: React.ReactNode;
-  loading: boolean;
-  refresh: () => Promise<void>;
-}) {
-  const c = usePalette();
-  return (
-    <ScrollView
-      contentContainerStyle={styles.content}
-      refreshControl={
-        <RefreshControl
-          refreshing={loading}
-          onRefresh={() => {
-            void refresh();
+        <Composer
+          placeholder={t('Write a private message')}
+          value={body}
+          onChangeText={setBody}
+          busy={busy}
+          onSend={() => {
+            void send();
           }}
-          tintColor={c.primary}
         />
-      }
-    >
-      {children}
-    </ScrollView>
+      ) : null}
+    </View>
   );
 }

@@ -1,7 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Image,
-  Keyboard,
   KeyboardAvoidingView,
   Pressable,
   ScrollView,
@@ -57,6 +56,7 @@ import { TypeSheet } from './builder-sheets';
 import { PuzzleItemFields, PuzzleItems, SlideFields, SlideOptions, VideoSourceBox } from './builder-slides';
 import { QuizIcon } from './icons';
 import { IconAction, minutesLabel } from './library';
+import { useKeyboardOpen } from '../components';
 import { SlideMini } from './slides';
 import { ANSWER_ACCENTS, useLayout, usePlay } from './theme';
 
@@ -64,20 +64,6 @@ type OpenSheet = 'type' | 'add' | 'menu' | 'time' | 'points' | 'explanation' | '
 
 const pointsLabel = (points: number) =>
   points === 0 ? t('No points') : points.toLocaleString();
-
-/** True while the on-screen keyboard is open. */
-function useKeyboardOpen() {
-  const [open, setOpen] = useState(false);
-  useEffect(() => {
-    const shown = Keyboard.addListener('keyboardDidShow', () => setOpen(true));
-    const hidden = Keyboard.addListener('keyboardDidHide', () => setOpen(false));
-    return () => {
-      shown.remove();
-      hidden.remove();
-    };
-  }, []);
-  return open;
-}
 
 /**
  * One question, filling the screen: image, time limit, question text and the

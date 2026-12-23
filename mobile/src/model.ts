@@ -1,4 +1,4 @@
-import type { Field, Values, WorkspaceItem, PickedFile } from './types';
+import type { ChatMessage, Field, Values, WorkspaceItem, PickedFile } from './types';
 
 import { t } from './i18n';
 export function serverAddress(value: string) {
@@ -107,8 +107,9 @@ export function optimisticItem(
     pending: true,
   };
 }
+/** Six weeks around a month, from a Monday as on the web. */
 export function monthDays(year: number, month: number) {
-  const offset = new Date(year, month, 1).getDay();
+  const offset = (new Date(year, month, 1).getDay() + 6) % 7;
   return Array.from(
     { length: 42 },
     (_, i) => new Date(year, month, i - offset + 1),
@@ -120,6 +121,71 @@ export function dateKey(value: Date | string) {
     2,
     '0',
   )}-${String(date.getDate()).padStart(2, '0')}`;
+}
+type Span = { startAt: string; endAt: string; allDay?: boolean };
+/** Whether an event touches a day. Its end is exclusive, as on the web. */
+export function eventOnDay(event: Span, key: string) {
+  const day = new Date(`${key}T00:00:00`);
+  const next = new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1);
+  return new Date(event.startAt) < next && new Date(event.endAt) > day;
+}
+/** Whether an event is in the given month and is not over yet. */
+export function eventUpcomingInMonth(event: Span, month: Date, now: Date) {
+  const first = new Date(month.getFullYear(), month.getMonth(), 1);
+  const after = new Date(month.getFullYear(), month.getMonth() + 1, 1);
+  const end = new Date(event.endAt);
+  // An all-day event lasts until its last day is over, whatever its hours.
+  const over =
+    end <= now && !(event.allDay && eventOnDay(event, dateKey(now)));
+  return !over && new Date(event.startAt) < after && end > first;
+}
+/** What is still to come in a month, by day. A long event is listed once. */
+export function upcomingByDay<T extends Span>(events: T[], month: Date, now: Date) {
+  const days = new Map<string, T[]>();
+  const first = dateKey(new Date(month.getFullYear(), month.getMonth(), 1));
+  const from = [first, dateKey(now)].sort()[1];
+  for (const event of [...events].sort(byTime)) {
+    if (!eventUpcomingInMonth(event, month, now)) continue;
+    // One that already started is listed on the first day shown.
+    const day = [dateKey(event.startAt), from].sort()[1];
+    days.set(day, [...(days.get(day) ?? []), event]);
+  }
+  return [...days].sort(([a], [b]) => a.localeCompare(b));
+}
+/** All-day events first, then by starting time. */
+export const byTime = (a: Span, b: Span) =>
+  Number(b.allDay ?? false) - Number(a.allDay ?? false) ||
+  Date.parse(a.startAt) - Date.parse(b.startAt);
+export type ThreadRow = {
+  message: ChatMessage;
+  /** Set when this message opens a new day. */
+  opensDay: boolean;
+  /** First and last of a run by one sender, each within 5 minutes of the last. */
+  first: boolean;
+  last: boolean;
+};
+const RUN_GAP = 5 * 60 * 1000;
+/** Groups messages the way a conversation is read. */
+export function threadRows(messages: ChatMessage[]): ThreadRow[] {
+  const opensDay = (at: number) =>
+    !at || dateKey(messages[at].createdAt) !== dateKey(messages[at - 1].createdAt);
+  const opensRun = (at: number) => {
+    if (opensDay(at)) return true;
+    const message = messages[at];
+    const previous = messages[at - 1];
+    return (
+      message.isMine !== previous.isMine ||
+      message.sender?.memberId !== previous.sender?.memberId ||
+      // Saved and pinned lists run backwards in time.
+      Math.abs(Date.parse(message.createdAt) - Date.parse(previous.createdAt)) > RUN_GAP
+    );
+  };
+  return messages.map((message, at) => ({
+    message,
+    opensDay: opensDay(at),
+    first: opensRun(at),
+    last: at === messages.length - 1 || opensRun(at + 1),
+  }));
 }
 export function routeForPath(
   path: string,
