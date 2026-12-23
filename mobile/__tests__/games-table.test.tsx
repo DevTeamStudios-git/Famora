@@ -36,6 +36,9 @@ jest.mock('react-native-safe-area-context', () => ({
   SafeAreaView: jest.requireActual('react-native').View,
 }));
 
+import type { ChessView } from '../src/chess';
+import { dropSquare } from '../src/games/chess/ChessBoard';
+import { ChessHome } from '../src/games/chess/ChessHome';
 import { PlayroomHub } from '../src/games/hub';
 import { JoinGame } from '../src/games/screens';
 import { TableScreen } from '../src/games/table/TableScreen';
@@ -93,6 +96,19 @@ const table = (extra: Partial<TableView> = {}): TableView => ({
   board: null,
   result: null,
   rematchId: null,
+  ...extra,
+});
+const chess = (extra: Partial<ChessView> = {}): ChessView => ({
+  settings: { color: 'WHITE', time: 'NONE', takebacks: true },
+  white: 0,
+  black: 1,
+  moves: [],
+  san: [],
+  legal: ['e2e3', 'e2e4', 'g1f3', 'g1h3'],
+  clock: null,
+  offer: null,
+  can: { draw: true, takeback: false },
+  startedAt: new Date().toISOString(),
   ...extra,
 });
 const screen = (replace = jest.fn(), back = jest.fn()) => (
@@ -191,7 +207,7 @@ describe('Table screen', () => {
       await jest.advanceTimersByTimeAsync(200);
     });
     expect(button(view, 'table-start').props.disabled).toBe(false);
-    mockGameAction.mockResolvedValue(table({ stateVersion: 5, status: 'ACTIVE', turnSeats: [0] }));
+    mockGameAction.mockResolvedValue(table({ stateVersion: 5, board: chess(), status: 'ACTIVE', turnSeats: [0] }));
     await press(view, 'table-start');
     expect(mockGameAction).toHaveBeenCalledWith('game-table-start', 't1', {});
     expect(texts(view)).toContain('Your turn');
@@ -239,5 +255,102 @@ describe('Table screen', () => {
     await press(view, 'table-join');
     expect(mockGameAction).toHaveBeenCalledWith('game-table-join', 't1', {});
     expect(button(view, 'table-ready')).toBeDefined();
+  });
+});
+
+describe('Chess', () => {
+  const game = (board: ChessView, extra: Partial<TableView> = {}) =>
+    table({ status: 'ACTIVE', startBlock: null, turnSeats: [board.moves.length % 2], board, ...extra });
+  const open = async (view: TableView) => {
+    mockApi.mockResolvedValue(view);
+    const shown = await mount(screen());
+    await ReactTestRenderer.act(async () =>
+      shown.root
+        .findAll(node => node.props.testID === 'chess-board' && node.props.onLayout)[0]
+        .props.onLayout({ nativeEvent: { layout: { width: 328 } } }),
+    );
+    return shown;
+  };
+  const label = (view: View, square: string) => button(view, `square-${square}`).props.accessibilityLabel;
+
+  test('a tap shows where a piece can go, and a second tap plays it', async () => {
+    const view = await open(game(chess()));
+    expect(label(view, 'e2')).toBe('e2, White pawn');
+    await press(view, 'square-e2');
+    expect(label(view, 'e4')).toBe('e4, empty, you can move here');
+    expect(label(view, 'e5')).toBe('e5, empty');
+    mockGameAction.mockResolvedValue(game(chess({ moves: ['e2e4'], san: ['e4'], legal: [] }), { stateVersion: 4 }));
+    await press(view, 'square-e4');
+    expect(mockGameAction).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(mockGameAction.mock.calls[0])).toContain('"move":{"type":"MOVE","uci":"e2e4"}');
+    expect(label(view, 'e4')).toBe('e4, White pawn');
+    expect(button(view, 'move-1').props.accessibilityLabel).toBe('White pawn, e2 to e4');
+  });
+
+  test('a promotion asks which piece first', async () => {
+    const moves = 'a2a4 b7b5 a4b5 a7a6 b5a6 c8b7 a6b7 h7h6'.split(' ');
+    const legal = ['q', 'r', 'b', 'n'].map(kind => `b7a8${kind}`);
+    const view = await open(game(chess({ moves, san: moves, legal })));
+    await press(view, 'square-b7');
+    await press(view, 'square-a8');
+    expect(mockGameAction).not.toHaveBeenCalled();
+    mockGameAction.mockResolvedValue(game(chess({ moves, san: moves, legal }), { stateVersion: 4 }));
+    await press(view, 'promote-n');
+    expect(JSON.stringify(mockGameAction.mock.calls[0])).toContain('b7a8n');
+  });
+
+  test('a dragged piece lands on the nearest square, either way up', () => {
+    expect(dropSquare('e2', 3, -85, 41, 'w')).toBe('e4');
+    expect(dropSquare('e2', 3, 85, 41, 'b')).toBe('e4');
+    expect(dropSquare('h1', 60, 0, 41, 'w')).toBeNull();
+  });
+
+  test('a finished game says why it ended and can be replayed', async () => {
+    const moves = 'f2f3 e7e5 g2g4 d8h4'.split(' ');
+    const view = await open(
+      game(chess({ moves, san: ['f3', 'e5', 'g4', 'Qh4#'], legal: [] }), {
+        status: 'FINISHED',
+        turnSeats: [],
+        result: { winners: [1], reason: 'CHECKMATE' },
+      }),
+    );
+    expect(texts(view)).toContain('Checkmate');
+    expect(label(view, 'e1')).toBe('e1, White king, in check');
+    await press(view, 'move-1');
+    expect(label(view, 'h4')).toBe('h4, empty');
+    expect(label(view, 'f3')).toBe('f3, White pawn');
+  });
+
+  test("the other player's draw offer can be accepted", async () => {
+    const view = await open(game(chess({ offer: { kind: 'DRAW', seat: 1 } })));
+    expect(texts(view)).toContain('Ben offers a draw.');
+    mockGameAction.mockResolvedValue(game(chess(), { stateVersion: 4 }));
+    await press(view, 'chess-accept');
+    expect(JSON.stringify(mockGameAction.mock.calls[0])).toContain('"type":"ANSWER","accept":true');
+  });
+
+  test('its page creates a game with the chosen options and lists finished ones', async () => {
+    const navigate = jest.fn();
+    mockApi.mockResolvedValue({
+      game: 'CHESS',
+      canPlay: true,
+      canHost: true,
+      tables: [],
+      invitations: [],
+      watch: [],
+      finished: [{ tableId: 'old', players: ['Ada', 'Ben'], winners: ['Ben'], finishedAt: new Date().toISOString() }],
+    });
+    mockGameAction.mockResolvedValue({ tableId: 't9' });
+    const view = await mount(<ChessHome navigate={navigate} />);
+    await press(view, 'chess-time');
+    await press(view, 'chess-time-10+5');
+    await press(view, 'chess-create');
+    expect(mockGameAction).toHaveBeenCalledWith('game-table-create', undefined, {
+      game: 'CHESS',
+      settings: { color: 'RANDOM', time: '10+5', takebacks: true },
+    });
+    expect(navigate).toHaveBeenCalledWith({ name: 'game-table', id: 't9' });
+    await press(view, 'finished-old');
+    expect(navigate).toHaveBeenLastCalledWith({ name: 'game-table', id: 'old' });
   });
 });

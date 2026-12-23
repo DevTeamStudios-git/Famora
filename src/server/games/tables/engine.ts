@@ -6,6 +6,7 @@ import "server-only";
 
 import { SEAT_LIMITS, tKey, type TableGame } from "@/lib/games/table";
 import { GameError } from "@/server/games/access";
+import { chessEngine } from "@/server/games/chess/engine";
 
 export type EngineContext = {
   now: Date;
@@ -31,14 +32,18 @@ export type Step<S> = {
 export type GameEngine<S = unknown, M = unknown> = {
   /** Fills in defaults and rejects anything invalid. */
   parseSettings: (raw: unknown) => Record<string, unknown>;
-  start: (seats: number[], settings: Record<string, unknown>, ctx: EngineContext) => Step<S>;
+  start: (seats: number[], settings: Record<string, unknown>, ctx: EngineContext, hostSeat: number) => Step<S>;
   parseMove: (raw: unknown) => M;
+  /** Things a player may do while someone else is to move, such as an answer. */
+  outOfTurn?: (move: M) => boolean;
   /** Throws a GameError when the rules do not allow the move. */
   move: (state: S, seat: number, move: M, ctx: EngineContext) => Step<S>;
   /** Called once `deadlineAt` has passed. */
   timeout: (state: S, ctx: EngineContext) => Step<S>;
   /** Someone gives up or walks out. */
   leave: (state: S, seat: number, ctx: EngineContext) => Step<S>;
+  /** Options for a rematch hosted from this seat; the same ones by default. */
+  rematch?: (state: S, seat: number) => Record<string, unknown>;
   /**
    * What one viewer may see; `seat` is null for spectators. Build it field by
    * field: never copy the state and remove things from the copy.
@@ -46,8 +51,13 @@ export type GameEngine<S = unknown, M = unknown> = {
   view: (state: S, seat: number | null, now: Date) => unknown;
 };
 
-/** Chess joins in Phase 3 and UNO in Phase 4. */
-const ENGINES: Partial<Record<TableGame, GameEngine>> = {};
+/**
+ * Games people can play. Each engine only ever meets its own state and moves,
+ * which is why the types can be dropped here.
+ */
+const ENGINES: Partial<Record<TableGame, GameEngine>> = {
+  CHESS: chessEngine as unknown as GameEngine,
+};
 
 export function playableTableGames(): TableGame[] {
   return (Object.keys(SEAT_LIMITS) as TableGame[]).filter((game) => ENGINES[game]);

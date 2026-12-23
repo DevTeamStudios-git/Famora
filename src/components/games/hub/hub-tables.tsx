@@ -8,8 +8,8 @@ import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { GAME_NAMES } from "@/lib/games/game-catalog";
-import type { HubInvitation, HubTable, TableGame } from "@/lib/games/table";
-import { useT } from "@/lib/i18n/client";
+import type { FinishedTable, HubInvitation, HubTable, TableGame } from "@/lib/games/table";
+import { useLocale, useT } from "@/lib/i18n/client";
 import { cn } from "@/lib/utils";
 import { answerInvitation, createTable } from "@/server/actions/game-tables";
 
@@ -105,6 +105,31 @@ export function InvitationList({ invitations }: { invitations: HubInvitation[] }
           </li>
         );
       })}
+    </ul>
+  );
+}
+
+/** Finished games, to look at again move by move. */
+export function FinishedList({ games }: { games: FinishedTable[] }) {
+  const t = useT();
+  const locale = useLocale();
+  return (
+    <ul className="divide-y divide-border rounded-2xl border border-border bg-card">
+      {games.map((game) => (
+        <li key={game.tableId}>
+          <Link href={`/games/table/${game.tableId}`} prefetch={false} className="flex min-h-16 items-center gap-3 px-4 py-2 hover:bg-muted">
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-[14px] font-medium">{game.players.join(", ")}</span>
+              <span className="block text-[13px] text-muted-foreground">
+                {game.winners.length ? t("{name} won", { name: game.winners.join(", ") }) : t("It's a draw")}
+              </span>
+            </span>
+            <time dateTime={game.finishedAt} className="shrink-0 text-[13px] text-muted-foreground" suppressHydrationWarning>
+              {new Date(game.finishedAt).toLocaleDateString(locale, { day: "numeric", month: "short" })}
+            </time>
+          </Link>
+        </li>
+      ))}
     </ul>
   );
 }

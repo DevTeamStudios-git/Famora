@@ -71,6 +71,8 @@ export function titleFor(route: Route, session: Session): string {
       return t('Playroom');
     case 'game-quizora':
       return 'Quizora';
+    case 'game-chess':
+      return t('Chess');
     case 'game-join':
       return t('Join a game');
     case 'game-library':

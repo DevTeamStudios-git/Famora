@@ -9,7 +9,7 @@ import type { Route } from '../../types';
 import { gameName } from '../names';
 import { Stage, StageText } from '../parts';
 import { useLayout, usePlay } from '../theme';
-import { BOARDS, GAME_OPTIONS } from './boards';
+import { BOARDS, GAME_OPTIONS, REASONS } from './boards';
 import { InviteSheet } from './InviteSheet';
 import { ReactionBar, SeatList } from './seats';
 import { useTable, type TableControls } from './useTable';
@@ -236,7 +236,7 @@ function Lobby({ table, back }: { table: TableControls; back: () => void }) {
             />
           </ListGroup>
         ) : null}
-        {view.isHost && Options ? <Options table={table} /> : null}
+        {Options ? <Options table={table} /> : null}
         {me ? <ReactionBar table={table} /> : null}
       </View>
       {inviting ? <InviteSheet table={table} onClose={() => setInviting(false)} /> : null}
@@ -263,6 +263,7 @@ function Running({
   const { view, act, busy } = table;
   const play = usePlay();
   const Board = BOARDS[view.game];
+  const reason = view.result && REASONS[view.game]?.[view.result.reason];
   const rematch = async () => {
     const next = await act<{ tableId: string }>('rematch');
     if (next) replace({ name: 'game-table', id: next.tableId });
@@ -275,6 +276,7 @@ function Running({
             <StageText size={24} bold>
               {resultTitle(view)}
             </StageText>
+            {reason ? <StageText muted>{t(reason)}</StageText> : null}
           </View>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: space.sm, marginTop: space.sm }}>
             {view.seats.some(seat => seat.isYou) && (view.rematchId || view.canHost) ? (
@@ -298,8 +300,7 @@ function Running({
           {t('Watching')}
         </AppText>
       ) : null}
-      {Board ? <Board table={table} /> : null}
-      <SeatList table={table} />
+      {Board ? <Board table={table} /> : <SeatList table={table} />}
       {view.role === 'PLAYER' ? <ReactionBar table={table} /> : null}
     </>
   );

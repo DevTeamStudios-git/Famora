@@ -74,6 +74,24 @@ export type HubTable = {
   /** The other players' names. */
   others: string[];
 };
+/** A finished game, to look back at. */
+export type FinishedTable = {
+  tableId: string;
+  players: string[];
+  /** Empty after a draw. */
+  winners: string[];
+  finishedAt: string;
+};
+/** One game's own page. */
+export type GameHome = {
+  game: TableGame;
+  canPlay: boolean;
+  canHost: boolean;
+  tables: HubTable[];
+  invitations: HubInvitation[];
+  watch: HubTable[];
+  finished: FinishedTable[];
+};
 export type HubInvitation = {
   tableId: string;
   game: TableGame;

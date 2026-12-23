@@ -4,7 +4,7 @@ import { useClient } from '../client';
 import { AppText, Button, ErrorState, ListGroup, ListRow, Page, SectionHeader, Skeleton } from '../components';
 import { t } from '../i18n';
 import { Icon } from '../icons';
-import { type HubTable, type HubView } from '../table';
+import type { HubInvitation, HubTable, HubView } from '../table';
 import { radius, space, usePalette } from '../theme';
 import type { Route } from '../types';
 import { notifyError } from '../ui';
@@ -29,6 +29,85 @@ function about(game: Game): { body: string; players: string } {
         body: t('Match colors and symbols, and be the first to empty your hand.'),
         players: t('{min} to {max} players', { min: 2, max: 10 }),
       };
+}
+
+/** One unfinished game, saying what it is waiting for. */
+export function TableRow({
+  table,
+  watching = false,
+  navigate,
+}: {
+  table: HubTable;
+  watching?: boolean;
+  navigate: Navigate;
+}) {
+  const c = usePalette();
+  const play = usePlay();
+  return (
+    <ListRow
+      testID={`table-${table.tableId}`}
+      title={[gameName(table.game), table.others.join(', ')].filter(Boolean).join(' · ')}
+      detail={
+        table.yourTurn
+          ? t('Your turn')
+          : table.status === 'LOBBY'
+          ? t('Waiting room')
+          : watching
+          ? t('In progress')
+          : t('Waiting for the others')
+      }
+      leading={<Icon name={table.yourTurn ? 'play' : 'people'} color={table.yourTurn ? play.teal : c.muted} />}
+      onPress={() => navigate({ name: 'game-table', id: table.tableId })}
+    />
+  );
+}
+
+export function InvitationCard({
+  invitation,
+  busy,
+  onAnswer,
+}: {
+  invitation: HubInvitation;
+  busy: boolean;
+  onAnswer: (accept: boolean) => void;
+}) {
+  const c = usePalette();
+  const game = gameName(invitation.game);
+  return (
+    <View
+      style={{
+        gap: space.md,
+        padding: space.lg,
+        borderRadius: radius.card,
+        borderWidth: 1,
+        borderColor: c.line,
+        backgroundColor: c.surface,
+      }}
+    >
+      <View>
+        <AppText>
+          {invitation.from ? t('{name} invites you to play {game}', { name: invitation.from, game }) : game}
+        </AppText>
+        <AppText role="secondary" tone="muted">
+          {t('{count} of {max} seats taken', { count: invitation.players, max: invitation.maxSeats })}
+        </AppText>
+      </View>
+      <View style={{ flexDirection: 'row', gap: space.sm }}>
+        <Button testID={`accept-${invitation.tableId}`} disabled={busy} onPress={() => onAnswer(true)} style={{ flex: 1 }}>
+          {t('Accept')}
+        </Button>
+        <Button
+          variant="tonal"
+          testID={`decline-${invitation.tableId}`}
+          disabled={busy}
+          onPress={() => onAnswer(false)}
+          style={{ flex: 1 }}
+        >
+          {t('Decline')}
+        </Button>
+      </View>
+    </View>
+  );
 }
 
 /** The Playroom's front page: carry on, answer an invitation, or pick a game. */
@@ -77,22 +156,7 @@ export function PlayroomHub({ navigate }: { navigate: Navigate }) {
     });
 
   const tableRow = (table: HubTable, watching = false) => (
-    <ListRow
-      key={table.tableId}
-      testID={`table-${table.tableId}`}
-      title={[gameName(table.game), table.others.join(', ')].filter(Boolean).join(' · ')}
-      detail={
-        table.yourTurn
-          ? t('Your turn')
-          : table.status === 'LOBBY'
-          ? t('Waiting room')
-          : watching
-          ? t('In progress')
-          : t('Waiting for the others')
-      }
-      leading={<Icon name={table.yourTurn ? 'play' : 'people'} color={table.yourTurn ? play.teal : c.muted} />}
-      onPress={() => navigate({ name: 'game-table', id: table.tableId })}
-    />
+    <TableRow key={table.tableId} table={table} watching={watching} navigate={navigate} />
   );
 
   if (!hub)
@@ -126,50 +190,12 @@ export function PlayroomHub({ navigate }: { navigate: Navigate }) {
         <View style={{ gap: space.sm }}>
           <SectionHeader title={t('Invitations')} />
           {hub.invitations.map(invitation => (
-            <View
+            <InvitationCard
               key={invitation.tableId}
-              style={{
-                gap: space.md,
-                padding: space.lg,
-                borderRadius: radius.card,
-                borderWidth: 1,
-                borderColor: c.line,
-                backgroundColor: c.surface,
-              }}
-            >
-              <View>
-                <AppText>
-                  {invitation.from
-                    ? t('{name} invites you to play {game}', {
-                        name: invitation.from,
-                        game: gameName(invitation.game),
-                      })
-                    : gameName(invitation.game)}
-                </AppText>
-                <AppText role="secondary" tone="muted">
-                  {t('{count} of {max} seats taken', { count: invitation.players, max: invitation.maxSeats })}
-                </AppText>
-              </View>
-              <View style={{ flexDirection: 'row', gap: space.sm }}>
-                <Button
-                  testID={`accept-${invitation.tableId}`}
-                  disabled={busy}
-                  onPress={() => void answer(invitation.tableId, true)}
-                  style={{ flex: 1 }}
-                >
-                  {t('Accept')}
-                </Button>
-                <Button
-                  variant="tonal"
-                  testID={`decline-${invitation.tableId}`}
-                  disabled={busy}
-                  onPress={() => void answer(invitation.tableId, false)}
-                  style={{ flex: 1 }}
-                >
-                  {t('Decline')}
-                </Button>
-              </View>
-            </View>
+              invitation={invitation}
+              busy={busy}
+              onAnswer={accept => void answer(invitation.tableId, accept)}
+            />
           ))}
         </View>
       ) : null}
@@ -231,11 +257,20 @@ export function PlayroomHub({ navigate }: { navigate: Navigate }) {
                   <AppText role="secondary" tone="muted" style={{ fontWeight: '500' }}>
                     {t('Coming soon')}
                   </AppText>
-                ) : hub.canHost ? (
-                  <Button testID={`new-${game}`} disabled={busy} onPress={() => void create(game)}>
-                    {t('New game')}
-                  </Button>
-                ) : null}
+                ) : (
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }}>
+                    {hub.canHost ? (
+                      <Button testID={`new-${game}`} disabled={busy} onPress={() => void create(game)}>
+                        {t('New game')}
+                      </Button>
+                    ) : null}
+                    {game === 'CHESS' ? (
+                      <Button testID="game-chess" variant="tonal" onPress={() => navigate({ name: 'game-chess' })}>
+                        {t('Open {game}', { game: gameName(game) })}
+                      </Button>
+                    ) : null}
+                  </View>
+                )}
               </View>
             </View>
           );

@@ -20,7 +20,7 @@ export function Face({ name, avatar, imageUrl }: { name: string; avatar: unknown
   );
 }
 
-function ReactionBubble({ reaction, now }: { reaction: NonNullable<TableSeat['reaction']>; now: () => number }) {
+export function ReactionBubble({ reaction, now }: { reaction: NonNullable<TableSeat['reaction']>; now: () => number }) {
   const c = usePalette();
   const [gone, setGone] = useState(false);
   useEffect(() => {

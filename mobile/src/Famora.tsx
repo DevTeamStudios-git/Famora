@@ -30,6 +30,7 @@ import { AdminScreen } from './admin';
 import { MembersScreen, NotificationsScreen, SearchScreen } from './resources';
 import { SettingsScreen } from './settings';
 import type { Route } from './types';
+import { ChessHome } from './games/chess/ChessHome';
 import { PlayroomHub } from './games/hub';
 import { GamesHome, JoinGame } from './games/screens';
 import { TableScreen } from './games/table/TableScreen';
@@ -198,6 +199,8 @@ export default function Famora() {
         ) : (
           <Unavailable />
         );
+      case 'game-chess':
+        return permitted('games.play', 'games') ? <ChessHome navigate={navigate} /> : <Unavailable />;
       case 'game-quizora':
         return permitted('games.play', 'games') ? (
           <GamesHome navigate={navigate} replace={replace} />

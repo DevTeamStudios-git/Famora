@@ -8,11 +8,11 @@ import { parseAvatar } from "@/lib/games/avatar";
 import { isValidJoinCode, normalizeJoinCode } from "@/lib/games/codes";
 import { TERMINAL_STATES } from "@/lib/games/constants";
 import { GAME_KEYS } from "@/lib/games/game-catalog";
-import { sortForHub, tKey, type EnterTarget, type HubTable, type HubView, type Invitee, type TableGame } from "@/lib/games/table";
+import { sortForHub, tKey, type EnterTarget, type GameHome, type HubTable, type HubView, type Invitee, type TableGame } from "@/lib/games/table";
 import { tableIdSchema } from "@/lib/validation/game-tables";
 import { GameError, canModerateGames, isGameEnabled, requireGameAccess, type GameAccess, type GameResult } from "@/server/games/access";
 import { TABLE_NOT_FOUND, playersFor, requireTable, runTableAction, syncTableIn } from "@/server/games/tables/core";
-import { playableTableGames } from "@/server/games/tables/engine";
+import { engineFor, playableTableGames } from "@/server/games/tables/engine";
 import { seated } from "@/server/games/tables/store";
 import { listMyActiveGames } from "@/server/queries/games";
 
@@ -126,6 +126,45 @@ export async function getHub(): Promise<HubView> {
       maxSeats: table.maxSeats,
     })),
     watch: watch.map((table) => hubTable(table, access.memberId)),
+  };
+}
+
+/** One game's page: the hub's lists for it, and finished games to replay. */
+export async function getGameHome(game: TableGame): Promise<GameHome> {
+  const access = await requireGameAccess("games.read", game);
+  engineFor(game); // Refuses a game that is not ready yet.
+  const [hub, finished] = await Promise.all([
+    getHub(),
+    prisma.gameTable.findMany({
+      where: {
+        familyId: access.familyId,
+        game,
+        status: "FINISHED",
+        OR: [{ allowSpectators: true }, { seats: { some: { memberId: access.memberId, seat: { not: null } } } }],
+      },
+      orderBy: { finishedAt: "desc" },
+      take: 10,
+      select: {
+        id: true,
+        finishedAt: true,
+        seats: { where: { seat: { not: null } }, orderBy: { seat: "asc" }, select: { displayName: true, outcome: true } },
+      },
+    }),
+  ]);
+  const only = <T extends { game: TableGame }>(items: T[]) => items.filter((item) => item.game === game);
+  return {
+    game,
+    canPlay: hub.canPlay,
+    canHost: hub.canHost,
+    tables: only(hub.tables),
+    invitations: only(hub.invitations),
+    watch: only(hub.watch),
+    finished: finished.map((table) => ({
+      tableId: table.id,
+      players: table.seats.map((seat) => seat.displayName),
+      winners: table.seats.filter((seat) => seat.outcome === "WIN").map((seat) => seat.displayName),
+      finishedAt: (table.finishedAt ?? new Date(0)).toISOString(),
+    })),
   };
 }
 

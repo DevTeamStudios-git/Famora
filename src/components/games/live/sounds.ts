@@ -15,6 +15,9 @@ const CUES = {
   incorrect: [{ freq: 330, ms: 160, type: "triangle" }, { freq: 262, ms: 220, at: 150, type: "triangle" }],
   reveal: [{ freq: 587, ms: 140 }, { freq: 740, ms: 180, at: 130 }],
   finish: [{ freq: 523, ms: 140 }, { freq: 659, ms: 140, at: 140 }, { freq: 784, ms: 140, at: 280 }, { freq: 1047, ms: 320, at: 420 }],
+  move: [{ freq: 392, ms: 70, gain: 0.1, type: "triangle" }],
+  capture: [{ freq: 294, ms: 60, type: "triangle" }, { freq: 392, ms: 90, at: 60, type: "triangle" }],
+  check: [{ freq: 740, ms: 90 }, { freq: 932, ms: 160, at: 90 }],
 } satisfies Record<string, Tone[]>;
 
 export type Cue = keyof typeof CUES;

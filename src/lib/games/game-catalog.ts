@@ -9,3 +9,9 @@ export const GAME_NAMES: Record<GameKey, string> = {
   CHESS: "Chess",
   UNO: "UNO",
 };
+
+export const GAME_PATHS: Record<GameKey, string> = {
+  QUIZORA: "/games/quizora",
+  CHESS: "/games/chess",
+  UNO: "/games/uno",
+};

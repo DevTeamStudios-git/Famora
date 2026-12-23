@@ -8,7 +8,7 @@ import { Copy, Eye, Flag, LogOut, Play, RotateCcw, UserPlus, WifiOff } from "luc
 
 import { JoinQr } from "@/components/games/live/join-qr";
 import { LiveAnnouncer, StagePanel } from "@/components/games/live/ui";
-import { BOARDS, GAME_OPTIONS } from "@/components/games/table/boards";
+import { BOARDS, GAME_OPTIONS, REASONS } from "@/components/games/table/boards";
 import { InviteDialog } from "@/components/games/table/invite-dialog";
 import { ReactionBar, SeatList } from "@/components/games/table/seats";
 import { useTable, type TableControls } from "@/components/games/table/use-table";
@@ -279,7 +279,7 @@ function Lobby({ table, siteUrl }: { table: TableControls; siteUrl: string }) {
             </label>
           </div>
         ) : null}
-        {view.isHost && Options ? <Options table={table} /> : null}
+        {Options ? <Options table={table} /> : null}
 
         {view.isHost ? (
           <div className="space-y-2">
@@ -317,6 +317,7 @@ function Running({ table }: { table: TableControls }) {
   const router = useRouter();
   const { view, act, busy } = table;
   const Board = BOARDS[view.game];
+  const reason = view.result && REASONS[view.game]?.[view.result.reason];
   const wasPlaying = view.seats.some((seat) => seat.isYou);
   const rematch = async () => {
     const next = await act(() => rematchTable({ tableId: view.tableId }));
@@ -327,6 +328,7 @@ function Running({ table }: { table: TableControls }) {
       {view.status === "FINISHED" ? (
         <StagePanel className="px-6 py-8 text-center">
           <h2 className="text-[28px] font-semibold">{resultTitle(view, t)}</h2>
+          {reason ? <p className="mt-1 text-[var(--play-stage-muted)]">{t(reason)}</p> : null}
           <div className="mt-5 flex flex-wrap justify-center gap-2">
             {wasPlaying && (view.rematchId || view.canHost) ? (
               <button
@@ -344,13 +346,8 @@ function Running({ table }: { table: TableControls }) {
           </div>
         </StagePanel>
       ) : null}
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_300px] lg:items-start">
-        <div className="min-w-0">{Board ? <Board table={table} /> : null}</div>
-        <aside className="space-y-3">
-          <SeatList table={table} />
-          {view.role === "PLAYER" ? <ReactionBar table={table} /> : null}
-        </aside>
-      </div>
+      {Board ? <Board table={table} /> : <SeatList table={table} />}
+      {view.role === "PLAYER" ? <ReactionBar table={table} /> : null}
     </>
   );
 }

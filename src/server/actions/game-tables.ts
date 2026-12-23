@@ -217,6 +217,7 @@ export async function startTable(raw: unknown): TableResult {
         players.map((player) => player.seat),
         engine.parseSettings(table.settings),
         contextAt(now),
+        seatOf(table, access).seat,
       );
       await tx.gameTable.update({ where: { id: tableId }, data: { status: "ACTIVE", startedAt: now }, select: { id: true } });
       await saveStep(tx, table, step, now);
@@ -253,11 +254,12 @@ export async function makeMove(raw: unknown): TableResult {
       if (done || table.stateVersion !== input.expectedVersion) return null;
       // Too late: keep what the clock decided instead of undoing it.
       if (await settle(tx, table, now)) return null;
-      if (!table.turnSeats.includes(seat.seat)) throw new GameError(tKey("It isn't your turn."));
-
       const engine = engineFor(table.game);
+      const wanted = engine.parseMove(input.move);
+      if (!table.turnSeats.includes(seat.seat) && !engine.outOfTurn?.(wanted))
+        throw new GameError(tKey("It isn't your turn."));
       const state = await loadState(tx, table.id);
-      const step = engine.move(state, seat.seat, engine.parseMove(input.move), contextAt(now));
+      const step = engine.move(state, seat.seat, wanted, contextAt(now));
       await saveStep(tx, table, step, now, { seat: seat.seat, moveId: input.moveId });
       return viewTable(tx, access, table.id, now);
     });
@@ -383,19 +385,21 @@ export async function rematchTable(raw: unknown): Promise<GameResult<{ tableId: 
       prisma.$transaction(async (tx) => {
         const table = await lockedTable(tx, access, tableId);
         if (table.status !== "FINISHED") throw new GameError(tKey("Finish this game first."));
-        if (!table.seats.some((seat) => seat.memberId === access.memberId && seat.seat !== null))
-          throw new GameError(NOT_SEATED);
+        const mine = table.seats.find((seat) => seat.memberId === access.memberId)?.seat ?? null;
+        if (mine === null) throw new GameError(NOT_SEATED);
         if (table.rematch) {
           const open = await lockedTable(tx, access, table.rematch.id);
           if (open.status === "LOBBY") await takeSeat(tx, access, open, await dbNow(tx));
           return open.id;
         }
         if (!viewerOf(access).canHost) throw new GameError(NO_PERMISSION);
+        const engine = engineFor(table.game);
+        const settings = engine.rematch?.(await loadState(tx, table.id), mine) ?? table.settings;
         const created = await openTable(tx, access, {
           game: table.game,
           maxSeats: table.maxSeats,
           allowSpectators: table.allowSpectators,
-          settings: engineFor(table.game).parseSettings(table.settings),
+          settings: engine.parseSettings(settings),
           rematchOfId: table.id,
         });
         // They just played together, so nobody new is revealed.

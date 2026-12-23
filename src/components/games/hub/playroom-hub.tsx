@@ -7,7 +7,7 @@ import { CodeForm } from "@/components/games/hub/code-form";
 import { ChessArt, QuizoraArt, UnoArt } from "@/components/games/hub/hub-art";
 import { InvitationList, NewTableButton, TableList } from "@/components/games/hub/hub-tables";
 import { MAX_PLAYERS_LIMIT } from "@/lib/games/constants";
-import { GAME_NAMES, type GameKey } from "@/lib/games/game-catalog";
+import { GAME_NAMES, GAME_PATHS, type GameKey } from "@/lib/games/game-catalog";
 import type { HubView } from "@/lib/games/table";
 import { getT } from "@/lib/i18n/server";
 import type { RecentGame } from "@/server/queries/games";
@@ -113,7 +113,15 @@ export async function PlayroomHub({
                           ) : null}
                         </>
                       ) : playable ? (
-                        hub.canHost ? <NewTableButton game={game} /> : null
+                        <>
+                          {hub.canHost ? <NewTableButton game={game} /> : null}
+                          <Link
+                            href={GAME_PATHS[game]}
+                            className="inline-flex h-12 items-center rounded-xl border border-border px-5 text-sm font-medium hover:bg-muted"
+                          >
+                            {t("Open {game}", { game: t(GAME_NAMES[game]) })}
+                          </Link>
+                        </>
                       ) : (
                         <span className="text-sm font-medium text-muted-foreground">{t("Coming soon")}</span>
                       )}

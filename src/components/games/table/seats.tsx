@@ -13,10 +13,10 @@ import type { TableControls } from "@/components/games/table/use-table";
 import { reactAtTable } from "@/server/actions/game-tables";
 
 /** A badge that differs from seat to seat, for players without a photo. */
-const seatToken = (seat: number) => `${AVATAR_SHAPES[seat % AVATAR_SHAPES.length]}-${AVATAR_COLORS[seat % AVATAR_COLORS.length]}`;
+export const seatToken = (seat: number) => `${AVATAR_SHAPES[seat % AVATAR_SHAPES.length]}-${AVATAR_COLORS[seat % AVATAR_COLORS.length]}`;
 
 /** A player's last quick reaction, for a few seconds. */
-function ReactionBubble({ reaction, now }: { reaction: NonNullable<TableSeat["reaction"]>; now: () => number }) {
+export function ReactionBubble({ reaction, now }: { reaction: NonNullable<TableSeat["reaction"]>; now: () => number }) {
   const t = useT();
   const [gone, setGone] = useState(false);
   useEffect(() => {
