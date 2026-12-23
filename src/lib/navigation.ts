@@ -16,6 +16,7 @@ import {
   Search,
   ShieldCheck,
   Gamepad2,
+  FolderSymlink,
 } from "lucide-react";
 import type { NavItem } from "@/types/navigation";
 
@@ -71,6 +72,13 @@ export const mainNavItems: readonly NavItem[] = [
     icon: Folder,
     badgeKey: "files",
     featureKey: "files",
+  },
+  {
+    title: "Shared (section)",
+    href: "/shared",
+    icon: FolderSymlink,
+    featureKey: "shared",
+    permission: "shared.read",
   },
   { title: "Members", href: "/members", icon: Users },
   {

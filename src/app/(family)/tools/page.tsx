@@ -11,6 +11,12 @@ const playroom = {
   feature: "games",
   read: "games.read" as const,
 };
+const shared = {
+  title: "Shared (section)",
+  path: "/shared",
+  feature: "shared",
+  read: "shared.read" as const,
+};
 export default async function Page() {
   const t = await getT();
   const access = await requireAccess();
@@ -22,7 +28,7 @@ export default async function Page() {
     <div className="space-y-5">
       <h1 className="text-[26px] font-medium leading-tight">{t("Family Tools")}</h1>
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        {[...Object.values(modules), playroom]
+        {[...Object.values(modules), shared, playroom]
           .filter(
             (m) =>
               hasPermission(access.membership, m.read) &&

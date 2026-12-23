@@ -30,6 +30,12 @@ export default async function teardown() {
       if (error) throw error;
     }
   }
+  const shared = admin.storage.from("shared");
+  const { data: sharedFiles } = await shared.list(fixture.familyId, { limit: 1000 });
+  if (sharedFiles?.length) {
+    const { error } = await shared.remove(sharedFiles.map((file) => `${fixture.familyId}/${file.name}`));
+    if (error) throw error;
+  }
   const database = new Client({
     connectionString: process.env.DIRECT_URL,
     connectionTimeoutMillis: 15000,

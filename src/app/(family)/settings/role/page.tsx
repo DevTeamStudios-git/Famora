@@ -92,7 +92,7 @@ export default async function MyRoleAndPermissionsPage() {
             return (
               <div key={group}>
                 <h3 className="mb-1 text-xs font-medium text-muted-foreground">
-                  {t(group)}
+                  {t(group === "Shared" ? "Shared (section)" : group)}
                 </h3>
                 <ul className="grid gap-1 sm:grid-cols-2">
                   {granted.map((key) => (

@@ -11,6 +11,9 @@ import type { Translator } from "@/lib/i18n/types";
  * privileged account change access, roles and settings without the Family
  * Chiefs ever seeing it, which defeats the purpose of an audit log. Hidden
  * Admin masking still applies everywhere else in the family-facing UI.
+ *
+ * The Shared section is the exception: its moderation is always described as
+ * "a family administrator", for every actor alike, here and in the app.
  */
 export async function listAuditEntries(familyId: string, take = 100) {
   const t = await getT();
@@ -34,7 +37,9 @@ export async function listAuditEntries(familyId: string, take = 100) {
     action: row.action,
     result: row.result,
     createdAt: row.createdAt,
-    actor: describeActor(row.actor?.user, row.actorRole, t),
+    actor: row.action.startsWith("shared.")
+      ? t("A family administrator")
+      : describeActor(row.actor?.user, row.actorRole, t),
   }));
 }
 

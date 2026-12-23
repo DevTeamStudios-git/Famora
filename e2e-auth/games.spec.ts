@@ -10,7 +10,7 @@ const GUEST_STATE = "e2e/.auth/guest-state.json";
 const LIVE = { timeout: 30_000 };
 
 async function memberPage(browser: Browser, state = MEMBER_STATE): Promise<Page> {
-  const context = await browser.newContext({ storageState: state, baseURL: "http://localhost:3100" });
+  const context = await browser.newContext({ storageState: state, baseURL: test.info().project.use.baseURL });
   return context.newPage();
 }
 

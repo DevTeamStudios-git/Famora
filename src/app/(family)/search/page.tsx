@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import type { PermissionKey } from "@/lib/authorization/permissions";
 import { getT } from "@/lib/i18n/server";
+import { searchShared } from "@/server/queries/shared";
 export default async function Page({
   searchParams,
 }: {
@@ -26,7 +27,7 @@ export default async function Page({
     hasPermission(access.membership, permission) &&
     !disabled.some((f) => f.key === feature);
   const title = { contains: query, mode: "insensitive" as const };
-  const [tasks, notes, recipes, files, contacts, events] = await Promise.all([
+  const [tasks, notes, recipes, files, contacts, events, shared] = await Promise.all([
     can("tasks.read", "tasks")
       ? prisma.task.findMany({
           where: { familyId, deletedAt: null, title },
@@ -101,6 +102,7 @@ export default async function Page({
           take: 20,
         })
       : [],
+    searchShared(query),
   ]);
   const results = [
     ...tasks.map((r) => ({ ...r, href: "/tasks", type: t("Task") })),
@@ -124,6 +126,7 @@ export default async function Page({
       type: t("Contact"),
     })),
     ...events.map((r) => ({ ...r, href: "/agenda", type: t("Event") })),
+    ...shared.map((r) => ({ ...r, href: `/shared/${r.id}`, type: t("Shared (section)") })),
   ];
   return (
     <div className="space-y-5">

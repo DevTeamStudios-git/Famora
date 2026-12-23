@@ -15,6 +15,7 @@ export const FEATURE_KEYS = {
   MEMORIES: "memories",
   ANNOUNCEMENTS: "announcements",
   GAMES: "games",
+  SHARED: "shared",
 } as const;
 
 export type FeatureKey = (typeof FEATURE_KEYS)[keyof typeof FEATURE_KEYS];
@@ -41,6 +42,7 @@ export const NOTIFICATION_TYPES = {
   GAME_SESSION_INVITATION: "GAME_SESSION_INVITATION",
   GAME_SESSION_STARTED: "GAME_SESSION_STARTED",
   GAME_RESULTS_READY: "GAME_RESULTS_READY",
+  SHARED_POST_CREATED: "SHARED_POST_CREATED",
 } as const;
 
 export type NotificationType =
@@ -67,4 +69,5 @@ export const NOTIFICATION_CATEGORIES: Record<string, string[]> = {
     "GAME_SESSION_STARTED",
     "GAME_RESULTS_READY",
   ],
+  Shared: ["SHARED_POST_CREATED"],
 };

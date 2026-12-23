@@ -11,7 +11,8 @@ import { env } from "@/lib/env";
 //         ↓
 //   ONLY server-side storage/security infrastructure
 //   (lib/storage/quiz-media.ts, to delete files members have no right to
-//   delete themselves; and lib/storage/sniff.ts, for the one thing the RLS-aware
+//   delete themselves; lib/storage/shared-files.ts, whose bucket no client may
+//   touch at all; and lib/storage/sniff.ts, for the one thing the RLS-aware
 //   client structurally cannot do -- inspect another member's just-
 //   uploaded object before any FileBlob/ownership record makes it
 //   theirs to read normally)

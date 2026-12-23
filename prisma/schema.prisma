@@ -326,6 +326,8 @@ model Family {
   quizCategories    QuizCategory[]
   quizzes           Quiz[]
   quizSessions      QuizSession[]
+  sharedPosts       SharedPost[]
+  sharedDrafts      SharedDraft[]
 
   @@map("families")
 }
@@ -412,6 +414,10 @@ model FamilyMember {
   quizParticipations      QuizParticipant[]       @relation("QuizParticipantMember")
   playerAvatar            PlayerAvatar?
   quizSharesGranted       QuizShareMember[]       @relation("QuizShareGrantee")
+  sharedPosts             SharedPost[]            @relation("SharedPostAuthor")
+  sharedPostsDeleted      SharedPost[]            @relation("SharedPostDeleter")
+  sharedAudiences         SharedPostAudience[]
+  sharedDrafts            SharedDraft[]
 
   @@unique([familyId, userId])
   @@index([userId])
@@ -1130,6 +1136,9 @@ model FileBlob {
   folderFiles        File[] // family drive items referencing this blob
   recipeCovers       Recipe[]            @relation("RecipeCover")
   albumCovers        Album[]             @relation("AlbumCover")
+  sharedPosts        SharedPost[]        @relation("SharedPostFile")
+  sharedPostImages   SharedPost[]        @relation("SharedPostImage")
+  sharedVersions     SharedPostVersion[]
 
   @@index([familyId])
   @@index([ownerUserId])
@@ -1807,4 +1816,140 @@ model QuizAnswerSelection {
   @@id([answerId, optionId])
   @@index([optionId])
   @@map("quiz_answer_selections")
+}
+
+// ---------------------------------------------------------------------------
+// Shared section (/shared): documents, small code files and links.
+// Files live in the private `shared` bucket, which clients can never read or
+// write directly; see src/server/shared.
+// ---------------------------------------------------------------------------
+
+enum SharedPostType {
+  DOCUMENT
+  CODE
+  LINK
+
+  @@map("shared_post_type")
+}
+
+enum SharedCategory {
+  DOCUMENTS
+  SCHOOL
+  HOME
+  PROJECTS
+  FUN
+  OTHER
+
+  @@map("shared_category")
+}
+
+enum SharedAudience {
+  FAMILY
+  MEMBERS
+
+  @@map("shared_audience")
+}
+
+model SharedPost {
+  id                String         @id @default(uuid()) @db.Uuid
+  familyId          String         @db.Uuid
+  authorMemberId    String?        @db.Uuid
+  type              SharedPostType
+  title             String         @db.VarChar(200)
+  description       String?        @db.VarChar(2000)
+  category          SharedCategory @default(OTHER)
+  tags              String[]       @default([])
+  url               String?        @db.VarChar(2000)
+  blobId            String?        @unique @db.Uuid
+  /// SHA-256 of the file, or of the normalized link: finds duplicates.
+  contentHash       String         @db.VarChar(64)
+  /// Text excerpt or link details for the card (src/lib/shared/preview.ts).
+  preview           Json?
+  imageBlobId       String?        @unique @db.Uuid
+  audience          SharedAudience @default(FAMILY)
+  allowDownload     Boolean        @default(true)
+  pinnedAt          DateTime?      @db.Timestamptz(6)
+  createdAt         DateTime       @default(now()) @db.Timestamptz(6)
+  updatedAt         DateTime       @default(now()) @updatedAt @db.Timestamptz(6)
+  deletedAt         DateTime?      @db.Timestamptz(6)
+  deletedByMemberId String?        @db.Uuid
+  /// Someone other than the author removed it.
+  moderated         Boolean        @default(false)
+
+  family    Family               @relation(fields: [familyId], references: [id], onDelete: Cascade)
+  author    FamilyMember?        @relation("SharedPostAuthor", fields: [authorMemberId], references: [id], onDelete: SetNull)
+  deletedBy FamilyMember?        @relation("SharedPostDeleter", fields: [deletedByMemberId], references: [id], onDelete: SetNull)
+  blob      FileBlob?            @relation("SharedPostFile", fields: [blobId], references: [id], onDelete: Restrict)
+  image     FileBlob?            @relation("SharedPostImage", fields: [imageBlobId], references: [id], onDelete: SetNull)
+  members   SharedPostAudience[]
+  versions  SharedPostVersion[]
+
+  @@index([familyId, deletedAt, pinnedAt, createdAt])
+  @@index([familyId, contentHash])
+  @@index([authorMemberId])
+  @@index([deletedByMemberId])
+  @@index([deletedAt])
+  @@map("shared_posts")
+}
+
+model SharedPostAudience {
+  postId   String @db.Uuid
+  memberId String @db.Uuid
+
+  post   SharedPost   @relation(fields: [postId], references: [id], onDelete: Cascade)
+  member FamilyMember @relation(fields: [memberId], references: [id], onDelete: Cascade)
+
+  @@id([postId, memberId])
+  @@index([memberId])
+  @@map("shared_post_audience")
+}
+
+/// A file the author replaced. Kept until expiresAt, then purged.
+model SharedPostVersion {
+  id          String   @id @default(uuid()) @db.Uuid
+  postId      String   @db.Uuid
+  blobId      String   @unique @db.Uuid
+  contentHash String   @db.VarChar(64)
+  uploadedAt  DateTime @db.Timestamptz(6)
+  replacedAt  DateTime @default(now()) @db.Timestamptz(6)
+  expiresAt   DateTime @db.Timestamptz(6)
+
+  post SharedPost @relation(fields: [postId], references: [id], onDelete: Cascade)
+  blob FileBlob   @relation(fields: [blobId], references: [id], onDelete: Restrict)
+
+  @@index([postId, replacedAt])
+  @@index([expiresAt])
+  @@map("shared_post_versions")
+}
+
+/// An upload or link that is not posted yet. `checkedAt` is set only once the
+/// server has verified it; abandoned ones are cleaned up after a day.
+model SharedDraft {
+  id          String         @id @default(uuid()) @db.Uuid
+  familyId    String         @db.Uuid
+  memberId    String         @db.Uuid
+  type        SharedPostType
+  /// Where the device uploads to.
+  storagePath String?        @unique
+  /// Where the server moves it before checking: no upload address reaches it.
+  finalPath   String?
+  fileName    String?        @db.VarChar(255)
+  url         String?        @db.VarChar(2000)
+  mimeType    String?        @db.VarChar(120)
+  size        Int?
+  contentHash String?        @db.VarChar(64)
+  title       String?        @db.VarChar(200)
+  preview     Json?
+  imagePath   String?
+  imageMime   String?        @db.VarChar(40)
+  imageSize   Int?
+  checkedAt   DateTime?      @db.Timestamptz(6)
+  createdAt   DateTime       @default(now()) @db.Timestamptz(6)
+
+  family Family       @relation(fields: [familyId], references: [id], onDelete: Cascade)
+  member FamilyMember @relation(fields: [memberId], references: [id], onDelete: Cascade)
+
+  @@index([familyId, createdAt])
+  @@index([memberId, createdAt])
+  @@map("shared_drafts")
 }

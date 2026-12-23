@@ -117,6 +117,12 @@ export const PERMISSIONS = {
   "games.host": "Host live games",
   "games.moderate": "Moderate quizzes and live games",
 
+  // shared (documents, code files and links)
+  "shared.read": "View shared posts",
+  "shared.post": "Share documents, code files and links",
+  "shared.delete_any": "Delete and restore any shared post you can see",
+  "shared.pin": "Pin shared posts",
+
   // tools & admin
   "tools.manage": "Enable/disable family tools",
   "audit.read": "Read administrative audit logs",
@@ -162,6 +168,7 @@ export const PERMISSION_GROUPS: Record<string, readonly PermissionKey[]> = {
   "Memories": ["memories.read", "memories.create", "memories.manage"],
   "Notifications": ["notifications.read", "notifications.manage_prefs"],
   "Games": ["games.read", "games.create", "games.play", "games.host", "games.moderate"],
+  "Shared": ["shared.read", "shared.post", "shared.delete_any", "shared.pin"],
   "Administration": ["tools.manage", "audit.read", "security.manage", "security.emergency", "admin_panel.access"],
 };
 
@@ -217,6 +224,8 @@ const memberPermissions: readonly PermissionKey[] = [
   "games.create",
   "games.play",
   "games.host",
+  "shared.read",
+  "shared.post",
 ];
 
 /**
@@ -247,6 +256,8 @@ const coChiefPermissions: readonly PermissionKey[] = [
   "recipes.manage",
   "memories.manage",
   "games.moderate",
+  "shared.delete_any",
+  "shared.pin",
   "tools.manage",
   "admin_panel.access",
 ];

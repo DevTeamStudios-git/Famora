@@ -22,6 +22,7 @@ import {
   MessagesSquare,
   Vote,
   Gamepad2,
+  FolderSymlink,
 } from "lucide-react";
 import { getT } from "@/lib/i18n/server";
 const shortcutIcons: Record<string, typeof BookOpen> = {
@@ -37,6 +38,7 @@ const shortcutIcons: Record<string, typeof BookOpen> = {
   "/memories": Images,
   "/tools/polls": Vote,
   "/games": Gamepad2,
+  "/shared": FolderSymlink,
 };
 export async function generateMetadata() {
   const t = await getT();
@@ -151,6 +153,12 @@ export default async function HomePage({
       read: "agenda.read" as const,
     },
     ...Object.values(modules).map((m) => ({ ...m, title: t(m.title) })),
+    {
+      title: t("Shared (section)"),
+      path: "/shared",
+      feature: "shared",
+      read: "shared.read" as const,
+    },
     {
       title: t("Playroom"),
       path: "/games",

@@ -18,7 +18,7 @@ const sizes = async (page: Page, name: string) => {
   await page.setViewportSize(before);
 };
 const player = async (browser: Browser, who: "member" | "guest") =>
-  (await browser.newContext({ storageState: `e2e/.auth/${who}-state.json`, baseURL: "http://localhost:3100", viewport: { width: 390, height: 844 } })).newPage();
+  (await browser.newContext({ storageState: `e2e/.auth/${who}-state.json`, baseURL: test.info().project.use.baseURL, viewport: { width: 390, height: 844 } })).newPage();
 
 /** A real picture and a real (3 second) WebM, made in the browser. */
 async function media(page: Page) {

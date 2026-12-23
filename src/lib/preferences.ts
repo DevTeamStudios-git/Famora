@@ -48,8 +48,9 @@ export const preferenceSections: Record<
       { name: "announcements", label: "Notify me about announcements", type: "checkbox" },
       { name: "dms", label: "Notify me about dms", type: "checkbox" },
       { name: "games", label: "Notify me about games", type: "checkbox" },
+      { name: "shared", label: "Notify me about shared posts", type: "checkbox" },
     ],
-    defaults: { tasks: true, announcements: true, dms: true, games: true },
+    defaults: { tasks: true, announcements: true, dms: true, games: true, shared: true },
   },
   agenda: {
     title: "Agenda & Calendar",

@@ -46,6 +46,8 @@ export function RealtimeSync({ familyId }: { familyId: string }) {
     const flush = () => {
       timer = undefined;
       if (!pending || disposed) return;
+      // Offline, a failed refresh would swap the app for the browser's error page.
+      if (!navigator.onLine) return; // retried on online
       if (document.visibilityState !== "visible" || userIsBusy()) return; // retried on focusout / visibility
       pending = false;
       if (!SELF_SYNCING.some((p) => pathRef.current.startsWith(p))) router.refresh();

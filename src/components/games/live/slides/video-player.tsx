@@ -45,7 +45,8 @@ export function VideoPlayer({
   /** The host's playback; ignored when `follow` is off. */
   video: SlideState["video"];
   clock: GameClock;
-  role: "host" | "player";
+  /** "viewer": watching alone, outside a game. */
+  role: "host" | "player" | "viewer";
   follow: boolean;
   /** Show the video's own controls. */
   controls: boolean;
@@ -204,7 +205,9 @@ export function VideoPlayer({
       <p className="max-w-sm text-[14px] opacity-80">
         {role === "host"
           ? t("It may be private, removed or blocked from other sites. You can move on to the next slide.")
-          : t("Watch it on the host's screen. The game goes on from there.")}
+          : role === "viewer"
+            ? t("It may be private, removed or blocked from other sites.")
+            : t("Watch it on the host's screen. The game goes on from there.")}
       </p>
       {link ? (
         <a href={link} target="_blank" rel="noreferrer noopener" className="inline-flex items-center gap-1.5 text-[14px] font-medium underline underline-offset-4">
