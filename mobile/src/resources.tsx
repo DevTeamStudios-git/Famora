@@ -48,6 +48,7 @@ import {
 } from './ui';
 
 import { LOCALES, LOCALE_LABELS, t } from './i18n';
+import { UpdateSettingsCard, useUpdates } from './updater';
 export type Navigate = (route: Route) => void;
 export function navigatePath(path: string, navigate: Navigate) {
   if (path.startsWith('/admin'))
@@ -407,6 +408,7 @@ export function SettingsScreen({
   section?: string;
 }) {
   const { session, api, refreshSession, logout, server } = useClient();
+  const { state: updateState } = useUpdates();
   const [editor, setEditor] = useState<string | null>(null);
   const [profile, setProfile] = useState(section === 'profile');
   const [serverEditor, setServerEditor] = useState(false);
@@ -545,12 +547,17 @@ export function SettingsScreen({
                 {t('Sign out of this device')}
               </Button>
             </Card>
+            <UpdateSettingsCard />
             <Card>
               <Label style={styles.sectionTitle}>{t('About Famora')}</Label>
               <Label muted>
                 {t('Family planning, conversations and shared memories in one place. This Android app uses native phone controls and encrypted Android Keystore session storage.')}
               </Label>
-              <Label muted>{t('Famora 1.0 · React Native')}</Label>
+              <Label muted>
+                {t('Famora {version} · React Native', {
+                  version: updateState.currentVersion || '—',
+                })}
+              </Label>
             </Card>
           </>
         )}

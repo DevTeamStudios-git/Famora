@@ -25,6 +25,24 @@ The APK contains arm64 and x86_64 native libraries by default. Override `FAMORA_
 
 `npm run android:apk` builds a release APK and refuses to run without Famora's private signing key, given as environment variables: `FAMORA_RELEASE_STORE_FILE` (path to the keystore), `FAMORA_RELEASE_STORE_PASSWORD`, `FAMORA_RELEASE_KEY_ALIAS` and `FAMORA_RELEASE_KEY_PASSWORD`. Keep the keystore and its passwords outside source control and back the keystore up: updates must be signed with the same key. `npm run android:apk:debug` builds a test APK signed with the public development key; never distribute it.
 
+## Automatic updates
+
+The Android app checks the latest public GitHub Release of `DevTeamStudios-git/Famora` and downloads its `Famora.apk` asset. Automatic updates are on by default: the app checks on launch and every six hours through Android's JobScheduler, downloads a newer version, verifies the optional `Famora.apk.sha256` checksum (when present), the package name, the signing certificate and the version, and opens Android's installer. If Android asks for the "install unknown apps" permission or the installation confirmation, the app explains what is needed and offers to open the relevant settings screen. Cancelling the installer is remembered for that version: Famora does not open it again until the user presses the button in Settings or a newer version appears. Android closes the app to replace it, so the next start already runs the new version; a notification offers to reopen it.
+
+Settings has an **App updates** card showing the current version, a toggle to turn automatic checks and installs off, and a **Download and Install app update(s)** button. Turning automatic updates off stops background checks and automatic installs, but the button still checks, downloads and installs manually. The manual path uses the same verification and permission flow.
+
+The updater trusts only HTTPS release assets under `https://github.com/DevTeamStudios-git/Famora/releases/download/`, downloads to private app storage and never uses the public debug signature for release builds. Because Android requires user confirmation for an app to replace itself, an update still ends with the system installer prompt.
+
+### Publishing an update
+
+1. Raise `versionCode` and `versionName` in `mobile/android/app/build.gradle`. The updater compares the release tag with `versionName` (for example `versionName "1.2"` and tag `v1.2`).
+2. Commit the changes and push a matching tag, for example `git tag v1.2 && git push origin v1.2`.
+3. The `Android Release` GitHub Actions workflow (`.github/workflows/android-release.yml`) verifies the tag with `node scripts/check-release-version.mjs`, builds and signs the release APK, writes `Famora.apk.sha256`, and attaches `Famora.apk` and `Famora.apk.sha256` to the GitHub Release.
+
+The workflow reads these repository secrets: `FAMORA_RELEASE_STORE_BASE64` (base64 of the release keystore), `FAMORA_RELEASE_STORE_PASSWORD`, `FAMORA_RELEASE_KEY_ALIAS` and `FAMORA_RELEASE_KEY_PASSWORD`. Draft and prerelease GitHub releases are ignored by the updater. Keep every release signed with the same upload key, or installed apps will reject the update.
+
+There is no desktop/PC client in this repository yet; the updater currently targets the Android app.
+
 The Android bridge stores authentication sessions encrypted using an AES/GCM key held by Android Keystore. File selection uses Android's document picker, downloads use DownloadManager, voice messages use MediaRecorder, and date/time selection uses Android dialogs. Google sign-in uses PKCE and the `famora://auth/callback` deep link; authorization remains enforced by the server.
 
 For a standalone debug build suitable for instrumentation:

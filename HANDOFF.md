@@ -26,8 +26,10 @@ internal name for the same work.
 | Database | All migrations applied to production, up to `20261222120000_quizora_slides` |
 | Quizora on the web | Complete: library, slide editor, sharing, live games, results |
 | Quizora on Android | Complete in the code, tested on an emulator only |
+| Android auto-updater | Complete: GitHub Releases checks, download, verification and installer |
 | Release APK | **Out of date.** The last one (2026-12-20) has neither the new builder layout nor slides |
-| CI (GitHub Actions) | Lint, types, unit tests, build and smoke tests on `main` and pull requests |
+| Desktop/PC client | Not in this repository yet; the updater covers the Android app |
+| CI (GitHub Actions) | Lint, types, unit tests, build and smoke tests on `main` and pull requests; `v*` tags publish signed Android releases |
 
 ### Most recent work
 
@@ -40,6 +42,16 @@ internal name for the same work.
 - **Unused quiz media:** each upload also deletes the family's quiz images and
   videos that are over 30 days old and that no quiz or played game uses
   (`src/lib/storage/quiz-media.ts`).
+- **Android auto-updater:** the app reads the latest GitHub Release of
+  `DevTeamStudios-git/Famora`, downloads `Famora.apk`, verifies checksum,
+  package, signer and version, and installs it through Android's installer.
+  Automatic checks run on launch and every six hours, are on by default, and
+  can be turned off in Settings; the manual "Download and Install app update(s)"
+  button still works. A cancelled install is not offered again automatically for
+  that version, and interrupted checks restart on the next launch. Pushing a `v*`
+  tag publishes a signed APK and checksum through
+  `.github/workflows/android-release.yml` (see `mobile/README.md`). Version is
+  now `1.2` (`versionCode` 3).
 - **Android podium:** confetti, unless the slide, the game or the phone's
   reduced-motion setting turns it off.
 
@@ -48,10 +60,11 @@ internal name for the same work.
 | Check | Result |
 | --- | --- |
 | Web unit tests | 352 passed |
-| App unit tests | 63 passed |
+| App unit tests | 71 passed |
 | Live integration tests | 19 passed |
 | Signed-in end-to-end tests | All 26 passed, across more than one run (see below) |
 | Emulator tests | 3 passed (workspace, quiz builder, all slides as host and player) |
+| Android debug APK build | Passed (x86_64) |
 | Lint, types, build, translations | Clean |
 
 The last full end-to-end run passed all 24 older tests in one go; the 2 new ones
@@ -68,7 +81,9 @@ that and the host-change fix, the games and slides files passed (7 of 7).
 - [ ] On a phone, upload a cover image, a slide image and a video.
 - [ ] On a phone, play a Vimeo slide. YouTube plays on the emulator; Vimeo's
       controls were only confirmed in a desktop browser.
-- [x] `versionCode` and `versionName` are now 2 and 1.1. Raise them for every release.
+- [x] `versionCode` and `versionName` are now 3 and 1.2. Raise them for every release.
+- [ ] Add the four `FAMORA_RELEASE_*` repository secrets, then push a `v1.2`
+      tag so the release workflow builds the next `artifacts/Famora.apk`.
 
 Phones with an older app are told to update when a quiz uses the new slide types.
 
@@ -148,7 +163,11 @@ before `pnpm android:apk`: `FAMORA_RELEASE_STORE_FILE`,
 `FAMORA_RELEASE_STORE_PASSWORD`, `FAMORA_RELEASE_KEY_ALIAS` and
 `FAMORA_RELEASE_KEY_PASSWORD`. The result is `artifacts/Famora.apk`. **Losing the
 key or its password means no installed app can be updated again**, so keep both
-backed up.
+backed up. For automatic releases, store the same key base64-encoded in
+`FAMORA_RELEASE_STORE_BASE64` plus the other three as GitHub Actions secrets;
+the `Android Release` workflow checks the `v<versionName>` tag, builds the APK,
+writes `Famora.apk.sha256` and creates the GitHub Release the Android updater
+reads.
 
 ### Emulator tips
 

@@ -24,5 +24,7 @@ class MainApplication : Application(), ReactApplication {
   override fun onCreate() {
     super.onCreate()
     loadReactNative(this)
+    UpdateManager(this).recoverInterrupted()
+    UpdateManager.schedulePeriodicIfEnabled(this)
   }
 }

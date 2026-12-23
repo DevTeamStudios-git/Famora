@@ -52,8 +52,10 @@ next-env.d.ts
 /artifacts/
 /mobile/src/generated/
 
-# Local database and storage backups (contain user data; never commit)
+# DB Backups
 /DB_Backups/
+DB_Backups/
+*DB_Backups/*
 
 # Release signing keys: never commit (see mobile/README.md)
 *.jks

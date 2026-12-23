@@ -167,6 +167,14 @@ private key: set `FAMORA_RELEASE_STORE_FILE`, `FAMORA_RELEASE_STORE_PASSWORD`,
 builds (`npm run android:apk:debug`, `artifacts/Famora-debug.apk`) use the
 public development key and must not be distributed.
 
+The Android app updates itself from GitHub Releases. Automatic updates are on
+by default and can be turned off in Settings; the manual "Download and Install
+app update(s)" button still works. Push a `v*` tag after raising the app's
+`versionName` to have `.github/workflows/android-release.yml` build, sign and
+publish `Famora.apk` and `Famora.apk.sha256`. See
+[mobile/README.md](mobile/README.md#automatic-updates) for details. There is no
+desktop/PC client in this repository yet.
+
 ## Testing & CI
 
 - Unit tests: `vitest` under `src/**/*.test.ts` (authorization, whitelist).

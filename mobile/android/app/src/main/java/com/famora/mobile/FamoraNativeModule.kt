@@ -9,11 +9,15 @@ import android.content.Intent
 import android.media.MediaRecorder
 import android.net.Uri
 import android.os.Environment
+import android.os.Handler
+import android.os.Looper
 import android.provider.OpenableColumns
+import android.provider.Settings
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import com.facebook.react.bridge.*
+import com.facebook.react.modules.core.DeviceEventManagerModule
 import java.io.File
 import java.security.KeyStore
 import java.security.MessageDigest
@@ -22,6 +26,7 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
 import java.util.TimeZone
+import java.util.concurrent.Executors
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -33,6 +38,11 @@ class FamoraNativeModule(private val context: ReactApplicationContext) : ReactCo
   private var recorder: MediaRecorder? = null
   private var recordingFile: File? = null
   private var recordingStarted: Long = 0
+  private val updateExecutor = Executors.newSingleThreadExecutor()
+  private val updateListener: (AppUpdateStatus) -> Unit = { status -> emitUpdateState(status) }
+  private val updates: UpdateManager by lazy {
+    UpdateManager(context).also { UpdateManager.onStateChanged = updateListener }
+  }
 
   companion object {
     private const val STORE = "famora.encrypted"
@@ -182,5 +192,139 @@ class FamoraNativeModule(private val context: ReactApplicationContext) : ReactCo
       promise.resolve(Arguments.createMap().apply { putString("uri", Uri.fromFile(file).toString()); putString("name", file.name); putString("type", "audio/mp4"); putDouble("size", file.length().toDouble()); putDouble("durationMs", (System.currentTimeMillis() - recordingStarted).coerceAtMost(120000).toDouble()) })
     } catch (error: Exception) { device.release(); file?.delete(); promise.reject("RECORDING", "The recording was too short. Please try again.") }
   }
-  override fun invalidate() { recorder?.release(); recorder = null; super.invalidate() }
+  private fun nullableString(map: WritableMap, key: String, value: String?) {
+    if (value == null) map.putNull(key) else map.putString(key, value)
+  }
+
+  private fun updateMap(status: AppUpdateStatus): WritableMap = Arguments.createMap().apply {
+    putBoolean("supported", status.supported)
+    putString("currentVersion", status.currentVersion)
+    putDouble("currentVersionCode", status.currentVersionCode.toDouble())
+    putBoolean("autoUpdates", status.autoUpdates)
+    putString("state", status.state)
+    nullableString(this, "latestVersion", status.latestVersion)
+    nullableString(this, "releaseNotes", status.releaseNotes)
+    nullableString(this, "releaseUrl", status.releaseUrl)
+    putDouble("lastCheckedAt", status.lastCheckedAt.toDouble())
+    nullableString(this, "error", status.error)
+    putInt("progress", status.progress)
+    putBoolean("canInstall", status.canInstall)
+    putBoolean("pendingRelaunch", status.pendingRelaunch)
+    nullableString(this, "pendingRelaunchVersion", status.pendingRelaunchVersion)
+    putBoolean("installDeclined", status.installDeclined)
+  }
+
+  private fun emitUpdateState(status: AppUpdateStatus) {
+    try {
+      context.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
+        .emit("FamoraUpdateState", updateMap(status))
+    } catch (_: Exception) {
+    }
+  }
+
+  @ReactMethod fun addListener(eventName: String) {}
+
+  @ReactMethod fun removeListeners(count: Int) {}
+
+  @ReactMethod fun getUpdateState(promise: Promise) {
+    try {
+      promise.resolve(updateMap(updates.currentStatus()))
+    } catch (error: Exception) {
+      promise.reject("UPDATE_STATE", error.message ?: "Could not read the update status.", error)
+    }
+  }
+
+  @ReactMethod fun setAutoUpdates(enabled: Boolean, promise: Promise) {
+    try {
+      promise.resolve(updateMap(updates.setAutoUpdates(enabled)))
+    } catch (error: Exception) {
+      promise.reject("UPDATE_SETTING", error.message ?: "Could not save the update setting.", error)
+    }
+  }
+
+  @ReactMethod fun checkForUpdate(auto: Boolean, promise: Promise) {
+    updateExecutor.execute {
+      try {
+        promise.resolve(updateMap(updates.checkForUpdate(auto)))
+      } catch (error: Exception) {
+        promise.reject("UPDATE_CHECK", error.message ?: "Could not check for updates.", error)
+      }
+    }
+  }
+
+  @ReactMethod fun installUpdate(promise: Promise) {
+    updateExecutor.execute {
+      try {
+        promise.resolve(updateMap(updates.installUpdate()))
+      } catch (error: Exception) {
+        promise.reject("UPDATE_INSTALL", error.message ?: "Could not install the update.", error)
+      }
+    }
+  }
+
+  @ReactMethod fun clearRelaunchPrompt(promise: Promise) {
+    try {
+      promise.resolve(updateMap(updates.clearPendingRelaunch()))
+    } catch (error: Exception) {
+      promise.reject("UPDATE_RELAUNCH", error.message ?: "Could not clear the relaunch prompt.", error)
+    }
+  }
+
+  @ReactMethod fun openInstallPermissionSettings(promise: Promise) {
+    val activity = context.currentActivity
+    val launch = Runnable {
+      try {
+        val intent = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+          Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}"))
+        } else {
+          Intent(Settings.ACTION_SECURITY_SETTINGS)
+        }
+        if (activity != null) activity.startActivity(intent)
+        else {
+          intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+          context.startActivity(intent)
+        }
+        promise.resolve(true)
+      } catch (error: Exception) {
+        promise.reject("UPDATE_SETTINGS", error.message ?: "Could not open Android settings.", error)
+      }
+    }
+    if (activity != null) activity.runOnUiThread(launch) else launch.run()
+  }
+
+  @ReactMethod fun relaunchApp(promise: Promise) {
+    val activity = context.currentActivity
+    val launch = Runnable {
+      try {
+        val intent = context.packageManager.getLaunchIntentForPackage(context.packageName)
+          ?: Intent(context, MainActivity::class.java)
+        intent.addFlags(
+          Intent.FLAG_ACTIVITY_NEW_TASK or
+            Intent.FLAG_ACTIVITY_CLEAR_TASK or
+            Intent.FLAG_ACTIVITY_CLEAR_TOP,
+        )
+        context.startActivity(intent)
+        promise.resolve(true)
+        Handler(Looper.getMainLooper()).postDelayed({
+          try {
+            activity?.finishAffinity()
+            android.os.Process.killProcess(android.os.Process.myPid())
+          } catch (_: Exception) {
+          }
+          Runtime.getRuntime().exit(0)
+        }, 250)
+      } catch (error: Exception) {
+        promise.reject("UPDATE_RELAUNCH", error.message ?: "Could not relaunch Famora.", error)
+      }
+    }
+    if (activity != null) activity.runOnUiThread(launch) else launch.run()
+  }
+
+  override fun invalidate() {
+    recorder?.release()
+    recorder = null
+    if (UpdateManager.onStateChanged === updateListener) UpdateManager.onStateChanged = null
+    updateExecutor.shutdownNow()
+    super.invalidate()
+  }
 }

@@ -44,7 +44,7 @@ try {
   const className = authenticated
     ? process.env.FAMORA_ANDROID_TEST ? `${suite}#${process.env.FAMORA_ANDROID_TEST}` // just one, while working on it
     : [`${suite}#authenticatedFixtureCanNavigateNativeWorkspace`, `${suite}#authenticatedFixtureCanBuildAndPublishAQuiz`, `${suite}#authenticatedFixtureCanPresentAndPlayEverySlide`].join(',')
-    : suite;
+    : `${suite},com.famora.mobile.UpdateManagerTest`;
   const result = run(['shell', 'am', 'instrument', '-w', '-r', '-e', 'class', className, 'com.famora.mobile.test/androidx.test.runner.AndroidJUnitRunner'], {timeout: 900000});
   mkdirSync(path.join(root, 'test-results'), {recursive: true});
   run(['pull', '/sdcard/Android/data/com.famora.mobile/files/native-last.png', path.join(root, 'test-results', 'android-last.png')], {allowFailure: true});
