@@ -40,6 +40,9 @@ jobs:
           cache: gradle
 
       - uses: android-actions/setup-android@v3
+        with:
+          # The default also asks for `tools`, which Google no longer offers.
+          packages: platform-tools
 
       - name: Accept Android SDK licenses
         run: yes | sdkmanager --licenses > /dev/null || true
@@ -63,13 +66,9 @@ jobs:
           fi
           printf '%s' "$FAMORA_RELEASE_STORE_BASE64" | base64 --decode > "$RUNNER_TEMP/famora-release.keystore"
 
-      - name: Run mobile checks
-        run: |
-          cd mobile
-          npm ci
-          npm run lint
-          npx tsc --noEmit
-          npm test -- --runInBand
+      - name: Install mobile dependencies
+        run: npm ci
+        working-directory: mobile
 
       - name: Build signed APK
         env:
@@ -78,6 +77,14 @@ jobs:
           FAMORA_RELEASE_KEY_ALIAS: ${{ secrets.FAMORA_RELEASE_KEY_ALIAS }}
           FAMORA_RELEASE_KEY_PASSWORD: ${{ secrets.FAMORA_RELEASE_KEY_PASSWORD }}
         run: node scripts/android-apk.mjs
+
+      # After the build, which generates src/generated/config.ts; still before publishing.
+      - name: Run mobile checks
+        run: |
+          cd mobile
+          npm run lint
+          npx tsc --noEmit
+          npm test -- --runInBand
 
       - name: Generate checksum
         run: |
