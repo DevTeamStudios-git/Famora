@@ -43,7 +43,7 @@ try {
   const suite = 'com.famora.mobile.NativeServicesTest';
   const className = authenticated
     ? process.env.FAMORA_ANDROID_TEST ? `${suite}#${process.env.FAMORA_ANDROID_TEST}` // just one, while working on it
-    : [`${suite}#authenticatedFixtureCanNavigateNativeWorkspace`, `${suite}#authenticatedFixtureCanBuildAndPublishAQuiz`, `${suite}#authenticatedFixtureCanPresentAndPlayEverySlide`].join(',')
+    : [`${suite}#authenticatedFixtureCanNavigateNativeWorkspace`, `${suite}#authenticatedFixtureCanShareAndReadPosts`, `${suite}#authenticatedFixtureCanBuildAndPublishAQuiz`, `${suite}#authenticatedFixtureCanPresentAndPlayEverySlide`].join(',')
     : `${suite},com.famora.mobile.UpdateManagerTest,com.famora.mobile.SharedFilesTest`;
   const result = run(['shell', 'am', 'instrument', '-w', '-r', '-e', 'class', className, 'com.famora.mobile.test/androidx.test.runner.AndroidJUnitRunner'], {timeout: 900000});
   mkdirSync(path.join(root, 'test-results'), {recursive: true});
@@ -52,6 +52,7 @@ try {
   // Before the verdict: they show how far a failed run got.
   const shots = authenticated
     ? ['native-workspace.png', ...['overview', 'settings', 'empty-question', 'typing', 'answer', 'time', 'question', 'menu', 'preview', 'true-false', 'question-landscape', 'overview-landscape', 'answer-landscape', 'question-dark', 'overview-dark', 'question-tablet', 'overview-tablet', 'reorder', 'list', 'published'].map(name => `native-builder-${name}.png`), 'native-library.png',
+        ...['list', 'code', 'code-wrapped', 'markdown', 'pdf', 'link', 'video', 'picker', 'form', 'form-end', 'menu', 'deleted', 'list-dark', 'markdown-dark'].map(name => `native-shared-${name}.png`),
         ...['slides-add', 'slides-edit-title', 'slides-edit-puzzle', 'host-title', 'host-image', 'host-poll', 'host-video', 'host-puzzle', 'host-podium', 'play-title', 'play-image', 'play-poll', 'play-video', 'play-puzzle', 'play-podium', 'play-podium-landscape'].map(name => `native-${name}.png`)]
     : ['native-launch.png'];
   for (const shot of shots)

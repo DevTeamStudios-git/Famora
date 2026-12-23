@@ -1,7 +1,9 @@
 package com.famora.mobile
 
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import org.junit.Before
@@ -28,6 +30,9 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Rect
+import android.graphics.pdf.PdfDocument
+import android.provider.MediaStore
 import java.io.ByteArrayOutputStream
 import android.util.Base64
 import java.security.MessageDigest
@@ -434,6 +439,216 @@ class NativeServicesTest {
     Thread.sleep(3000)
   }
   private fun tap(device: UiDevice, id: String) { scrollTo(id); clickFresh(device, By.res(id)) }
+
+  // --- Shared ---------------------------------------------------------------
+
+  /** Shares a file the way the app does: ticket, storage, check, post. */
+  private fun shareFile(api: Api, name: String, bytes: ByteArray, title: String): String {
+    val ticket = api.act("shared-upload", data = JSONObject().put("fileName", name).put("size", bytes.size))
+    val connection = URL(ticket.getString("signedUrl")).openConnection() as HttpURLConnection
+    try {
+      connection.connectTimeout = 15000; connection.readTimeout = 30000
+      connection.requestMethod = "PUT"; connection.doOutput = true
+      connection.setRequestProperty("Content-Type", ticket.getString("contentType"))
+      connection.outputStream.use { it.write(bytes) }
+      assertEquals("Storing $name", 200, connection.responseCode)
+    } finally { connection.disconnect() }
+    api.act("shared-check", ticket.getString("draftId"))
+    return publish(api, ticket.getString("draftId"), title)
+  }
+  private fun shareLink(api: Api, url: String, title: String) =
+    publish(api, api.act("shared-link", value = url).getString("draftId"), title)
+  private fun publish(api: Api, draft: String, title: String) = api.act("shared-publish", data = JSONObject()
+    .put("draftId", draft).put("title", title).put("description", "").put("category", "SCHOOL").put("tags", JSONArray(listOf("trip")))
+    .put("audience", "FAMILY").put("memberIds", JSONArray()).put("allowDownload", true).put("notify", false)).getString("id")
+  private fun onePagePdf(): ByteArray {
+    val document = PdfDocument()
+    val page = document.startPage(PdfDocument.PageInfo.Builder(300, 400, 1).create())
+    page.canvas.drawText("Famora test page", 40f, 80f, Paint().apply { textSize = 20f })
+    document.finishPage(page)
+    return ByteArrayOutputStream().also { document.writeTo(it); document.close() }.toByteArray()
+  }
+  /** Whether what is inside these bounds changes within two seconds. */
+  private fun pictureMoves(bounds: Rect): Boolean {
+    fun pixels(): IntArray {
+      val screen = instrumentation.uiAutomation.takeScreenshot()
+      return IntArray(400) { index ->
+        screen.getPixel(bounds.left + bounds.width() * (index % 20 * 2 + 1) / 40, bounds.top + bounds.height() * (index / 20 * 2 + 1) / 40)
+      }.also { screen.recycle() }
+    }
+    val before = pixels()
+    Thread.sleep(2000)
+    val after = pixels()
+    return before.indices.count { before[it] != after[it] } > 40
+  }
+  /** Puts a file where the system's document picker finds it. */
+  private fun placeInDownloads(name: String, mime: String, bytes: ByteArray): Uri {
+    val values = ContentValues().apply { put(MediaStore.Downloads.DISPLAY_NAME, name); put(MediaStore.Downloads.MIME_TYPE, mime) }
+    val uri = context.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)!!
+    context.contentResolver.openOutputStream(uri)!!.use { it.write(bytes) }
+    return uri
+  }
+
+  @Test fun authenticatedFixtureCanShareAndReadPosts() {
+    val fixture = File(context.filesDir, "native-session.json")
+    assumeTrue("Authenticated test requires a disposable E2E session fixture", fixture.exists())
+    val data = JSONObject(fixture.readText())
+    FamoraNativeModule.writeSecure(context, data.getString("storageKey"), data.get("session").toString())
+    FamoraNativeModule.writeSecure(context, "famora.apiBase", data.getString("apiBase"))
+    val device = UiDevice.getInstance(instrumentation)
+    val chief = Api(data.getString("apiBase"), data.getJSONObject("session"))
+    val stamp = System.currentTimeMillis()
+    val pdf = shareFile(chief, "permission.pdf", onePagePdf(), "Permission slip")
+    val notes = shareFile(chief, "packing.md", "# Packing list\n\nFor the **school trip**:\n\n- [x] Water\n- [ ] Lunch\n\n> Meet at 8:00.\n\n| Item | Who |\n|---|---|\n| Snacks | Dad |\n".toByteArray(), "Packing list")
+    val code = shareFile(chief, "page.html", ("<!doctype html>\n<title>Hello</title>\n<script>alert('no')</script>\n" + "<p>A long line that does not fit on a phone held upright, so it scrolls or wraps.</p>\n".repeat(12)).toByteArray(), "My first page")
+    val link = shareLink(chief, "http://neverssl.com/", "A plain page")
+    val video = shareLink(chief, "https://www.youtube.com/watch?v=aqz-KE-bpKQ", "Big Buck Bunny")
+    val placed = listOf("famora-$stamp-a.txt" to "First note", "famora-$stamp-b.txt" to "Second note")
+      .map { (name, text) -> placeInDownloads(name, "text/plain", text.toByteArray()) }
+    try {
+      context.startActivity(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+      assertTrue("Signed-in workspace should open", device.wait(Until.hasObject(By.res("tab-more")), 120000))
+      clickFresh(device, By.res("tab-more"))
+      assertTrue("The tools list should open", device.wait(Until.hasObject(By.res("tool-tasks")), 15000))
+      tap(device, "tool-shared")
+      assertTrue("The newest post should be listed", device.wait(Until.hasObject(By.res("shared-$video")), 30000))
+      Thread.sleep(3000) // pictures
+      evidence(device, "native-shared-list.png")
+
+      fun open(type: String, id: String) {
+        clickFresh(device, By.res("shared-type-$type"))
+        assertTrue("$id should be listed", device.wait(Until.hasObject(By.res("shared-list")), 10000))
+        waitFor("post $id on screen") {
+          if (device.hasObject(By.res("shared-$id"))) true
+          else { device.swipe(device.displayWidth / 2, device.displayHeight * 7 / 10, device.displayWidth / 2, device.displayHeight * 4 / 10, 30); false }
+        }
+        clickFresh(device, By.res("shared-$id"))
+      }
+      fun back() {
+        clickFresh(device, By.res("app-bar-back"))
+        assertTrue("Back should return to the list", device.wait(Until.hasObject(By.res("shared-list")), 10000))
+        device.swipe(device.displayWidth / 2, device.displayHeight * 4 / 10, device.displayWidth / 2, device.displayHeight * 9 / 10, 10)
+        device.waitForIdle()
+      }
+
+      open("CODE", code)
+      assertTrue("Code should show its source", device.wait(Until.hasObject(By.textContains("alert('no')")), 20000))
+      evidence(device, "native-shared-code.png")
+      clickFresh(device, By.res("source-wrap"))
+      evidence(device, "native-shared-code-wrapped.png")
+      clickFresh(device, By.res("source-copy"))
+      assertTrue("Copying should say so", device.wait(Until.hasObject(By.text("Copied.")), 5000))
+      back()
+
+      open("DOCUMENT", notes)
+      assertTrue("Markdown should be formatted", device.wait(Until.hasObject(By.text("Meet at 8:00.")), 20000))
+      evidence(device, "native-shared-markdown.png")
+      back()
+
+      open("DOCUMENT", pdf)
+      tap(device, "shared-view")
+      waitFor("the PDF in another app, or a message that there is none") {
+        device.currentPackageName != context.packageName || device.hasObject(By.text("No app on this phone can open this file."))
+      }
+      Thread.sleep(4000)
+      evidence(device, "native-shared-pdf.png")
+      if (device.currentPackageName == context.packageName) clickFresh(device, By.text(Pattern.compile("OK", Pattern.CASE_INSENSITIVE)))
+      else waitFor("the app again") { if (device.currentPackageName == context.packageName) true else { device.pressBack(); Thread.sleep(1500); false } }
+      clickFresh(device, By.res("shared-more"))
+      clickFresh(device, By.res("shared-download"))
+      waitFor("the download") { device.executeShellCommand("ls /sdcard/Download").contains("permission") }
+      back()
+
+      open("LINK", link)
+      assertTrue("A page without HTTPS should be marked", device.wait(Until.hasObject(By.text("Not secure")), 15000))
+      evidence(device, "native-shared-link.png")
+      back()
+      open("LINK", video)
+      assertTrue("The video should be in the app", device.wait(Until.hasObject(By.res("video-web")), 20000))
+      waitFor("the player to load", 60000) { !device.hasObject(By.clazz("android.widget.ProgressBar")) && !device.hasObject(By.res("video-fallback")) }
+      Thread.sleep(2000)
+      val player = device.findObject(By.res("video-web")).visibleBounds
+      assertFalse("Nothing plays before it is asked to", pictureMoves(player))
+      device.click(player.centerX(), player.centerY())
+      // One change can be the picture giving way to a loading ring: a film keeps moving.
+      waitFor("the film to play", 90000) { (1..4).all { pictureMoves(player) } }
+      evidence(device, "native-shared-video.png")
+      back()
+
+      // Two files from the phone's own picker.
+      clickFresh(device, By.res("shared-type-all"))
+      clickFresh(device, By.res("shared-share"))
+      clickFresh(device, By.res("share-file"))
+      val first = By.textContains("famora-$stamp-a")
+      waitFor("the file in the picker") {
+        if (device.hasObject(first)) true
+        else {
+          device.findObject(By.desc("Show roots"))?.click()
+          device.wait(Until.findObject(By.text("Downloads")), 3000)?.click()
+          device.wait(Until.hasObject(first), 3000)
+        }
+      }
+      device.findObject(first).longClick()
+      Thread.sleep(1000)
+      clickFresh(device, By.textContains("famora-$stamp-b"))
+      evidence(device, "native-shared-picker.png")
+      clickFresh(device, By.text(Pattern.compile("Select|Open", Pattern.CASE_INSENSITIVE)))
+      assertTrue("Both files should upload", device.wait(Until.hasObject(By.res("share-title-1")), 60000))
+      assertTrue(device.wait(Until.hasObject(By.res("share-title-0")), 60000))
+      device.findObject(By.res("share-title-0")).text = "From my phone"
+      device.waitForIdle()
+      evidence(device, "native-shared-form.png")
+      tap(device, "shared-notify")
+      evidence(device, "native-shared-form-end.png")
+      waitFor("the form to be ready") { device.findObject(By.res("form-save"))?.isEnabled == true }
+      clickFresh(device, By.res("form-save"))
+      assertTrue("The form should close", device.wait(Until.gone(By.res("form-save")), 40000))
+      val posts = chief.get("shared?search=From%20my%20phone").getJSONArray("items")
+      assertEquals("The renamed post should be stored once", 1, posts.length())
+      val mine = posts.getJSONObject(0).getString("id")
+
+      // Edit, delete and restore it.
+      open("DOCUMENT", mine)
+      assertTrue("The uploaded text should be readable", device.wait(Until.hasObject(By.text("First note")), 20000))
+      clickFresh(device, By.res("shared-more"))
+      evidence(device, "native-shared-menu.png")
+      clickFresh(device, By.res("shared-edit"))
+      assertTrue("The edit form should open", device.wait(Until.hasObject(By.res("shared-title")), 10000))
+      device.findObject(By.res("shared-title")).text = "Renamed on Android"
+      clickFresh(device, By.res("form-save"))
+      assertTrue("The form should close", device.wait(Until.gone(By.res("form-save")), 30000))
+      assertEquals("Renamed on Android", chief.get("shared/post/$mine").getString("title"))
+      clickFresh(device, By.res("shared-more"))
+      clickFresh(device, By.res("shared-delete"))
+      clickFresh(device, By.text(Pattern.compile("Delete", Pattern.CASE_INSENSITIVE)).clazz("android.widget.Button"))
+      assertTrue("Deleting should return to the list", device.wait(Until.hasObject(By.res("shared-list")), 20000))
+      clickFresh(device, By.res("shared-deleted"))
+      assertTrue("It should wait in Recently deleted", device.wait(Until.hasObject(By.res("restore-$mine")), 20000))
+      evidence(device, "native-shared-deleted.png")
+      clickFresh(device, By.res("restore-$mine"))
+      assertTrue("It should leave the list", device.wait(Until.gone(By.res("restore-$mine")), 20000))
+      assertEquals("Renamed on Android", chief.get("shared/post/$mine").getString("title"))
+
+      // The dark theme, with large text.
+      device.executeShellCommand("cmd uimode night yes")
+      device.executeShellCommand("settings put system font_scale 1.5")
+      context.startActivity(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+      assertTrue(device.wait(Until.hasObject(By.res("tab-more")), 60000))
+      clickFresh(device, By.res("tab-more"))
+      assertTrue(device.wait(Until.hasObject(By.res("tool-tasks")), 15000))
+      tap(device, "tool-shared")
+      assertTrue(device.wait(Until.hasObject(By.res("shared-$mine")), 30000))
+      evidence(device, "native-shared-list-dark.png")
+      open("DOCUMENT", notes)
+      assertTrue(device.wait(Until.hasObject(By.text("Meet at 8:00.")), 20000))
+      evidence(device, "native-shared-markdown-dark.png")
+    } finally {
+      device.executeShellCommand("cmd uimode night no")
+      device.executeShellCommand("settings put system font_scale 1.0")
+      placed.forEach { context.contentResolver.delete(it, null, null) }
+      device.executeShellCommand("rm -f /sdcard/Download/permission.pdf")
+    }
+  }
 
   @Test fun authenticatedFixtureCanPresentAndPlayEverySlide() {
     val fixture = File(context.filesDir, "native-session.json")
