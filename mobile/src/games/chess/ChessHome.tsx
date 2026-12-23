@@ -1,116 +1,16 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { View } from 'react-native';
-import { useClient } from '../../client';
-import { AppText, ErrorState, ListGroup, ListRow, Page, SectionHeader, Skeleton } from '../../components';
-import type { ChessSettings } from '../../chess';
-import { getLocale, t } from '../../i18n';
-import type { GameHome } from '../../table';
-import { space } from '../../theme';
+import React from 'react';
+import { t } from '../../i18n';
 import type { Route } from '../../types';
-import { notifyError } from '../../ui';
-import { InvitationCard, TableRow } from '../hub';
+import { GameHomeScreen } from '../table/GameHomeScreen';
 import { NewChessGame } from './ChessOptions';
 
-/** Chess's own page: start a game, carry on, or replay a finished one. */
 export function ChessHome({ navigate }: { navigate: (route: Route) => void }) {
-  const { api, gameAction } = useClient();
-  const [home, setHome] = useState<GameHome | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-
-  const load = useCallback(async () => {
-    try {
-      setHome(await api<GameHome>('games/home/CHESS'));
-      setError(null);
-    } catch (problem) {
-      setError(problem instanceof Error ? problem.message : String(problem));
-    }
-  }, [api]);
-  useEffect(() => {
-    void load();
-  }, [load]);
-
-  const run = async (action: string, id: string | undefined, data: Record<string, unknown>, open: boolean) => {
-    setBusy(true);
-    try {
-      const { tableId } = await gameAction<{ tableId: string }>(`game-table-${action}`, id, data);
-      if (open) navigate({ name: 'game-table', id: tableId });
-      else await load();
-    } catch (problem) {
-      notifyError(problem);
-      void load();
-    } finally {
-      setBusy(false);
-    }
-  };
-  const create = (settings: ChessSettings) => void run('create', undefined, { game: 'CHESS', settings }, true);
-
-  if (!home)
-    return (
-      <Page onRefresh={load}>{error ? <ErrorState message={error} onRetry={() => void load()} /> : <Skeleton rows={4} />}</Page>
-    );
   return (
-    <Page onRefresh={load}>
-      {home.invitations.length ? (
-        <View style={{ gap: space.sm }}>
-          <SectionHeader title={t('Invitations')} />
-          {home.invitations.map(invitation => (
-            <InvitationCard
-              key={invitation.tableId}
-              invitation={invitation}
-              busy={busy}
-              onAnswer={accept => void run('answer', invitation.tableId, { accept }, accept)}
-            />
-          ))}
-        </View>
-      ) : null}
-      {home.tables.length ? (
-        <View style={{ gap: space.sm }}>
-          <SectionHeader title={t('Continue playing')} />
-          <ListGroup>
-            {home.tables.map(table => (
-              <TableRow key={table.tableId} table={table} navigate={navigate} />
-            ))}
-          </ListGroup>
-        </View>
-      ) : null}
-      {home.canHost ? (
-        <View style={{ gap: space.sm }}>
-          <SectionHeader title={t('New game')} />
-          <NewChessGame busy={busy} onCreate={create} />
-        </View>
-      ) : null}
-      {home.watch.length ? (
-        <View style={{ gap: space.sm }}>
-          <SectionHeader title={t('Family games to watch')} />
-          <ListGroup>
-            {home.watch.map(table => (
-              <TableRow key={table.tableId} table={table} watching navigate={navigate} />
-            ))}
-          </ListGroup>
-        </View>
-      ) : null}
-      <View style={{ gap: space.sm }}>
-        <SectionHeader title={t('Finished games')} />
-        {home.finished.length ? (
-          <ListGroup>
-            {home.finished.map(game => (
-              <ListRow
-                key={game.tableId}
-                testID={`finished-${game.tableId}`}
-                title={game.players.join(', ')}
-                detail={[
-                  game.winners.length ? t('{name} won', { name: game.winners.join(', ') }) : t("It's a draw"),
-                  new Date(game.finishedAt).toLocaleDateString(getLocale(), { day: 'numeric', month: 'short' }),
-                ].join(' · ')}
-                onPress={() => navigate({ name: 'game-table', id: game.tableId })}
-              />
-            ))}
-          </ListGroup>
-        ) : (
-          <AppText tone="muted">{t('Finished games appear here, to replay move by move.')}</AppText>
-        )}
-      </View>
-    </Page>
+    <GameHomeScreen
+      game="CHESS"
+      navigate={navigate}
+      finishedHint={t('Finished games appear here, to replay move by move.')}
+      newGame={(busy, create) => <NewChessGame busy={busy} onCreate={create} />}
+    />
   );
 }

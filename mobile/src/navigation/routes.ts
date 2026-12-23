@@ -1,4 +1,5 @@
 import type { IconName } from '../icons';
+import { gameName } from '../games/names';
 import { t } from '../i18n';
 import { greeting } from '../labels';
 import type { AppSession as Session, Route } from '../types';
@@ -73,6 +74,8 @@ export function titleFor(route: Route, session: Session): string {
       return 'Quizora';
     case 'game-chess':
       return t('Chess');
+    case 'game-uno':
+      return gameName('UNO');
     case 'game-join':
       return t('Join a game');
     case 'game-library':

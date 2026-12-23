@@ -1,6 +1,7 @@
 // Quizora accents for the app: a mirror of the web's play.css tokens
 // (src/components/games/play.css). Keep the two in step.
-import { useWindowDimensions } from 'react-native';
+import { useEffect, useState } from 'react';
+import { AccessibilityInfo, useWindowDimensions } from 'react-native';
 import { usePalette } from '../ui';
 
 const light = {
@@ -65,4 +66,20 @@ export function useLayout() {
   const { width, height } = useWindowDimensions();
   const wide = width >= 700 || (width > height && width >= 560);
   return { width, height, wide, gutter: wide ? 24 : 16 };
+}
+
+/** Famora's own setting or the phone's; null until the phone has answered. */
+export function useReducedMotion(): boolean | null {
+  const [phone, setPhone] = useState<boolean | null>(null);
+  useEffect(() => {
+    let disposed = false;
+    const known = (enabled: boolean) => {
+      if (!disposed) setPhone(enabled);
+    };
+    AccessibilityInfo.isReduceMotionEnabled().then(known, () => known(false));
+    return () => {
+      disposed = true;
+    };
+  }, []);
+  return usePalette().reducedMotion || phone;
 }

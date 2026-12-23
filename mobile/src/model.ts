@@ -168,6 +168,7 @@ export function routeForPath(path: string): { name: string; kind?: string; id?: 
   if (kinds[url.pathname]) return { name: 'workspace', kind: kinds[url.pathname] };
   if (url.pathname === '/games') return { name: 'games' };
   if (url.pathname === '/games/chess') return { name: 'game-chess' };
+  if (url.pathname === '/games/uno') return { name: 'game-uno' };
   const table = /^\/games\/table\/([0-9a-f-]{36})$/i.exec(url.pathname);
   if (table) return { name: 'game-table', id: table[1] };
   if (url.pathname === '/dms')

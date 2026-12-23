@@ -31,6 +31,7 @@ import { MembersScreen, NotificationsScreen, SearchScreen } from './resources';
 import { SettingsScreen } from './settings';
 import type { Route } from './types';
 import { ChessHome } from './games/chess/ChessHome';
+import { UnoHome } from './games/uno/UnoHome';
 import { PlayroomHub } from './games/hub';
 import { GamesHome, JoinGame } from './games/screens';
 import { TableScreen } from './games/table/TableScreen';
@@ -201,6 +202,8 @@ export default function Famora() {
         );
       case 'game-chess':
         return permitted('games.play', 'games') ? <ChessHome navigate={navigate} /> : <Unavailable />;
+      case 'game-uno':
+        return permitted('games.play', 'games') ? <UnoHome navigate={navigate} /> : <Unavailable />;
       case 'game-quizora':
         return permitted('games.play', 'games') ? (
           <GamesHome navigate={navigate} replace={replace} />

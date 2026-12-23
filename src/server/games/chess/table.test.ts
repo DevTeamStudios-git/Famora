@@ -34,7 +34,6 @@ import * as actions from "@/server/actions/game-tables";
 import type { ChessView } from "@/lib/games/chess";
 import type { TableView } from "@/lib/games/table";
 import { createTestDb } from "@/server/games/tables/testing";
-import { playableTableGames } from "@/server/games/tables/engine";
 import type { GameResult } from "@/server/games/access";
 
 const as = async <T>(memberId: string, run: () => Promise<T>): Promise<T> => {
@@ -69,11 +68,6 @@ beforeEach(() => {
 });
 
 describe("chess at a table", () => {
-  it("can be played, unlike UNO", async () => {
-    expect(playableTableGames()).toEqual(["CHESS"]);
-    expect(await as(ANA, () => actions.createTable({ game: "UNO" }))).toMatchObject({ ok: false });
-  });
-
   it("plays a whole game to checkmate and records the result", async () => {
     let view = await start();
     for (const [who, move] of [[ANA, "f2f3"], [BEN, "e7e5"], [ANA, "g2g4"], [BEN, "d8h4"]]) view = ok(await send(who, view, uci(move)));

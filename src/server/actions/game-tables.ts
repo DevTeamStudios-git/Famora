@@ -7,7 +7,7 @@
 import { revalidatePath } from "next/cache";
 
 import { prisma } from "@/lib/prisma/client";
-import { REACTION_PAUSE_MS, SEAT_LIMITS, nextHost, startBlock, tKey, type Invitee, type TableView } from "@/lib/games/table";
+import { REACTION_PAUSE_MS, SEAT_LIMITS, isConnected, nextHost, startBlock, tKey, type Invitee, type TableView } from "@/lib/games/table";
 import {
   answerSchema,
   createTableSchema,
@@ -184,9 +184,10 @@ export async function removeFromTable(raw: unknown): TableResult {
   return runTableAction(async () => {
     const access = await requireGameAccess("games.host", null);
     const { tableId, seatId } = removeSeatSchema.parse(raw);
-    return change(access, tableId, async (tx, table) => {
-      requireLobbyHost(table, access);
+    return change(access, tableId, async (tx, table, now) => {
       const seat = seated(table).find((taken) => taken.id === seatId);
+      if (table.status === "ACTIVE") return removeWhilePlaying(tx, table, access, seat, now);
+      requireLobbyHost(table, access);
       if (!seat || seat.memberId === access.memberId) return;
       await tx.gameSeat.update({
         where: { id: seat.id },
@@ -196,6 +197,19 @@ export async function removeFromTable(raw: unknown): TableResult {
       await updateTable(tx, table, {});
     });
   });
+}
+
+/** Takes out someone who keeps missing turns, if the game allows it. */
+async function removeWhilePlaying(tx: Tx, table: LoadedTable, access: GameAccess, seat: TakenSeat | undefined, now: Date) {
+  if (table.hostMemberId !== access.memberId) throw new GameError(HOST_ONLY);
+  // Already gone, or a deadline just passed: the answer shows what is true.
+  if (!seat || seat.memberId === access.memberId || (await settle(tx, table, now))) return;
+  const engine = engineFor(table.game);
+  const state = await loadState(tx, table.id);
+  if (!engine.mayRemove?.(state, seat.seat)) throw new GameError(tKey("This player can't be removed right now."));
+  await tx.gameSeat.update({ where: { id: seat.id }, data: { status: "REMOVED" }, select: { id: true } });
+  const seats = table.seats.map((other) => (other.id === seat.id ? { ...other, status: "REMOVED" as const } : other));
+  await saveStep(tx, { ...table, seats }, engine.leave(state, seat.seat, contextAt(now)), now, { seat: seat.seat });
 }
 
 export async function startTable(raw: unknown): TableResult {
@@ -265,6 +279,24 @@ export async function makeMove(raw: unknown): TableResult {
     });
     if (!view) throw new GameError(MOVED_ON, undefined, "STALE");
     return view;
+  });
+}
+
+/** The host moves on when the player to move is away and no timer runs. */
+export async function skipAwayPlayer(raw: unknown): TableResult {
+  return runTableAction(async () => {
+    const access = await requireGameAccess("games.host", null);
+    const { tableId } = tableIdSchema.parse(raw);
+    return change(access, tableId, async (tx, table, now) => {
+      if (table.status !== "ACTIVE") throw new GameError(NOT_RUNNING, undefined, "FINISHED");
+      if (table.hostMemberId !== access.memberId) throw new GameError(HOST_ONLY);
+      const engine = engineFor(table.game);
+      const state = await loadState(tx, tableId);
+      const player = seated(table).find((seat) => seat.seat === table.turnSeats[0]);
+      if (!engine.hostMaySkip?.(state) || table.deadlineAt || !player || isConnected(player.lastSeenAt, now))
+        throw new GameError(tKey("Only a player who is away can be skipped."));
+      await saveStep(tx, table, engine.timeout(state, contextAt(now)), now);
+    });
   });
 }
 

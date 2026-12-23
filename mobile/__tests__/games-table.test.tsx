@@ -42,6 +42,8 @@ import { ChessHome } from '../src/games/chess/ChessHome';
 import { PlayroomHub } from '../src/games/hub';
 import { JoinGame } from '../src/games/screens';
 import { TableScreen } from '../src/games/table/TableScreen';
+import { UnoHome } from '../src/games/uno/UnoHome';
+import { UNO_DEFAULTS, type UnoView } from '../src/uno';
 
 type View = ReactTestRenderer.ReactTestRenderer;
 const texts = (view: View) => view.root.findAllByType(Text).map(node => [node.props.children].flat().join(''));
@@ -387,5 +389,100 @@ describe('Chess', () => {
     expect(navigate).toHaveBeenCalledWith({ name: 'game-table', id: 't9' });
     await press(view, 'finished-old');
     expect(navigate).toHaveBeenLastCalledWith({ name: 'game-table', id: 'old' });
+  });
+});
+
+describe('UNO', () => {
+  const uno = (extra: Partial<UnoView> = {}): UnoView => ({
+    settings: UNO_DEFAULTS,
+    phase: 'PLAY',
+    round: 1,
+    order: [0, 1, 2],
+    direction: 1,
+    turn: 0,
+    top: 'R5',
+    color: 'R',
+    pending: 0,
+    drawPile: 80,
+    counts: { 0: 3, 1: 7, 2: 1 },
+    hand: ['R1', 'B2', 'W'],
+    playable: ['R1', 'W'],
+    drawn: null,
+    uno: null,
+    fourBy: null,
+    reveal: null,
+    lastRound: null,
+    removable: [],
+    events: [{ n: 1, seat: null, type: 'ROUND', round: 1 }],
+    ...extra,
+  });
+  const open = async (board: UnoView, extra: Partial<TableView> = {}) => {
+    mockGameAction.mockReset();
+    const view = table({
+      game: 'UNO',
+      status: 'ACTIVE',
+      seats: [seat(0), seat(1), seat(2)],
+      turnSeats: [board.turn],
+      board,
+      ...extra,
+    });
+    mockApi.mockResolvedValue(view);
+    mockGameAction.mockResolvedValue(view);
+    return mount(<TableScreen id="t1" replace={jest.fn()} back={jest.fn()} onTitle={jest.fn()} />);
+  };
+  const sent = () => mockGameAction.mock.calls.map(call => call[2].move);
+
+  it('plays a card that fits; the others cannot be pressed', async () => {
+    const view = await open(uno());
+    expect(button(view, 'uno-card-1').props.disabled).toBe(true);
+    await press(view, 'uno-card-0');
+    expect(sent()).toEqual([{ type: 'PLAY', card: 'R1', uno: false }]);
+  });
+
+  it('asks for a color before playing a Wild', async () => {
+    const view = await open(uno());
+    await press(view, 'uno-card-2');
+    expect(sent()).toEqual([]);
+    await press(view, 'uno-color-G');
+    expect(sent()).toEqual([{ type: 'PLAY', card: 'W', color: 'G', uno: false }]);
+  });
+
+  it('calls UNO together with the second-to-last card', async () => {
+    const view = await open(uno({ hand: ['R1', 'B2'], playable: ['R1'] }));
+    await press(view, 'uno-call');
+    await press(view, 'uno-card-0');
+    expect(sent()).toEqual([{ type: 'PLAY', card: 'R1', uno: true }]);
+  });
+
+  it('answers a Wild Draw Four, and catches a forgotten call', async () => {
+    let view = await open(uno({ phase: 'DRAW_FOUR', fourBy: 2, playable: [] }));
+    await press(view, 'uno-challenge');
+    expect(sent()).toEqual([{ type: 'CHALLENGE' }]);
+    await ReactTestRenderer.act(async () => view.unmount());
+    view = await open(uno({ turn: 1, playable: [], uno: { seat: 2, called: false } }));
+    await press(view, 'uno-catch');
+    expect(sent()).toEqual([{ type: 'CATCH' }]);
+  });
+
+  it('lets the host skip a player who is away', async () => {
+    const view = await open(uno({ turn: 1, playable: [] }), { seats: [seat(0), seat(1, { connected: false }), seat(2)] });
+    await press(view, 'uno-skip');
+    expect(mockGameAction).toHaveBeenCalledWith('game-table-skip', 't1', {});
+  });
+
+  it('shows a spectator no cards', async () => {
+    const view = await open(uno({ hand: null, playable: [] }), { role: 'SPECTATOR', seat: null });
+    for (const id of ['uno-card-0', 'uno-call', 'uno-draw']) expect(button(view, id)).toBeUndefined();
+  });
+
+  it('opens a table with the chosen house rules', async () => {
+    mockApi.mockResolvedValue({ game: 'UNO', canPlay: true, canHost: true, tables: [], invitations: [], watch: [], finished: [] });
+    mockGameAction.mockReset();
+    mockGameAction.mockResolvedValue({ tableId: 'new' });
+    const navigate = jest.fn();
+    const view = await mount(<UnoHome navigate={navigate} />);
+    await press(view, 'uno-create');
+    expect(mockGameAction).toHaveBeenCalledWith('game-table-create', undefined, { game: 'UNO', settings: UNO_DEFAULTS });
+    expect(navigate).toHaveBeenCalledWith({ name: 'game-table', id: 'new' });
   });
 });

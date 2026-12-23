@@ -7,6 +7,7 @@ import "server-only";
 import { SEAT_LIMITS, tKey, type TableGame } from "@/lib/games/table";
 import { GameError } from "@/server/games/access";
 import { chessEngine } from "@/server/games/chess/engine";
+import { unoEngine } from "@/server/games/uno/engine";
 
 export type EngineContext = {
   now: Date;
@@ -42,6 +43,13 @@ export type GameEngine<S = unknown, M = unknown> = {
   timeout: (state: S, ctx: EngineContext) => Step<S>;
   /** Someone gives up or walks out. */
   leave: (state: S, seat: number, ctx: EngineContext) => Step<S>;
+  /** Whether the host may take this seat out of a running game. */
+  mayRemove?: (state: S, seat: number) => boolean;
+  /**
+   * Whether the host may end the turn of a player who is away when there is
+   * no deadline; it counts as a timeout.
+   */
+  hostMaySkip?: (state: S) => boolean;
   /** Options for a rematch hosted from this seat; the same ones by default. */
   rematch?: (state: S, seat: number) => Record<string, unknown>;
   /**
@@ -57,6 +65,7 @@ export type GameEngine<S = unknown, M = unknown> = {
  */
 const ENGINES: Partial<Record<TableGame, GameEngine>> = {
   CHESS: chessEngine as unknown as GameEngine,
+  UNO: unoEngine as unknown as GameEngine,
 };
 
 export function playableTableGames(): TableGame[] {

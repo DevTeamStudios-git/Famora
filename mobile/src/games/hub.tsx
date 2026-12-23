@@ -264,11 +264,13 @@ export function PlayroomHub({ navigate }: { navigate: Navigate }) {
                         {t('New game')}
                       </Button>
                     ) : null}
-                    {game === 'CHESS' ? (
-                      <Button testID="game-chess" variant="tonal" onPress={() => navigate({ name: 'game-chess' })}>
-                        {t('Open {game}', { game: gameName(game) })}
-                      </Button>
-                    ) : null}
+                    <Button
+                      testID={game === 'CHESS' ? 'game-chess' : 'game-uno'}
+                      variant="tonal"
+                      onPress={() => navigate({ name: game === 'CHESS' ? 'game-chess' : 'game-uno' })}
+                    >
+                      {t('Open {game}', { game: gameName(game) })}
+                    </Button>
                   </View>
                 )}
               </View>

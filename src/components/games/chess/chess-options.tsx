@@ -1,16 +1,14 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { toast } from "sonner";
 
+import { NewGameButton } from "@/components/games/table/new-game";
 import type { TableControls } from "@/components/games/table/use-table";
-import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { CHESS_DEFAULTS, TIME_CONTROLS, readChessSettings, timeLabel, type ChessSettings, type ColorChoice, type TimeKey } from "@/lib/games/chess";
 import { useT } from "@/lib/i18n/client";
 import { cn } from "@/lib/utils";
-import { createTable, updateTableSettings } from "@/server/actions/game-tables";
+import { updateTableSettings } from "@/server/actions/game-tables";
 
 function useColorNames(): Record<ColorChoice, string> {
   const t = useT();
@@ -102,27 +100,10 @@ export function ChessOptions({ table }: { table: TableControls }) {
 
 /** On the Chess page: choose the options, then open the table. */
 export function NewChessGame() {
-  const t = useT();
-  const router = useRouter();
   const [settings, setSettings] = useState(CHESS_DEFAULTS);
-  const [busy, setBusy] = useState(false);
-  const create = async () => {
-    setBusy(true);
-    try {
-      const result = await createTable({ game: "CHESS", settings });
-      if (result.ok) return router.push(`/games/table/${result.data.tableId}`);
-      toast.error(t(result.error));
-    } catch {
-      toast.error(t("Couldn't reach Famora. Check your connection and try again."));
-    }
-    setBusy(false);
-  };
   return (
-    <div className="space-y-3">
-      <Fields value={settings} disabled={busy} onChange={setSettings} />
-      <Button className="h-14 w-full rounded-xl text-base" disabled={busy} onClick={() => void create()}>
-        {t("Create the game")}
-      </Button>
-    </div>
+    <NewGameButton game="CHESS" settings={settings}>
+      {(busy) => <Fields value={settings} disabled={busy} onChange={setSettings} />}
+    </NewGameButton>
   );
 }

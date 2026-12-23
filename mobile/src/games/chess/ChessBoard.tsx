@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { AccessibilityInfo, Animated, Easing, Modal, PanResponder, Pressable, StyleSheet, View } from 'react-native';
+import { Animated, Easing, Modal, PanResponder, Pressable, StyleSheet, View } from 'react-native';
 import Svg, { Polygon } from 'react-native-svg';
 import { AppText, Button } from '../../components';
 import {
@@ -17,8 +17,8 @@ import {
   type Side,
 } from '../../chess';
 import { t } from '../../i18n';
-import { radius, space, usePalette } from '../../theme';
-import { usePlay } from '../theme';
+import { radius, space } from '../../theme';
+import { usePlay, useReducedMotion } from '../theme';
 import { ChessPiece } from './ChessPiece';
 
 const DRAG_START_PX = 5;
@@ -64,29 +64,12 @@ export function ChessBoard({
   const [selected, setSelected] = useState<string | null>(null);
   const [dragging, setDragging] = useState<string | null>(null);
   const [promoting, setPromoting] = useState<string | null>(null);
-  // The phone's setting (null until it is known) or Famora's own.
-  const [phoneReduces, setPhoneReduces] = useState<boolean | null>(null);
-  const reduceMotion = usePalette().reducedMotion || phoneReduces;
+  const reduceMotion = useReducedMotion();
   const offset = useRef(new Animated.ValueXY()).current;
   const grid = useRef<React.ComponentRef<typeof View>>(null);
   const touched = useRef<string | null>(null);
   const moving = useRef(false);
   const cell = width / 8;
-
-  useEffect(() => {
-    let disposed = false;
-    AccessibilityInfo.isReduceMotionEnabled().then(
-      enabled => {
-        if (!disposed) setPhoneReduces(enabled);
-      },
-      () => {
-        if (!disposed) setPhoneReduces(false);
-      },
-    );
-    return () => {
-      disposed = true;
-    };
-  }, []);
 
   const movable = useMemo(() => new Set(legal.map(move => move.slice(0, 2))), [legal]);
   const from = dragging ?? selected;
