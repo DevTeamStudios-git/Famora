@@ -177,6 +177,29 @@ describe('the list', () => {
     expect(joinPages([[post('a')], [post('a', { title: 'New' })]])[0].title).toBe('New');
   });
 
+  test('cards show notes without their marks, and code line by line', async () => {
+    mockApi.mockResolvedValue({
+      items: [
+        post('n', { file: { name: 'a.md', ext: 'md', size: 9 }, preview: { excerpt: '# Plan\n\nBring *water*' } }),
+        post('c', { type: 'CODE', file: { name: 'a.js', ext: 'js', size: 9 }, preview: { excerpt: '# one\ntwo' } }),
+      ],
+      page: 1,
+      hasMore: false,
+    });
+    await open(<SharedScreen route={route()} query="" navigate={navigate} />);
+    expect(screen()).toContain('PlanBring water');
+    expect(screen()).not.toContain('# Plan');
+    const code = view.root.findAll(node => node.type === Text && node.props.children === '# one')[0];
+    expect(code.props).toMatchObject({ numberOfLines: 1, ellipsizeMode: 'clip' });
+  });
+
+  test('shows card shapes while the first posts load', async () => {
+    mockApi.mockReturnValue(new Promise(() => {}));
+    await open(<SharedScreen route={route()} query="" navigate={navigate} />);
+    expect(view.root.findAllByProps({ accessibilityLabel: 'Loading…' }).length).toBeGreaterThan(0);
+    expect(screen()).not.toContain('Nothing here');
+  });
+
   test('says what failed, and keeps the posts it already had', async () => {
     mockApi.mockRejectedValueOnce(new Error('No connection.'));
     await open(<SharedScreen route={route()} query="" navigate={navigate} />);

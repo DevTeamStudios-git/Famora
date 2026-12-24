@@ -531,6 +531,12 @@ class NativeServicesTest {
         device.waitForIdle()
       }
 
+      for ((type, post) in listOf("CODE" to code, "DOCUMENT" to notes)) {
+        clickFresh(device, By.res("shared-type-$type"))
+        assertTrue("$type cards should be listed", device.wait(Until.hasObject(By.res("shared-$post")), 15000))
+        device.wait(Until.gone(By.res("shared-$video")), 10000)
+        evidence(device, "native-shared-cards-${type.lowercase()}.png")
+      }
       open("CODE", code)
       assertTrue("Code should show its source", device.wait(Until.hasObject(By.textContains("alert('no')")), 20000))
       evidence(device, "native-shared-code.png")

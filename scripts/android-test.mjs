@@ -52,7 +52,7 @@ try {
   // Before the verdict: they show how far a failed run got.
   const shots = authenticated
     ? ['native-workspace.png', ...['overview', 'settings', 'empty-question', 'typing', 'answer', 'time', 'question', 'menu', 'preview', 'true-false', 'question-landscape', 'overview-landscape', 'answer-landscape', 'question-dark', 'overview-dark', 'question-tablet', 'overview-tablet', 'reorder', 'list', 'published'].map(name => `native-builder-${name}.png`), 'native-library.png',
-        ...['list', 'code', 'code-wrapped', 'markdown', 'pdf', 'link', 'video', 'picker', 'form', 'form-end', 'menu', 'deleted', 'list-dark', 'markdown-dark'].map(name => `native-shared-${name}.png`),
+        ...['list', 'cards-code', 'cards-document', 'code', 'code-wrapped', 'markdown', 'pdf', 'link', 'video', 'picker', 'form', 'form-end', 'menu', 'deleted', 'list-dark', 'markdown-dark'].map(name => `native-shared-${name}.png`),
         ...['slides-add', 'slides-edit-title', 'slides-edit-puzzle', 'host-title', 'host-image', 'host-poll', 'host-video', 'host-puzzle', 'host-podium', 'play-title', 'play-image', 'play-poll', 'play-video', 'play-puzzle', 'play-podium', 'play-podium-landscape'].map(name => `native-${name}.png`)]
     : ['native-launch.png'];
   for (const shot of shots)

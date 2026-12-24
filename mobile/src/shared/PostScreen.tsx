@@ -4,6 +4,7 @@ import { useResource } from '../client';
 import {
   AppText,
   Avatar,
+  CardSkeleton,
   ErrorState,
   IconButton,
   ListGroup,
@@ -11,7 +12,6 @@ import {
   MenuSheet,
   Page,
   SectionHeader,
-  Skeleton,
   type BarAction,
 } from '../components';
 import { Icon } from '../icons';
@@ -70,7 +70,7 @@ export function PostScreen({
   if (!post)
     return (
       <Page onRefresh={refresh}>
-        {error ? <ErrorState message={error} onRetry={() => void refresh()} /> : <Skeleton />}
+        {error ? <ErrorState message={error} onRetry={() => void refresh()} /> : <CardSkeleton />}
       </Page>
     );
   const marks = markLabels(post).filter(Boolean).join(' · ');

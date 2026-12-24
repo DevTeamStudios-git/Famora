@@ -3,12 +3,12 @@ import { FlatList, RefreshControl, useWindowDimensions, View } from 'react-nativ
 import { getCached, setCached, useClient } from '../client';
 import {
   Button,
+  CardSkeleton,
   Chip,
   EmptyState,
   ErrorState,
   FAB,
   MenuSheet,
-  Skeleton,
   useKeyboardOpen,
   usePull,
   type BarAction,
@@ -259,7 +259,7 @@ export function SharedScreen({
           error ? (
             <ErrorState message={error} onRetry={() => void refresh()} />
           ) : !shown ? (
-            <Skeleton rows={4} />
+            <CardSkeleton cards={3} />
           ) : narrowed ? (
             <EmptyState
               icon="search"

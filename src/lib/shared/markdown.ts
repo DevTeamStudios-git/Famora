@@ -209,3 +209,36 @@ export function safeUrl(address: string): string | null {
     return null;
   }
 }
+
+export type PreviewLine = { text: string; heading: boolean };
+
+/** The first lines as they read once formatted, for a post's card. */
+export function markdownPreview(source: string, max = 8): PreviewLine[] {
+  const out: PreviewLine[] = [];
+  const add = (text: string, heading = false) => {
+    for (const line of text.split("\n")) if (line.trim()) out.push({ text: line, heading });
+  };
+  const walk = (list: Block[], indent: string) => {
+    for (const block of list) {
+      if (out.length >= max) return;
+      if (block.type === "heading") add(indent + plainText(block.children), true);
+      else if (block.type === "paragraph") add(indent + plainText(block.children));
+      else if (block.type === "code") add(block.text);
+      else if (block.type === "quote") walk(block.blocks, indent);
+      else if (block.type === "table") for (const row of [block.head, ...block.rows]) add(row.map(plainText).join(" · "));
+      else if (block.type === "list")
+        block.items.forEach((item, i) => {
+          const mark = item.checked !== null ? (item.checked ? "☑" : "☐") : block.ordered ? `${block.start + i}.` : "•";
+          const [first, ...rest] = item.blocks;
+          if (first?.type === "paragraph") {
+            add(`${indent}${mark} ${plainText(first.children)}`);
+            walk(rest, `${indent}   `);
+          } else walk(item.blocks, indent);
+        });
+    }
+  };
+  walk(blocks(source.replace(/\r\n?/g, "\n").split("\n"), 0), "");
+  return out.slice(0, max);
+}
+const plainText = (parts: Inline[]): string =>
+  parts.map((part) => ("children" in part ? plainText(part.children) : part.text)).join("");

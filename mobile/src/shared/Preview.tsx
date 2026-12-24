@@ -4,8 +4,19 @@ import { AppText } from '../components';
 import { Icon } from '../icons';
 import { fileSize } from '../labels';
 import { radius, space, usePalette } from '../theme';
+import { markdownPreview } from './common/markdown';
 import { kindIcon, kindLabel } from './labels';
 import type { SharedPost } from './types';
+
+/** The first lines of a file. Notes show as they read, without their marks. */
+function previewLines({ file, preview }: SharedPost) {
+  if (!preview.excerpt) return [];
+  if (file?.ext === 'md') return markdownPreview(preview.excerpt);
+  return preview.excerpt
+    .split('\n')
+    .slice(0, 8)
+    .map(text => ({ text, heading: false }));
+}
 
 /**
  * The 16:9 picture of a post. A file only ever shows as text, and whatever
@@ -44,21 +55,30 @@ export function Preview({ post }: { post: SharedPost }) {
         ) : null}
       </View>
     );
-  if (post.preview.excerpt)
+  const lines = previewLines(post);
+  if (lines.length)
     return (
       <View
         style={[box, { padding: space.md }]}
         // The title already says what it is; a few cut lines only get in the way.
         importantForAccessibility="no-hide-descendants"
       >
-        <AppText
-          role="caption"
-          tone="muted"
-          numberOfLines={8}
-          style={post.type === 'CODE' ? { fontFamily: 'monospace', fontWeight: '400' } : { fontWeight: '400' }}
-        >
-          {post.preview.excerpt.split('\n').slice(0, 8).join('\n')}
-        </AppText>
+        {lines.map((line, index) => (
+          <AppText
+            key={index}
+            role="caption"
+            tone={line.heading ? undefined : 'muted'}
+            // Code keeps its lines: a wrapped one would push the others out.
+            numberOfLines={post.type === 'CODE' ? 1 : undefined}
+            ellipsizeMode={post.type === 'CODE' ? 'clip' : undefined}
+            style={{
+              fontWeight: line.heading ? '600' : '400',
+              fontFamily: post.type === 'CODE' ? 'monospace' : undefined,
+            }}
+          >
+            {line.text || ' '}
+          </AppText>
+        ))}
         <View
           style={{
             position: 'absolute',

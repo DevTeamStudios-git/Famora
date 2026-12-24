@@ -105,6 +105,38 @@ function Block({ width, height }: { width: DimensionValue; height: number }) {
   );
 }
 
+/** Stands in for cards with a 16:9 picture. Still, like Skeleton. */
+export function CardSkeleton({ cards = 1 }: { cards?: number }) {
+  const c = usePalette();
+  return (
+    <View
+      accessible
+      accessibilityRole="progressbar"
+      accessibilityLabel={t('Loading…')}
+      style={{ gap: space.lg }}
+    >
+      {Array.from({ length: cards }, (_, index) => (
+        <View
+          key={index}
+          style={{
+            backgroundColor: c.surface,
+            borderRadius: radius.card,
+            borderWidth: 1,
+            borderColor: c.line,
+            overflow: 'hidden',
+          }}
+        >
+          <View style={{ width: '100%', aspectRatio: 16 / 9, backgroundColor: c.subtle }} />
+          <View style={{ padding: space.lg, gap: space.md }}>
+            <Block width="70%" height={14 * c.fontScale} />
+            <Block width="40%" height={12 * c.fontScale} />
+          </View>
+        </View>
+      ))}
+    </View>
+  );
+}
+
 /**
  * Stands in for a list on first load. It stays still: motion only answers
  * something the member did.

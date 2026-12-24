@@ -6,6 +6,7 @@ import { toast } from "sonner";
 
 import { Avatar, AvatarFallback, AvatarImage, initialsOf } from "@/components/ui/avatar";
 import { SHARED_FILE_TYPES } from "@/lib/shared/config";
+import { markdownPreview } from "@/lib/shared/markdown";
 import { formatSize } from "@/lib/shared/text";
 import { useLocale, useT } from "@/lib/i18n/client";
 import { cn } from "@/lib/utils";
@@ -96,7 +97,9 @@ export function PostPreview({ post, large = false }: { post: SharedCard; large?:
         {post.preview.youtubeId ? <PlayMark /> : null}
       </div>
     );
-  if (post.preview.excerpt)
+  // Notes show as they read, without their formatting marks.
+  const note = post.file?.ext === "md" && post.preview.excerpt ? markdownPreview(post.preview.excerpt) : null;
+  if (note ? note.length : post.preview.excerpt)
     return (
       <div className={cn(box, "bg-card")}>
         <pre
@@ -106,7 +109,13 @@ export function PostPreview({ post, large = false }: { post: SharedCard; large?:
             post.type === "CODE" ? "font-mono text-[11px] whitespace-pre" : "font-sans text-[13px] whitespace-pre-wrap break-words",
           )}
         >
-          {post.preview.excerpt.split("\n").slice(0, 8).join("\n")}
+          {note
+            ? note.map((line, i) => (
+                <span key={i} className={cn("block", line.heading && "font-medium text-foreground")}>
+                  {line.text}
+                </span>
+              ))
+            : post.preview.excerpt!.split("\n").slice(0, 8).join("\n")}
         </pre>
         <Label>{type?.label}</Label>
       </div>
