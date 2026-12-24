@@ -105,6 +105,22 @@ export type AgendaEvent = {
   }[];
   reminders?: { minutesBefore: number }[];
 };
+export type ChatAttachment = {
+  id: string;
+  /** Short-lived addresses; the server makes new ones on request. */
+  url?: string | null;
+  posterUrl?: string | null;
+  fileName: string;
+  mimeType: string;
+  size: number;
+  caption?: string | null;
+  durationMs?: number | null;
+  width?: number | null;
+  height?: number | null;
+  pages?: number | null;
+  /** The first lines of a text file. */
+  excerpt?: string | null;
+};
 export type ChatMessage = {
   id: string;
   body: string;
@@ -112,20 +128,14 @@ export type ChatMessage = {
   editedAt?: string;
   deletedAt?: string;
   sender?: { memberId: string; displayName: string; avatarUrl?: string };
-  replyTo?: { id: string; body: string; sender?: { displayName: string } };
+  replyTo?: { id: string; body: string; deleted?: boolean; sender?: { displayName: string } };
   isMine: boolean;
   isPinned: boolean;
   isSavedByMe: boolean;
   pending?: boolean;
   reactions: { emoji: string; count: number; reactedByMe: boolean }[];
-  attachments: {
-    id: string;
-    url?: string;
-    fileName: string;
-    mimeType: string;
-    size: number;
-  }[];
-  voiceDurationMs?: number;
+  attachments: ChatAttachment[];
+  voiceDurationMs?: number | null;
 };
 export type DMData = {
   conversations: {
@@ -133,13 +143,7 @@ export type DMData = {
     members: { memberId: string; member: { user: { displayName: string } } }[];
   }[];
   members: { id: string; user: { displayName: string } }[];
-  messages: {
-    id: string;
-    body: string;
-    createdAt: string;
-    senderMemberId: string;
-    sender?: { user: { displayName: string } };
-  }[];
+  messages: ChatMessage[];
 };
 export type Notification = {
   id: string;

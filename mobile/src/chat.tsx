@@ -24,9 +24,11 @@ import {
 } from './client';
 import { Composer } from './conversation/Composer';
 import { MessageList } from './conversation/MessageList';
+import { OutgoingTray } from './conversation/OutgoingTray';
+import { pause, PlayerHost } from './conversation/player';
+import { asAttachments, useOutgoingFiles } from './conversation/useOutgoingFiles';
 import { getLocale, t } from './i18n';
 import { Icon, type IconName } from './icons';
-import { pickFile } from './native';
 import { CONTENT_WIDTH, radius, space, TARGET, usePalette } from './theme';
 import type { ChatMessage, DMData, PickedFile, Route } from './types';
 import { confirmDelete, ErrorBanner, FormModal, notifyError } from './ui';
@@ -40,6 +42,26 @@ type ChatData = {
 type Filter = 'all' | 'pinned' | 'saved';
 const EMOJI = ['👍', '❤️', '😂', '🎉', '😮', '🙏'];
 const NO_MESSAGES: ChatMessage[] = [];
+/** What was just sent, until the server's own version arrives. */
+function pendingMessage(
+  body: string,
+  session: NonNullable<ReturnType<typeof useClient>['session']>,
+  reply: ChatMessage | null = null,
+): ChatMessage {
+  return {
+    id: `pending-${Date.now()}`,
+    body,
+    createdAt: new Date().toISOString(),
+    sender: { memberId: session.memberId, displayName: session.user.displayName },
+    isMine: true,
+    reactions: [],
+    attachments: [],
+    replyTo: reply ? { id: reply.id, body: reply.body, sender: reply.sender } : undefined,
+    pending: true,
+    isPinned: false,
+    isSavedByMe: false,
+  };
+}
 export function ChatScreen({
   onActions,
 }: {
@@ -50,7 +72,7 @@ export function ChatScreen({
     'chat',
     10000,
   );
-  const { session, api, supabase } = useClient();
+  const { session, supabase } = useClient();
   const action = useAction();
   const ink = usePalette();
   const [body, setBody] = useState('');
@@ -58,7 +80,7 @@ export function ChatScreen({
   const [selected, setSelected] = useState<ChatMessage | null>(null);
   const [editing, setEditing] = useState<ChatMessage | null>(null);
   const [busy, setBusy] = useState(false);
-  const [attachments, setAttachments] = useState<PickedFile[]>([]);
+  const outgoing = useOutgoingFiles();
   const [filter, setFilter] = useState<Filter>('all');
   const [choosing, setChoosing] = useState(false);
   const [connection, setConnection] = useState<
@@ -179,83 +201,43 @@ export function ChatScreen({
       });
   };
   /** Says whether the message went through. */
-  const send = async (attachment?: PickedFile, voice = false): Promise<boolean> => {
-    if ((!body.trim() && !attachment && !attachments.length) || !data || busy)
-      return false;
-    const text = body.trim(),
-      previous = getCached<ChatData>('chat');
-    const pendingId = `pending-${Date.now()}`;
-    const pending: ChatMessage = {
-      id: pendingId,
-      body:
-        text ||
-        attachment?.name ||
-        attachments.map(file => file.name).join(', '),
-      createdAt: new Date().toISOString(),
-      sender: {
-        memberId: session!.memberId,
-        displayName: session!.user.displayName,
-      },
-      isMine: true,
-      reactions: [],
-      attachments: [],
-      replyTo: reply
-        ? { id: reply.id, body: reply.body, sender: reply.sender }
-        : undefined,
-      pending: true,
-      isPinned: false,
-      isSavedByMe: false,
-    };
+  const send = async (clip?: PickedFile): Promise<boolean> => {
+    const text = clip ? '' : body.trim();
+    const files = clip ? [] : outgoing.files;
+    if ((!text && !clip && !files.length) || !data || busy) return false;
+    const previous = getCached<ChatData>('chat');
+    const pending = pendingMessage(
+      text || (clip ? t('Voice message') : files.map(file => file.name).join(', ')),
+      session!,
+      reply,
+    );
     setFilter('all');
     if (previous)
       setCached('chat', {
         ...previous,
         messages: [...previous.messages, pending],
       });
-    setBody('');
-    const queuedFiles = attachment ? [attachment] : attachments;
-    setAttachments([]);
+    if (!clip) {
+      setBody('');
+      outgoing.setFiles([]);
+    }
     setReply(null);
     setBusy(true);
     try {
-      const uploaded = await Promise.all(
-        queuedFiles.map(async file => {
-          if (file.size && file.size > 4 * 1024 * 1024)
-            throw new Error(t('Choose a chat file smaller than 4 MB.'));
-          const form = new FormData();
-          form.append('file', {
-            uri: file.uri,
-            name: file.name,
-            type: file.type,
-          } as unknown as Blob);
-          form.append('voice', String(voice));
-          return api<{ path: string; fileName: string }>('chat-upload', {
-            method: 'POST',
-            body: form,
-          });
-        }),
-      );
       await action('chat-send', undefined, undefined, {
         body: text,
         replyToId: reply?.id || null,
-        ...(uploaded.length
-          ? voice
-            ? {
-                voice: {
-                  ...uploaded[0],
-                  durationMs: attachment?.durationMs || 1000,
-                },
-              }
-            : { attachments: uploaded }
-          : {}),
+        ...(clip ? { voice: await outgoing.sendVoice(clip) } : { attachments: asAttachments(files) }),
       });
       await refresh();
       return true;
     } catch (problem) {
       if (previous) setCached('chat', previous);
-      setBody(text);
+      if (!clip) {
+        setBody(text);
+        outgoing.setFiles(files);
+      }
       setReply(reply);
-      if (!voice) setAttachments(queuedFiles);
       notifyError(problem);
       return false;
     } finally {
@@ -280,17 +262,6 @@ export function ChatScreen({
     },
     [messageAction],
   );
-  const attach = async () => {
-    try {
-      const file = await pickFile();
-      if (!file) return;
-      if (file.size > 4 * 1024 * 1024)
-        throw new Error(t('Choose a chat file smaller than 4 MB.'));
-      setAttachments(current => [...current, file]);
-    } catch (problem) {
-      notifyError(problem);
-    }
-  };
   const messages = useMemo(() => {
     if (filter === 'all') return data?.messages ?? NO_MESSAGES;
     const listed =
@@ -361,6 +332,7 @@ export function ChatScreen({
     .join(', ');
   return (
     <View style={{ flex: 1 }}>
+      <PlayerHost />
       <Banner error={error} retry={refresh} />
       {filter !== 'all' ? (
         <View style={{ flexDirection: 'row', paddingHorizontal: space.lg }}>
@@ -402,21 +374,23 @@ export function ChatScreen({
           value={body}
           onChangeText={type}
           busy={busy}
-          ready={Boolean(body.trim() || attachments.length)}
+          ready={Boolean(body.trim() || outgoing.files.length)}
+          waiting={!outgoing.ready}
           onSend={() => {
             void send();
           }}
           onAttach={() => {
-            void attach();
+            void outgoing.choose();
           }}
-          attachDisabled={attachments.length >= 10}
-          onVoice={clip => send(clip, true)}
+          attachDisabled={outgoing.full}
+          onRecord={pause}
+          onVoice={send}
         >
           {reply ? (
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
               <Icon name="reply" color={ink.muted} />
               <AppText role="secondary" tone="muted" numberOfLines={1} style={{ flex: 1 }}>
-                {t('Replying to')} {reply.sender?.displayName}: {reply.body}
+                {t('Replying to')} {reply.sender?.displayName}: {reply.body || t('Attachment')}
               </AppText>
               <IconButton
                 icon="close"
@@ -425,21 +399,7 @@ export function ChatScreen({
               />
             </View>
           ) : null}
-          {attachments.length ? (
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }}>
-              {attachments.map((file, index) => (
-                <Chip
-                  key={`${file.uri}-${index}`}
-                  removable
-                  label={file.name}
-                  accessibilityLabel={t('Remove {name}', { name: file.name })}
-                  onPress={() =>
-                    setAttachments(current => current.filter((_, at) => at !== index))
-                  }
-                />
-              ))}
-            </View>
-          ) : null}
+          <OutgoingTray {...outgoing} />
         </Composer>
       ) : null}
       {choosing ? (
@@ -604,6 +564,7 @@ export function DMScreen({
   const { session, supabase } = useClient();
   const action = useAction();
   const [body, setBody] = useState('');
+  const outgoing = useOutgoingFiles();
   const [picking, setPicking] = useState(false);
   const [search, setSearch] = useState('');
   const [busy, setBusy] = useState(false);
@@ -614,25 +575,7 @@ export function DMScreen({
       .map(member => member.member.user.displayName);
   const company = others(data?.conversations.find(entry => entry.id === id));
   const names = company.join(', ');
-  const messages = useMemo<ChatMessage[]>(
-    () =>
-      (data?.messages ?? []).map(message => ({
-        id: message.id,
-        body: message.body,
-        createdAt: message.createdAt,
-        isMine: message.senderMemberId === me,
-        sender: {
-          memberId: message.senderMemberId,
-          displayName: message.sender?.user.displayName ?? '',
-        },
-        pending: message.id.startsWith('pending-'),
-        isPinned: false,
-        isSavedByMe: false,
-        reactions: [],
-        attachments: [],
-      })),
-    [data?.messages, me],
-  );
+  const messages = data?.messages ?? NO_MESSAGES;
   useEffect(() => {
     if (names) onTitle(names);
   }, [names, onTitle]);
@@ -657,33 +600,44 @@ export function DMScreen({
       void supabase.removeChannel(channel);
     };
   }, [id, supabase, refresh]);
-  const send = async () => {
-    if (!id || !body.trim() || busy) return;
-    const text = body;
+  /** Says whether the message went through. */
+  const send = async (clip?: PickedFile): Promise<boolean> => {
+    const text = clip ? '' : body.trim();
+    const files = clip ? [] : outgoing.files;
+    if (!id || busy || (!text && !clip && !files.length)) return false;
     const previous = getCached<DMData>(path);
     if (previous)
       setCached(path, {
         ...previous,
         messages: [
           ...previous.messages,
-          {
-            id: `pending-${Date.now()}`,
-            body: text,
-            createdAt: new Date().toISOString(),
-            senderMemberId: session!.memberId,
-            sender: { user: { displayName: session!.user.displayName } },
-          },
+          pendingMessage(
+            text || (clip ? t('Voice message') : files.map(file => file.name).join(', ')),
+            session!,
+          ),
         ],
       });
-    setBody('');
+    if (!clip) {
+      setBody('');
+      outgoing.setFiles([]);
+    }
     setBusy(true);
     try {
-      await action('dm-send', id, undefined, { body: text });
+      await action('chat-send', undefined, undefined, {
+        body: text,
+        conversationId: id,
+        ...(clip ? { voice: await outgoing.sendVoice(clip) } : { attachments: asAttachments(files) }),
+      });
       await refresh();
+      return true;
     } catch (problem) {
       if (previous) setCached(path, previous);
-      setBody(text);
+      if (!clip) {
+        setBody(text);
+        outgoing.setFiles(files);
+      }
       notifyError(problem);
+      return false;
     } finally {
       setBusy(false);
     }
@@ -788,6 +742,7 @@ export function DMScreen({
   }
   return (
     <View style={{ flex: 1 }}>
+      <PlayerHost />
       <Banner error={error} retry={refresh} />
       <MessageList
         messages={messages}
@@ -804,10 +759,20 @@ export function DMScreen({
           value={body}
           onChangeText={setBody}
           busy={busy}
+          ready={Boolean(body.trim() || outgoing.files.length)}
+          waiting={!outgoing.ready}
           onSend={() => {
             void send();
           }}
-        />
+          onAttach={() => {
+            void outgoing.choose();
+          }}
+          attachDisabled={outgoing.full}
+          onRecord={pause}
+          onVoice={send}
+        >
+          <OutgoingTray {...outgoing} />
+        </Composer>
       ) : null}
     </View>
   );

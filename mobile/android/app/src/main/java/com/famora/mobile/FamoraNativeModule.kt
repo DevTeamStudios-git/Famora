@@ -10,6 +10,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.media.MediaRecorder
+import android.net.ConnectivityManager
 import android.net.Uri
 import android.os.Environment
 import android.os.Handler
@@ -175,11 +176,32 @@ class FamoraNativeModule(private val context: ReactApplicationContext) : ReactCo
           result.pushMap(Arguments.createMap().apply {
             nullableString(this, "uri", picked.file?.let { Uri.fromFile(it).toString() })
             putString("name", picked.name); putDouble("size", picked.size.toDouble())
+            nullableString(this, "type", context.contentResolver.getType(uri))
           })
         }
         promise.resolve(result)
       } catch (error: Exception) { promise.reject("FILE_PICK", "Could not open that file.", error) }
     }
+  }
+  /** Duration, size, pages and a preview picture of a chosen file. */
+  @ReactMethod fun describeFile(uri: String, mime: String, promise: Promise) {
+    fileExecutor.execute {
+      try {
+        val found = ChatFiles.describe(context, Uri.parse(uri), mime)
+        promise.resolve(Arguments.createMap().apply {
+          found.durationMs?.let { putDouble("durationMs", it.toDouble()) }
+          found.width?.let { putInt("width", it) }
+          found.height?.let { putInt("height", it) }
+          found.pages?.let { putInt("pages", it) }
+          found.excerpt?.let { putString("excerpt", it) }
+          found.poster?.let { putString("posterUri", Uri.fromFile(it).toString()) }
+        })
+      } catch (error: Exception) { promise.reject("FILE_READ", "Could not read that file.", error) }
+    }
+  }
+  /** Whether sending a lot now may cost the member money. */
+  @ReactMethod fun onMobileData(promise: Promise) {
+    promise.resolve((context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager).isActiveNetworkMetered)
   }
   /** Hands a file to the app the phone uses for its type, such as a PDF viewer. */
   @ReactMethod fun openFile(url: String, name: String, mime: String, maxBytes: Double, promise: Promise) {

@@ -8,13 +8,14 @@
 // It is the security boundary: nothing about the client's claims (declared
 // MIME type, declared size, declared category) is trusted. Every object is
 // re-verified against Storage directly — real size via statUploadedObject,
-// real content type via magic-byte sniffing (sniffUploadedMimeType) — before
+// real content type via magic-byte sniffing (sniffUploaded) — before
 // anything is written to the database.
 
 import { z } from "zod";
 import { requireAccess } from "@/server/workspace-access";
 import { conversationAccess, conversationPath } from "@/server/conversation-access";
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
 import { prisma } from "@/lib/prisma/client";
 import { hasPermission } from "@/lib/authorization/authorization";
 import { getT } from "@/lib/i18n/server";
@@ -23,11 +24,16 @@ import {
   getFamilyMessage,
   type ChatMessage,
 } from "@/server/queries/chat";
+import { statUploadedObject, sniffUploaded } from "@/lib/storage/sniff";
 import {
-  statUploadedObject,
-  sniffUploadedMimeType,
-  deleteUploadedObjects,
-} from "@/lib/storage/sniff";
+  CHAT_BUCKET,
+  discardChatFiles,
+  posterPath,
+  signChatDownload,
+  signChatFiles,
+  signChatUpload,
+} from "@/lib/storage/chat-files";
+import { chatFileType, MAX_BYTES, POSTER_MAX_BYTES, viewOf } from "@/lib/chat/files";
 import {
   categoryForMime,
   maxSizeForCategory,
@@ -38,8 +44,6 @@ import {
   type AttachmentCategory,
 } from "@/lib/validation/attachments";
 
-const STORAGE_BUCKET = "families";
-
 type ActionResult<T = void> =
   { ok: true; data: T } | { ok: false; error: string };
 
@@ -47,6 +51,13 @@ const attachmentItemSchema = z.object({
   path: z.string().min(1).max(600),
   fileName: z.string().min(1).max(255),
   caption: z.string().max(500).optional(),
+  // Measured on the sender's device and only used to lay out the message.
+  durationMs: z.number().int().positive().max(24 * 3_600_000).optional().catch(undefined),
+  width: z.number().int().positive().max(20_000).optional().catch(undefined),
+  height: z.number().int().positive().max(20_000).optional().catch(undefined),
+  pages: z.number().int().positive().max(100_000).optional().catch(undefined),
+  /** Whether a preview picture was uploaded too. */
+  poster: z.boolean().optional(),
 });
 
 const voiceItemSchema = z.object({
@@ -88,6 +99,30 @@ async function requireAuthorized() {
   return access;
 }
 
+const DAY = 24 * 3_600_000;
+
+/** Deletes files of unsent uploads, and never one that a message or anything else uses. */
+async function discardUnsent(familyId: string, paths: string[]) {
+  const used = await prisma.fileBlob.findMany({
+    where: { storagePath: { in: paths } },
+    select: { storagePath: true },
+  });
+  const kept = new Set(used.map((blob) => blob.storagePath));
+  await discardChatFiles(paths.filter((path) => path.startsWith(`${familyId}/chat/`) && !kept.has(path)));
+}
+
+/** Files that were uploaded but never sent, a day later. */
+async function removeAbandoned(familyId: string) {
+  const rows = await prisma.chatUploadStaging.findMany({
+    where: { familyId, createdAt: { lt: new Date(Date.now() - DAY) } },
+    select: { id: true, storagePath: true },
+    take: 50,
+  });
+  if (!rows.length) return;
+  await discardUnsent(familyId, rows.map((row) => row.storagePath));
+  await prisma.chatUploadStaging.deleteMany({ where: { id: { in: rows.map((row) => row.id) } } });
+}
+
 /**
  * Issues a fresh, family-scoped Storage path for one file and records who's
  * uploading it. The client uploads to exactly this path — nothing else.
@@ -115,17 +150,102 @@ export async function createUploadStaging(
       purpose,
     },
   });
+  after(() =>
+    removeAbandoned(access.familyId).catch((error) => console.error("[chat] cleanup failed", error)),
+  );
 
   return { ok: true, data: { path } };
 }
 
-/** Cancel path: drops the staging record for an upload the user removed before sending. */
+const uploadSchema = z.object({
+  fileName: z.string().trim().min(1).max(255),
+  mimeType: z.string().max(200).default(""),
+  size: z.number().int().nonnegative(),
+  purpose: z.enum(["ATTACHMENT", "VOICE"]).default("ATTACHMENT"),
+});
+
+export type ChatUpload = {
+  path: string;
+  /** Where to PUT the file, as this type. */
+  uploadUrl: string;
+  contentType: string;
+  /** Where to PUT a JPEG preview, for a video or a PDF. */
+  posterUrl: string | null;
+};
+
+/**
+ * A one-time address to send one file straight to storage. The size and type
+ * are checked here only to answer early; finalizeChatMessage() decides.
+ */
+export async function createChatUpload(raw: unknown): Promise<ActionResult<ChatUpload>> {
+  await requireAuthorized();
+  const input = uploadSchema.safeParse(raw);
+  if (!input.success) return { ok: false, error: "This file can't be sent." };
+  const { fileName, mimeType, size, purpose } = input.data;
+  const t = await getT();
+  const type = chatFileType(fileName, mimeType);
+  if (!type || (purpose === "VOICE" && !isVoiceRecordingMimeType(type.mime)))
+    return { ok: false, error: t('"{fileName}" isn\'t a supported file type.', { fileName }) };
+  if (!size) return { ok: false, error: "This file is empty." };
+  if (size > (purpose === "VOICE" ? CHAT_VOICE_MESSAGE_MAX_SIZE : MAX_BYTES[type.kind]))
+    return { ok: false, error: t('"{fileName}" is too large for its type.', { fileName }) };
+
+  const staged = await createUploadStaging(fileName, purpose);
+  if (!staged.ok) return staged;
+  const { path } = staged.data;
+  const view = viewOf(type.mime);
+  try {
+    const [uploadUrl, posterUrl] = await Promise.all([
+      signChatUpload(path),
+      view === "video" || view === "pdf" ? signChatUpload(posterPath(path)) : null,
+    ]);
+    return { ok: true, data: { path, uploadUrl, contentType: type.mime, posterUrl } };
+  } catch (error) {
+    console.error("[chat] no upload address", error);
+    return { ok: false, error: "The file could not be uploaded. Please try again." };
+  }
+}
+
+/** Drops an upload that won't be sent, with its files. */
 export async function cancelUploadStaging(path: string): Promise<ActionResult> {
   const access = await requireAuthorized();
-  await prisma.chatUploadStaging.deleteMany({
-    where: { storagePath: path, memberId: access.memberId },
+  // The count says it was this member's, and not sent in the meantime.
+  const { count } = await prisma.chatUploadStaging.deleteMany({
+    where: { storagePath: String(path), memberId: access.memberId },
   });
+  if (count) await discardUnsent(access.familyId, [path]);
   return { ok: true, data: undefined };
+}
+
+export type ChatFileLinks = { url: string; posterUrl: string | null };
+
+/**
+ * A fresh address for one attachment, for whoever may read its conversation:
+ * the ones that come with the messages last an hour.
+ */
+export async function openChatFile(
+  attachmentId: string,
+  purpose: "view" | "download" = "view",
+): Promise<ActionResult<ChatFileLinks>> {
+  const gone = { ok: false, error: "This file is no longer available." } as const;
+  if (!z.uuid().safeParse(attachmentId).success) return gone;
+  const attachment = await prisma.messageAttachment.findUnique({
+    where: { id: attachmentId },
+    select: { blob: true, message: { select: { conversationId: true, deletedAt: true } } },
+  });
+  if (!attachment || attachment.message.deletedAt) return gone;
+  if (!(await conversationAccess(attachment.message.conversationId))) return gone;
+  const { storagePath, fileName, posterPath: poster } = attachment.blob;
+  try {
+    if (purpose === "download")
+      return { ok: true, data: { url: await signChatDownload(storagePath, fileName), posterUrl: null } };
+    const links = await signChatFiles(poster ? [storagePath, poster] : [storagePath]);
+    const url = links.get(storagePath);
+    return url ? { ok: true, data: { url, posterUrl: (poster && links.get(poster)) || null } } : gone;
+  } catch (error) {
+    console.error("[chat] no file address", error);
+    return { ok: false, error: "The file could not be opened. Please try again." };
+  }
 }
 
 /**
@@ -170,11 +290,16 @@ async function assertOwnedStagedPaths(
     }
   >(rows.map((r) => [r.storagePath, r]));
 
+  // A file that is already part of a message can't be sent a second time.
+  const used = await prisma.fileBlob.count({ where: { storagePath: { in: paths } } });
+  const chatFolder = `${access.familyId}/chat/`;
   for (const path of paths) {
     const staged = byPath.get(path);
     const expected = expectedPurpose.get(path);
     if (
+      used ||
       !staged ||
+      !path.startsWith(chatFolder) ||
       staged.memberId !== access.memberId ||
       staged.familyId !== access.familyId
     ) {
@@ -198,7 +323,16 @@ type VerifiedItem = {
   category: AttachmentCategory;
   size: number;
   mimeType: string;
+  excerpt: string | null;
 };
+
+/** The path of the preview picture, if a usable one was uploaded. */
+async function verifiedPoster(path: string): Promise<string | null> {
+  const poster = posterPath(path);
+  const stat = await statUploadedObject(CHAT_BUCKET, poster);
+  if (!stat || stat.size > POSTER_MAX_BYTES) return null;
+  return (await sniffUploaded(CHAT_BUCKET, poster, stat.size))?.mime === "image/jpeg" ? poster : null;
+}
 
 /** Verifies one staged object against Storage itself — never the client's claims. */
 async function verifyStagedObject(
@@ -207,15 +341,16 @@ async function verifyStagedObject(
   caption: string | undefined,
 ): Promise<VerifiedItem | { error: string }> {
   const t = await getT();
-  const stat = await statUploadedObject(STORAGE_BUCKET, path);
+  const stat = await statUploadedObject(CHAT_BUCKET, path);
   if (!stat)
     return {
       error: t('"{fileName}" wasn\'t found in storage — upload may have failed.', { fileName }),
     };
 
-  const mimeType = await sniffUploadedMimeType(STORAGE_BUCKET, path);
-  if (!mimeType)
+  const sniffed = await sniffUploaded(CHAT_BUCKET, path, stat.size);
+  if (!sniffed)
     return { error: t('Couldn\'t verify the content of "{fileName}".', { fileName }) };
+  const mimeType = sniffed.mime;
 
   const category = categoryForMime(mimeType);
   if (!category)
@@ -233,6 +368,7 @@ async function verifyStagedObject(
     category,
     size: stat.size,
     mimeType,
+    excerpt: sniffed.excerpt || null,
   };
 }
 
@@ -289,47 +425,28 @@ export async function finalizeChatMessage(
   }
 
   // --- Verify every object against Storage itself (the security boundary) ---
-  const verifiedAttachments: VerifiedItem[] = [];
+  // A refused file stays where it is, so the member can take it out and send
+  // the others. What is never sent goes after a day (see removeAbandoned).
+  const results = await Promise.all(
+    input.attachments.map((item) => verifyStagedObject(item.path, item.fileName, item.caption)),
+  );
+  const refused = results.find((result) => "error" in result);
+  if (refused) return { ok: false, error: refused.error };
+  const verifiedAttachments = results.filter((result): result is VerifiedItem => !("error" in result));
+  const posters = await Promise.all(
+    input.attachments.map((item) => (item.poster ? verifiedPoster(item.path) : null)),
+  );
   let verifiedVoice: VerifiedItem | null = null;
 
-  for (const item of input.attachments) {
-    const result = await verifyStagedObject(
-      item.path,
-      item.fileName,
-      item.caption,
-    );
-    if ("error" in result) {
-      await deleteUploadedObjects(STORAGE_BUCKET, allPaths);
-      return { ok: false, error: result.error };
-    }
-    verifiedAttachments.push(result);
-  }
-
   if (input.voice) {
-    if (input.voice.durationMs > VOICE_MESSAGE_MAX_DURATION_SECONDS * 1000) {
-      await deleteUploadedObjects(STORAGE_BUCKET, allPaths);
+    if (input.voice.durationMs > VOICE_MESSAGE_MAX_DURATION_SECONDS * 1000)
       return { ok: false, error: "Voice message is too long." };
-    }
-    const result = await verifyStagedObject(
-      input.voice.path,
-      input.voice.fileName,
-      undefined,
-    );
-    if ("error" in result) {
-      await deleteUploadedObjects(STORAGE_BUCKET, allPaths);
-      return { ok: false, error: result.error };
-    }
-    if (!isVoiceRecordingMimeType(result.mimeType)) {
-      await deleteUploadedObjects(STORAGE_BUCKET, allPaths);
-      return {
-        ok: false,
-        error: "That doesn't look like a valid voice recording.",
-      };
-    }
-    if (result.size > CHAT_VOICE_MESSAGE_MAX_SIZE) {
-      await deleteUploadedObjects(STORAGE_BUCKET, allPaths);
+    const result = await verifyStagedObject(input.voice.path, input.voice.fileName, undefined);
+    if ("error" in result) return { ok: false, error: result.error };
+    if (!isVoiceRecordingMimeType(result.mimeType))
+      return { ok: false, error: "That doesn't look like a valid voice recording." };
+    if (result.size > CHAT_VOICE_MESSAGE_MAX_SIZE)
       return { ok: false, error: "Voice message file is too large." };
-    }
     verifiedVoice = result;
   }
 
@@ -351,13 +468,9 @@ export async function finalizeChatMessage(
         : "TEXT";
 
   // --- Write DB state. Storage writes already happened (client-side, before
-  // this action ran); if this transaction fails, we clean up the now-orphaned
-  // objects afterward. Not a true distributed transaction across Postgres and
-  // Storage (that's not achievable here), but this ordering — verify first,
-  // write DB second, clean up Storage only on failure — means a crash never
-  // leaves a DB row pointing at a missing/invalid object, only (rarely) an
-  // orphaned Storage object with no DB reference, which is a harmless leak,
-  // not a correctness or security problem.
+  // this action ran); if this transaction fails, the uploads stay staged for
+  // another try. Verify first, write DB second: a crash never leaves a DB row
+  // pointing at a missing or invalid object.
   try {
     const created = await prisma.$transaction(async (tx) => {
       const message = await tx.message.create({
@@ -374,16 +487,23 @@ export async function finalizeChatMessage(
       });
 
       const items = verifiedVoice ? [verifiedVoice] : verifiedAttachments;
-      for (const item of items) {
+      for (const [index, item] of items.entries()) {
+        const claimed = verifiedVoice ? undefined : input.attachments[index];
         const blob = await tx.fileBlob.create({
           data: {
             familyId: access.familyId,
-            bucket: STORAGE_BUCKET,
+            bucket: CHAT_BUCKET,
             storagePath: item.path,
             fileName: item.fileName,
             mimeType: item.mimeType,
             size: item.size,
             category: item.category,
+            durationMs: verifiedVoice ? input.voice!.durationMs : claimed?.durationMs,
+            width: claimed?.width,
+            height: claimed?.height,
+            pages: claimed?.pages,
+            excerpt: item.excerpt,
+            posterPath: verifiedVoice ? null : posters[index],
           },
         });
         await tx.messageAttachment.create({
@@ -445,8 +565,9 @@ export async function finalizeChatMessage(
     return fresh
       ? { ok: true, data: fresh }
       : { ok: false, error: t("Message sent.") };
-  } catch {
-    await deleteUploadedObjects(STORAGE_BUCKET, allPaths);
+  } catch (error) {
+    // The uploads are still staged, so sending again works.
+    console.error("[chat] message not saved", error);
     return {
       ok: false,
       error: "Couldn't send that message. Please try again.",

@@ -25,8 +25,10 @@ export function Composer({
   onSend,
   busy,
   ready = Boolean(value.trim()),
+  waiting = false,
   onAttach,
   attachDisabled = false,
+  onRecord,
   onVoice,
   children,
 }: {
@@ -37,8 +39,12 @@ export function Composer({
   busy: boolean;
   /** Whether there is something to send. */
   ready?: boolean;
+  /** Files are still uploading, or need the member first. */
+  waiting?: boolean;
   onAttach?: () => void;
   attachDisabled?: boolean;
+  /** Just before the microphone opens, to silence what is playing. */
+  onRecord?: () => void;
   /** Sends a recording and says whether it went through. */
   onVoice?: (clip: PickedFile) => Promise<boolean>;
   /** Above the row: the message being answered, chosen files. */
@@ -73,6 +79,7 @@ export function Composer({
   };
   const start = () =>
     step(async () => {
+      onRecord?.();
       await startRecording();
       // Left the screen while Android was asking about the microphone.
       if (!alive.current) {
@@ -195,7 +202,7 @@ export function Composer({
                 icon="send"
                 label={t('Send')}
                 testID="send"
-                disabled={busy || !ready}
+                disabled={busy || !ready || waiting}
                 onPress={onSend}
               />
             ) : (

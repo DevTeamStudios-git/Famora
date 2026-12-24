@@ -1,230 +1,199 @@
 "use client";
 
 import * as React from "react";
-import { getSupabaseBrowserClient } from "@/lib/supabase/client";
-import { env } from "@/lib/env";
-import {
-  quickValidateFile,
-  CHAT_MAX_ATTACHMENTS_PER_MESSAGE,
-  type AttachmentCategory,
-} from "@/lib/validation/attachments";
-import {
-  createUploadStaging,
-  cancelUploadStaging,
-} from "@/server/actions/attachments";
+import { quickValidateFile, CHAT_MAX_ATTACHMENTS_PER_MESSAGE } from "@/lib/validation/attachments";
+import { cancelUploadStaging, createChatUpload } from "@/server/actions/attachments";
+import { describeFile, type Description } from "@/components/chat/files/describe-file";
+import { chatFileType, LARGE_ON_MOBILE_DATA, viewOf, type FileView } from "@/lib/chat/files";
+import { putFile } from "@/lib/put-file";
 import { useT } from "@/lib/i18n/client";
-import type { Translator } from "@/lib/i18n/types";
 
 export type StagedAttachment = {
   id: string;
   file: File;
-  category: AttachmentCategory;
-  status: "uploading" | "uploaded" | "error";
+  view: FileView;
+  mime: string;
+  /**
+   * "held": a large video on mobile data, waiting for a yes. "refused": chat
+   * doesn't take it, so trying again is no use.
+   */
+  status: "held" | "uploading" | "uploaded" | "error" | "refused";
   progress: number; // 0-100
   error?: string;
-  path: string;
-  previewUrl?: string;
+  /** Where the file is in storage, once uploaded. */
+  path?: string;
+  /** The file on this device, to show or play it before sending. */
+  localUrl?: string;
+  posterUrl?: string;
+  description?: Description;
+  hasPoster: boolean;
   caption: string;
 };
 
-const STORAGE_BUCKET = "families";
-
-/** Resolves the current session's access token, needed for the raw XHR upload. */
-export async function getUploadAccessToken(): Promise<string | null> {
-  const { data } = await getSupabaseBrowserClient().auth.getSession();
-  return data.session?.access_token ?? null;
-}
-
-/**
- * Uploads directly to Supabase Storage's REST endpoint via XMLHttpRequest
- * instead of the SDK's fetch-based upload() — this is the only way to get
- * real upload progress events and a genuine abort() for cancel. Endpoint and
- * headers verified against the installed @supabase/storage-js source
- * (StorageFileApi.uploadOrUpdate), not guessed.
- */
-export function uploadWithProgress(params: {
+export type SentAttachment = {
   path: string;
-  file: File | Blob;
-  accessToken: string;
-  t: Translator;
-  onProgress: (percent: number) => void;
-}): { promise: Promise<void>; xhr: XMLHttpRequest } {
-  const { path, file, accessToken, t, onProgress } = params;
-  const xhr = new XMLHttpRequest();
-  const url = `${env.NEXT_PUBLIC_SUPABASE_URL}/storage/v1/object/${STORAGE_BUCKET}/${path}`;
+  fileName: string;
+  caption?: string;
+  durationMs?: number;
+  width?: number;
+  height?: number;
+  pages?: number;
+  poster?: boolean;
+};
 
-  const promise = new Promise<void>((resolve, reject) => {
-    xhr.open("POST", url, true);
-    xhr.setRequestHeader("apikey", env.NEXT_PUBLIC_SUPABASE_ANON_KEY);
-    xhr.setRequestHeader("Authorization", `Bearer ${accessToken}`);
-    xhr.setRequestHeader("x-upsert", "false");
-    xhr.setRequestHeader("Content-Type", file.type || "application/octet-stream");
+const onMobileData = () => {
+  const { connection } = navigator as { connection?: { type?: string; saveData?: boolean } };
+  return connection?.type === "cellular" || connection?.saveData === true;
+};
 
-    xhr.upload.onprogress = (e) => {
-      if (e.lengthComputable) onProgress(Math.round((e.loaded / e.total) * 100));
-    };
-    xhr.onload = () => {
-      if (xhr.status >= 200 && xhr.status < 300) resolve();
-      else
-        reject(
-          new Error(t("Upload failed ({status})", { status: xhr.status })),
-        );
-    };
-    xhr.onerror = () =>
-      reject(new Error(t("Upload failed — check your connection.")));
-    xhr.onabort = () => reject(new Error("canceled"));
-    xhr.send(file);
-  });
-
-  return { promise, xhr };
+/** Sends one file straight to storage and returns its path. The server checks it when the message is sent. */
+export async function uploadChatFile(
+  file: Blob,
+  { fileName, purpose = "ATTACHMENT", signal, poster, onProgress }: {
+    fileName: string;
+    purpose?: "ATTACHMENT" | "VOICE";
+    signal: AbortSignal;
+    poster?: Promise<Blob | undefined>;
+    onProgress?: (percent: number) => void;
+  },
+): Promise<{ path: string; hasPoster: boolean }> {
+  const ticket = await createChatUpload({ fileName, mimeType: file.type, size: file.size, purpose });
+  if (!ticket.ok) throw new UploadRefused(ticket.error);
+  const { path, uploadUrl, contentType, posterUrl } = ticket.data;
+  try {
+    const [, hasPoster] = await Promise.all([
+      putFile(uploadUrl, file, contentType, signal, onProgress),
+      (async () => {
+        const picture = posterUrl ? await poster : undefined;
+        if (!picture) return false;
+        // The message is fine without its preview picture.
+        return putFile(posterUrl!, picture, "image/jpeg", signal).then(() => true, () => false);
+      })(),
+    ]);
+    signal.throwIfAborted();
+    return { path, hasPoster };
+  } catch (error) {
+    void cancelUploadStaging(path).catch(() => {});
+    throw error;
+  }
 }
+
+/** The server's reason, as a text key or already translated. */
+export class UploadRefused extends Error {}
 
 export function useAttachmentUpload() {
   const t = useT();
   const [attachments, setAttachments] = React.useState<StagedAttachment[]>([]);
-  const xhrsRef = React.useRef<Map<string, XMLHttpRequest>>(new Map());
+  const running = React.useRef(new Map<string, AbortController>());
 
   function update(id: string, patch: Partial<StagedAttachment>) {
     setAttachments((prev) => prev.map((a) => (a.id === id ? { ...a, ...patch } : a)));
   }
 
-  async function addFiles(files: FileList | File[]) {
-    const list = Array.from(files);
-    const room = CHAT_MAX_ATTACHMENTS_PER_MESSAGE - attachments.length;
-    if (room <= 0) return;
-
-    const accessToken = await getUploadAccessToken();
-    if (!accessToken) return;
-
-    for (const file of list.slice(0, room)) {
-      const check = quickValidateFile(file, t);
-      const id = crypto.randomUUID();
-
-      if (!check.ok) {
-        setAttachments((prev) => [
-          ...prev,
-          {
-            id,
-            file,
-            category: "DOCUMENT",
-            status: "error",
-            progress: 0,
-            error: check.error,
-            path: "",
-            caption: "",
-          },
-        ]);
-        continue;
-      }
-
-      // Ask the server to mint the path and bind it to this member — this is
-      // the ownership record finalizeChatMessage() checks against later, so
-      // authorization doesn't rest on the path itself being hard to guess.
-      const staging = await createUploadStaging(file.name);
-      if (!staging.ok) {
-        setAttachments((prev) => [
-          ...prev,
-          {
-            id,
-            file,
-            category: check.category,
-            status: "error",
-            progress: 0,
-            error: t(staging.error),
-            path: "",
-            caption: "",
-          },
-        ]);
-        continue;
-      }
-      const path = staging.data.path;
-      const previewUrl =
-        check.category === "IMAGE" || check.category === "VIDEO"
-          ? URL.createObjectURL(file)
-          : undefined;
-
-      setAttachments((prev) => [
-        ...prev,
-        {
-          id,
-          file,
-          category: check.category,
-          status: "uploading",
-          progress: 0,
-          path,
-          previewUrl,
-          caption: "",
-        },
-      ]);
-
-      const { promise, xhr } = uploadWithProgress({
-        path,
-        file,
-        accessToken,
-        t,
-        onProgress: (percent) => update(id, { progress: percent }),
+  async function start(id: string, file: File, description: Promise<Description>) {
+    const controller = new AbortController();
+    running.current.set(id, controller);
+    update(id, { status: "uploading", progress: 0, error: undefined });
+    try {
+      const sent = await uploadChatFile(file, {
+        fileName: file.name,
+        signal: controller.signal,
+        poster: description.then((d) => d.poster),
+        onProgress: (progress) => update(id, { progress }),
       });
-      xhrsRef.current.set(id, xhr);
-
-      promise
-        .then(() => update(id, { status: "uploaded", progress: 100 }))
-        .catch((err: Error) => {
-          if (err.message !== "canceled") {
-            update(id, { status: "error", error: err.message });
-          } else {
-            void cancelUploadStaging(path);
-          }
-        })
-        .finally(() => xhrsRef.current.delete(id));
+      update(id, { ...sent, status: "uploaded", progress: 100, description: await description });
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      update(id, {
+        status: "error",
+        error: error instanceof UploadRefused ? t(error.message) : t("Upload failed — check your connection."),
+      });
+    } finally {
+      running.current.delete(id);
     }
   }
 
-  function removeAttachment(id: string) {
-    const xhr = xhrsRef.current.get(id);
-    if (xhr) xhr.abort();
-
-    setAttachments((prev) => {
-      const target = prev.find((a) => a.id === id);
-      if (target?.previewUrl) URL.revokeObjectURL(target.previewUrl);
-      if (target?.path) {
-        // Best-effort cleanup, fire-and-forget: drop the ownership record and
-        // the Storage object itself. Storage RLS (0008) only allows the
-        // object delete while unfinalized, matching the staging row's
-        // lifetime, so both fail closed together rather than leaving one
-        // without the other.
-        void cancelUploadStaging(target.path);
-        if (target.status === "uploaded") {
-          void getSupabaseBrowserClient().storage.from(STORAGE_BUCKET).remove([target.path]);
-        }
+  function addFiles(files: FileList | File[]) {
+    const room = CHAT_MAX_ATTACHMENTS_PER_MESSAGE - attachments.length;
+    for (const file of Array.from(files).slice(0, Math.max(0, room))) {
+      const id = crypto.randomUUID();
+      const check = quickValidateFile(file, t);
+      const type = chatFileType(file.name, file.type);
+      const base = { id, file, progress: 0, hasPoster: false, caption: "" };
+      if (!check.ok || !type || !file.size) {
+        const error = check.ok ? t("This file is empty.") : check.error;
+        setAttachments((prev) => [...prev, { ...base, view: "file", mime: "", status: "refused", error }]);
+        continue;
       }
-      return prev.filter((a) => a.id !== id);
-    });
+      const view = viewOf(type.mime);
+      const localUrl = view === "image" || view === "video" || view === "audio" ? URL.createObjectURL(file) : undefined;
+      const held = view === "video" && file.size > LARGE_ON_MOBILE_DATA && onMobileData();
+      setAttachments((prev) => [...prev, { ...base, view, mime: type.mime, localUrl, status: held ? "held" : "uploading" }]);
+      const description = describeFile(file, type.mime);
+      void description.then((found) =>
+        update(id, { description: found, posterUrl: found.poster && URL.createObjectURL(found.poster) }),
+      );
+      if (!held) void start(id, file, description);
+    }
+  }
+
+  /** Tries a failed file again, or sends one that was held back. */
+  function retry(id: string) {
+    const target = attachments.find((a) => a.id === id);
+    if (target && !running.current.has(id))
+      void start(id, target.file, target.description ? Promise.resolve(target.description) : describeFile(target.file, target.mime));
+  }
+
+  function release(a: StagedAttachment) {
+    if (a.localUrl) URL.revokeObjectURL(a.localUrl);
+    if (a.posterUrl) URL.revokeObjectURL(a.posterUrl);
+  }
+
+  /** Stops the upload if it is running, and removes the file from storage. */
+  function removeAttachment(id: string) {
+    running.current.get(id)?.abort();
+    const target = attachments.find((a) => a.id === id);
+    if (!target) return;
+    release(target);
+    if (target.path) void cancelUploadStaging(target.path).catch(() => {});
+    setAttachments((prev) => prev.filter((a) => a.id !== id));
   }
 
   function updateCaption(id: string, caption: string) {
     update(id, { caption });
   }
 
+  /** After sending. */
   function reset() {
-    for (const xhr of xhrsRef.current.values()) xhr.abort();
-    xhrsRef.current.clear();
-    setAttachments((prev) => {
-      for (const a of prev) if (a.previewUrl) URL.revokeObjectURL(a.previewUrl);
-      return [];
-    });
+    for (const a of attachments) release(a);
+    setAttachments([]);
   }
 
-  // Abort any in-flight uploads if the component unmounts (e.g. navigating
-  // away) without an explicit send or cancel.
+  // Stop uploads when the room closes. The server removes unsent files after a day.
   React.useEffect(() => {
-    const xhrs = xhrsRef.current;
+    const uploads = running.current;
     return () => {
-      for (const xhr of xhrs.values()) xhr.abort();
+      for (const controller of uploads.values()) controller.abort();
     };
   }, []);
 
-  const readyToSend = attachments.filter((a) => a.status === "uploaded");
+  const readyToSend: SentAttachment[] = attachments.flatMap(({ path, status, file, caption, description, hasPoster }) =>
+    path && status === "uploaded"
+      ? {
+          path,
+          fileName: file.name,
+          caption: caption.trim() || undefined,
+          durationMs: description?.durationMs,
+          width: description?.width,
+          height: description?.height,
+          pages: description?.pages,
+          poster: hasPoster,
+        }
+      : [],
+  );
   const isUploading = attachments.some((a) => a.status === "uploading");
+  /** Files that would be left out if the message were sent now. */
+  const hasUnsent = attachments.some((a) => a.status !== "uploading" && a.status !== "uploaded");
 
-  return { attachments, addFiles, removeAttachment, updateCaption, reset, readyToSend, isUploading };
+  return { attachments, addFiles, retry, removeAttachment, updateCaption, reset, readyToSend, isUploading, hasUnsent };
 }

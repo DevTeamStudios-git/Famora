@@ -145,7 +145,7 @@ export function MessageItem({
         {message.replyTo ? (
           <div className="mt-0.5 truncate rounded border-l-2 border-border pl-2 text-xs text-muted-foreground">
             {message.replyTo.sender?.displayName ?? t("Removed member")}:{" "}
-            {message.replyTo.body || t("(message removed)")}
+            {message.replyTo.body || (message.replyTo.deleted ? t("(message removed)") : t("Attachment"))}
           </div>
         ) : null}
 
@@ -194,11 +194,8 @@ export function MessageItem({
               </p>
             ) : null}
 
-            {!isDeleted && message.type === "VOICE" ? (
-              <VoiceMessagePlayer
-                url={message.attachments[0]?.url ?? null}
-                durationMs={message.voiceDurationMs}
-              />
+            {!isDeleted && message.type === "VOICE" && message.attachments[0] ? (
+              <VoiceMessagePlayer file={message.attachments[0]} durationMs={message.voiceDurationMs} />
             ) : null}
 
             {!isDeleted && message.type !== "VOICE" ? (

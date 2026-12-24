@@ -16,7 +16,7 @@ import { useCopy, useFiles } from './usePostActions';
 export const LINES = 300;
 export const CHARACTERS = 20_000;
 /** Longer Markdown is shown as plain text. */
-const FORMATTED = 100_000;
+export const FORMATTED = 100_000;
 
 function Frame({ children }: { children: React.ReactNode }) {
   const c = usePalette();
@@ -177,7 +177,7 @@ function TextFile({ post }: { post: SharedDetail }) {
   );
 }
 
-function PlainText({ text }: { text: string }) {
+export function PlainText({ text }: { text: string }) {
   const [parts, setParts] = useState(1);
   // One element for each part: Android lays a very long one out slowly.
   const shown = Array.from({ length: parts }, (_, index) =>

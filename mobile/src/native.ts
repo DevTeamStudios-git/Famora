@@ -13,7 +13,17 @@ export type PickedFile = {
   durationMs?: number;
 };
 /** A file from the system's document picker; no address when it is too large. */
-export type ChosenFile = { uri: string | null; name: string; size: number };
+export type ChosenFile = { uri: string | null; name: string; size: number; type?: string };
+/** What the phone can tell about a file: see conversation/common/files. */
+export type DescribedFile = {
+  durationMs?: number;
+  width?: number;
+  height?: number;
+  pages?: number;
+  excerpt?: string;
+  /** A JPEG of a video or of a PDF's first page. */
+  posterUri?: string;
+};
 export type UpdatePhase =
   | 'IDLE'
   | 'CHECKING'
@@ -81,6 +91,8 @@ type NativeServices = {
   createPKCE(): Promise<{ verifier: string; challenge: string }>;
   pickFile(): Promise<PickedFile | null>;
   pickFiles(multiple: boolean, maxBytes: number): Promise<ChosenFile[]>;
+  describeFile(uri: string, mime: string): Promise<DescribedFile>;
+  onMobileData(): Promise<boolean>;
   openFile(url: string, name: string, mime: string, maxBytes: number): Promise<void>;
   readTextFile(url: string, maxBytes: number): Promise<string>;
   copyText(text: string): Promise<void>;
@@ -167,6 +179,15 @@ export const pickFile = () => requireNative().pickFile();
 /** Empty when nothing was chosen. */
 export const pickFiles = (multiple: boolean, maxBytes: number) =>
   requireNative().pickFiles(multiple, maxBytes);
+/** Never rejects: a file the phone can't read is still sent. */
+export const describeFile = (uri: string, mime: string): Promise<DescribedFile> =>
+  requireNative()
+    .describeFile(uri, mime)
+    .catch(() => ({}));
+export const onMobileData = () =>
+  requireNative()
+    .onMobileData()
+    .catch(() => false);
 /** Rejects with the code NO_APP when the phone has nothing to show it with. */
 export const openFile = (url: string, name: string, mime: string, maxBytes: number) =>
   requireNative().openFile(url, name, mime, maxBytes);

@@ -7,6 +7,7 @@ export { FAB } from './FAB';
 export { FieldNote, PickerField, SearchField, TextField } from './Fields';
 export { Chip, SegmentedControl } from './Filters';
 export { FormFrame } from './FormFrame';
+export { FullScreen } from './FullScreen';
 export { ImageViewer } from './ImageViewer';
 export { IconButton } from './IconButton';
 export { ListGroup, ListRow, SwitchRow } from './List';

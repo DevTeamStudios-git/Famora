@@ -1,112 +1,15 @@
-import React, { useState } from 'react';
-import { Image, Linking, Pressable, View } from 'react-native';
-import { AppText, Avatar, ImageViewer } from '../components';
+import React from 'react';
+import { Pressable, View } from 'react-native';
+import { AppText, Avatar } from '../components';
 import { t } from '../i18n';
-import { Icon, type IconName } from '../icons';
-import { duration, fileSize, timeLabel } from '../labels';
+import { Icon } from '../icons';
+import { timeLabel } from '../labels';
 import type { ThreadRow } from '../model';
-import { download } from '../native';
 import { radius, space, TARGET, usePalette } from '../theme';
 import type { ChatMessage } from '../types';
-import { notifyError } from '../ui';
+import { FileViews } from './FileViews';
 
 const AVATAR = 32;
-type Attachment = ChatMessage['attachments'][number];
-
-function AttachmentView({
-  attachment,
-  seconds,
-  onLongPress,
-}: {
-  attachment: Attachment;
-  /** Length of a voice message. */
-  seconds?: number;
-  onLongPress?: () => void;
-}) {
-  const c = usePalette();
-  const [open, setOpen] = useState(false);
-  const { url, fileName, mimeType, size } = attachment;
-  const save = () => {
-    if (url) void download(url, fileName, mimeType).catch(notifyError);
-  };
-  if (mimeType.startsWith('image/') && url)
-    return (
-      <>
-        <Pressable
-          accessibilityRole="imagebutton"
-          accessibilityLabel={fileName}
-          onPress={() => setOpen(true)}
-          onLongPress={onLongPress}
-        >
-          <Image
-            source={{ uri: url }}
-            style={{ width: 220, height: 165, borderRadius: radius.chip, backgroundColor: c.subtle }}
-          />
-        </Pressable>
-        {open ? (
-          <ImageViewer
-            uri={url}
-            name={fileName}
-            onClose={() => setOpen(false)}
-            onDownload={save}
-          />
-        ) : null}
-      </>
-    );
-  const voice = mimeType.startsWith('audio/');
-  const plays = voice || mimeType.startsWith('video/');
-  const icon: IconName = plays ? 'play' : 'file';
-  const title = seconds !== undefined ? t('Voice message') : fileName;
-  const detail = seconds !== undefined ? duration(seconds) : size ? fileSize(size) : '';
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={[
-        voice ? t('Play voice message') : plays ? title : t('Download {title}', { title }),
-        detail,
-      ]
-        .filter(Boolean)
-        .join(', ')}
-      accessibilityState={{ disabled: !url }}
-      disabled={!url}
-      onPress={() => {
-        if (plays && url) void Linking.openURL(url).catch(notifyError);
-        else save();
-      }}
-      onLongPress={onLongPress}
-      style={({ pressed }) => ({
-        minHeight: TARGET,
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: space.md,
-        opacity: pressed ? 0.7 : 1,
-      })}
-    >
-      <View
-        style={{
-          width: 40,
-          height: 40,
-          borderRadius: radius.chip,
-          backgroundColor: c.subtle,
-          alignItems: 'center',
-          justifyContent: 'center',
-        }}
-      >
-        <Icon name={icon} color={c.primary} />
-      </View>
-      <View style={{ flexShrink: 1 }}>
-        <AppText role="secondary" numberOfLines={2} style={{ fontWeight: '600' }}>
-          {title}
-        </AppText>
-        {detail ? (
-          <AppText role="caption" tone="muted">
-            {detail}
-          </AppText>
-        ) : null}
-      </View>
-    </Pressable>
-  );
-}
 
 function Reactions({
   message,
@@ -260,7 +163,7 @@ export function MessageBubble({
                   {message.replyTo.sender?.displayName || t('Reply')}
                 </AppText>
                 <AppText role="secondary" tone="muted" numberOfLines={2}>
-                  {message.replyTo.body || t('Message removed')}
+                  {message.replyTo.body || (message.replyTo.deleted ? t('Message removed') : t('Attachment'))}
                 </AppText>
               </View>
             ) : null}
@@ -270,18 +173,11 @@ export function MessageBubble({
               </AppText>
             ) : null}
           </View>
-          {files.map(file => (
-            <AttachmentView
-              key={file.id}
-              attachment={file}
-              seconds={
-                file.mimeType.startsWith('audio/') && message.voiceDurationMs
-                  ? Math.round(message.voiceDurationMs / 1000)
-                  : undefined
-              }
-              onLongPress={options}
-            />
-          ))}
+          <FileViews
+            files={files}
+            voiceSeconds={message.voiceDurationMs ? message.voiceDurationMs / 1000 : undefined}
+            onLongPress={options}
+          />
           {marks.length ? (
             <View
               // Already read out with the text.

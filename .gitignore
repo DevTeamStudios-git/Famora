@@ -61,3 +61,6 @@ DB_Backups/
 *.jks
 *.keystore
 !mobile/android/app/debug.keystore
+
+# Firebase configuration of the Android app: kept out of the public repository
+/mobile/android/app/google-services.json

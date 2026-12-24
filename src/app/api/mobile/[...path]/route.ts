@@ -48,6 +48,9 @@ import {
 } from "@/server/queries/chat";
 import {
   finalizeChatMessage,
+  openChatFile,
+  cancelUploadStaging,
+  createChatUpload,
   createUploadStaging,
 } from "@/server/actions/attachments";
 import {
@@ -57,7 +60,8 @@ import {
   togglePinMessage,
   toggleSaveMessage,
 } from "@/server/actions/chat";
-import { getSupabaseServerClient } from "@/lib/supabase/server";
+import { getSupabaseAdminClient } from "@/lib/supabase/admin";
+import { CHAT_BUCKET } from "@/lib/storage/chat-files";
 import { z } from "zod";
 import { mobileAdmin, mobileSearch } from "@/server/queries/mobile";
 import { getT } from "@/lib/i18n/server";
@@ -432,20 +436,17 @@ async function handle(request: NextRequest, context: Context) {
           if (id && !active)
             return json({ error: t("Conversation not available.") }, 404);
           const messages = active
-            ? await prisma.message.findMany({
-                where: { conversationId: id, deletedAt: null },
-                select: {
-                  id: true,
-                  body: true,
-                  createdAt: true,
-                  senderMemberId: true,
-                  sender: {
-                    select: { user: { select: { displayName: true } } },
+            ? (await listFamilyMessages(active.id, access.memberId, { take: 100, deleted: false })).map(
+                // Older apps read the sender's name and ID from these places.
+                (message) => ({
+                  ...message,
+                  senderMemberId: message.isMine ? access.memberId : (message.sender?.memberId ?? null),
+                  sender: message.sender && {
+                    ...message.sender,
+                    user: { displayName: message.sender.displayName },
                   },
-                },
-                orderBy: { createdAt: "desc" },
-                take: 100,
-              })
+                }),
+              )
             : [];
           const members = await prisma.familyMember.findMany({
             where: {
@@ -467,7 +468,7 @@ async function handle(request: NextRequest, context: Context) {
               data: { lastReadAt: new Date() },
             });
           }
-          return json({ conversations, messages: messages.reverse(), members });
+          return json({ conversations, messages, members });
         }
         if (resource === "notifications") {
           await requireAccess("notifications.read");
@@ -518,6 +519,7 @@ async function handle(request: NextRequest, context: Context) {
           if (!result.ok) return json({ error: t(result.error) }, 400);
           return json(result.data);
         }
+        // Apps that can't upload straight to storage yet send files through here.
         if (resource === "chat-upload") {
           const form = await formBody(request);
           const file = form.get("file");
@@ -529,10 +531,8 @@ async function handle(request: NextRequest, context: Context) {
             voice ? "VOICE" : "ATTACHMENT",
           );
           if (!staged.ok) return json(staged, 400);
-          const uploaded = await (
-            await getSupabaseServerClient()
-          ).storage
-            .from("families")
+          const uploaded = await getSupabaseAdminClient()
+            .storage.from(CHAT_BUCKET)
             .upload(
               staged.data.path,
               new Uint8Array(await file.arrayBuffer()),
@@ -742,6 +742,15 @@ async function handle(request: NextRequest, context: Context) {
             case "dm-send":
               result = await sendDirectMessage(target, objectForm(data));
               break;
+            case "file-upload":
+              result = await createChatUpload(data);
+              break;
+            case "file-cancel":
+              result = await cancelUploadStaging(value);
+              break;
+            case "file-open":
+              result = await openChatFile(target, value === "download" ? "download" : "view");
+              break;
             case "chat-send":
               result = await finalizeChatMessage(data);
               break;
@@ -773,9 +782,9 @@ async function handle(request: NextRequest, context: Context) {
             default:
               return json({ error: t("Unknown action.") }, 400);
           }
-          // Game and Shared actions return { ok, data } or { ok: false, error, issues }:
+          // Game, Shared and file actions return { ok, data } or { ok: false, error, issues }:
           // answer with the data, or an error status the app can show.
-          if (/^(game|shared)-/.test(action) && result && typeof result === "object" && "ok" in result) {
+          if (/^(game|shared|file)-/.test(action) && result && typeof result === "object" && "ok" in result) {
             const game = result as GameResult<unknown>;
             return game.ok
               ? json(game.data ?? { success: true })

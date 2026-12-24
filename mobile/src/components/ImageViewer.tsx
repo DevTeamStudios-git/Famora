@@ -1,80 +1,66 @@
 import React from 'react';
-import { Image, Modal, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { Image, View } from 'react-native';
 import { t } from '../i18n';
-import { space, usePalette } from '../theme';
+import { space } from '../theme';
 import { AppText } from './AppText';
-import { IconButton } from './IconButton';
+import { FullScreen } from './FullScreen';
+import { useZoom } from './useZoom';
 
-/** One picture on the whole screen. */
+/** One picture on the whole screen, to zoom into. */
 export function ImageViewer({
   uri,
   name,
+  position,
   detail,
   onClose,
   onDownload,
   onError,
+  onSwipe,
   children,
 }: {
   uri: string;
   name: string;
+  /** Such as "2 of 5", under the name. */
+  position?: string;
   /** Shown under the picture. */
   detail?: string;
   onClose: () => void;
   onDownload?: () => void;
   onError?: () => void;
+  onSwipe?: (step: 1 | -1) => void;
   /** Goes last in the bar, for an overflow menu. */
   children?: React.ReactNode;
 }) {
-  const c = usePalette();
+  const { handlers, onLayout, transform } = useZoom(onSwipe);
   return (
-    <Modal
-      animationType={c.reducedMotion ? 'none' : 'fade'}
-      onRequestClose={onClose}
-      supportedOrientations={['portrait', 'landscape']}
-    >
-      <SafeAreaView style={{ flex: 1, backgroundColor: c.background }}>
-        <View
-          style={{
-            flexDirection: 'row',
-            alignItems: 'center',
-            gap: space.xs,
-            minHeight: 56,
-            paddingHorizontal: space.xs,
-          }}
-        >
-          <IconButton icon="close" label={t('Close')} onPress={onClose} />
-          <AppText role="heading" accessibilityRole="header" numberOfLines={1} style={{ flex: 1 }}>
-            {name}
-          </AppText>
-          {onDownload ? (
-            <IconButton
-              icon="download"
-              label={t('Download {title}', { title: name })}
-              onPress={onDownload}
-            />
-          ) : null}
-          {children}
-        </View>
+    <FullScreen name={name} detail={position} onClose={onClose} onDownload={onDownload} actions={children}>
+      <View
+        style={{ flex: 1, overflow: 'hidden' }}
+        onLayout={onLayout}
+        {...handlers}
+      >
         <Image
           source={{ uri }}
           onError={onError}
           accessible
           accessibilityRole="image"
           accessibilityLabel={name}
+          accessibilityActions={
+            onSwipe && [
+              { name: 'next', label: t('Next picture') },
+              { name: 'previous', label: t('Previous picture') },
+            ]
+          }
+          onAccessibilityAction={event => onSwipe?.(event.nativeEvent.actionName === 'next' ? 1 : -1)}
           resizeMode="contain"
-          style={{ flex: 1 }}
+          style={{ flex: 1, transform }}
         />
-        {detail ? (
-          <AppText
-            role="secondary"
-            tone="muted"
-            style={{ padding: space.lg, textAlign: 'center' }}
-          >
-            {detail}
-          </AppText>
-        ) : null}
-      </SafeAreaView>
-    </Modal>
+      </View>
+      {detail ? (
+        <AppText role="secondary" tone="muted" style={{ padding: space.lg, textAlign: 'center' }}>
+          {detail}
+        </AppText>
+      ) : null}
+    </FullScreen>
   );
 }

@@ -4,6 +4,7 @@
 //   src/lib/games/builder -> mobile/src/builder  (quiz rules and editing model)
 //   src/lib/shared        -> mobile/src/shared/common (the Shared section's limits
 //                            and Markdown reader)
+//   src/lib/chat          -> mobile/src/conversation/common (files in messages)
 // Both apps then validate and edit with exactly the same code.
 //   node scripts/shared-mobile.mjs          write the copies
 //   node scripts/shared-mobile.mjs --check  fail if a copy is out of date
@@ -15,6 +16,7 @@ const FOLDERS = [
   { name: "avatar", source: "src/lib/games/avatar", files: ["catalog.ts", "config.ts", "render.ts", "index.ts"] },
   { name: "builder", source: "src/lib/games/builder", files: ["limits.ts", "slides.ts", "rules.ts", "model.ts", "index.ts"] },
   { name: "shared/common", source: "src/lib/shared", files: ["config.ts", "markdown.ts"] },
+  { name: "conversation/common", source: "src/lib/chat", files: ["files.ts"] },
 ];
 const check = process.argv.includes("--check");
 

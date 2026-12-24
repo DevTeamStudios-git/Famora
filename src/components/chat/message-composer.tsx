@@ -18,14 +18,11 @@ import { AttachmentTray } from "@/components/chat/attachment-tray";
 import { VoiceRecorderButton } from "@/components/chat/voice-recorder";
 import { type VoiceRecorderState } from "@/components/chat/use-voice-recorder";
 import {
+  uploadChatFile,
+  UploadRefused,
   useAttachmentUpload,
-  getUploadAccessToken,
-  uploadWithProgress,
+  type SentAttachment,
 } from "@/components/chat/use-attachment-upload";
-import {
-  createUploadStaging,
-  cancelUploadStaging,
-} from "@/server/actions/attachments";
 import { extensionForVoiceMime } from "@/lib/validation/attachments";
 import { cn } from "@/lib/utils";
 import type { ChatMessage } from "@/server/queries/chat";
@@ -35,7 +32,7 @@ import type { Translator } from "@/lib/i18n/types";
 
 export type ComposerSendPayload = {
   body: string;
-  attachments: { path: string; fileName: string; caption?: string }[];
+  attachments: SentAttachment[];
   voice: { path: string; fileName: string; durationMs: number } | null;
 };
 
@@ -181,17 +178,17 @@ export function MessageComposer({
       toast.error(t("Wait for attachments to finish uploading."));
       return;
     }
+    if (upload.hasUnsent) {
+      toast.error(t("Some files didn't upload. Try them again or remove them first."));
+      return;
+    }
     if (!trimmed && upload.readyToSend.length === 0) return;
     stopDictation();
     setSending(true);
     try {
       await onSend({
         body: trimmed,
-        attachments: upload.readyToSend.map((a) => ({
-          path: a.path,
-          fileName: a.file.name,
-          caption: a.caption || undefined,
-        })),
+        attachments: upload.readyToSend,
         voice: null,
       });
       setValue("");
@@ -204,33 +201,19 @@ export function MessageComposer({
     }
   }
 
-  async function handleSendVoice(blob: Blob, durationMs: number) {
+  async function handleSendVoice(blob: Blob, durationMs: number): Promise<boolean> {
     stopDictation();
-    const accessToken = await getUploadAccessToken();
-    if (!accessToken) {
-      toast.error(t("You need to be signed in to send a voice message."));
-      return;
-    }
     const fileName = `voice-message.${extensionForVoiceMime(blob.type)}`;
-    const staging = await createUploadStaging(fileName, "VOICE");
-    if (!staging.ok) {
-      toast.error(t(staging.error));
-      return;
-    }
-    const path = staging.data.path;
-
+    let path: string;
     try {
-      await uploadWithProgress({
-        path,
-        file: blob,
-        accessToken,
-        t,
-        onProgress: () => {},
-      }).promise;
-    } catch {
-      toast.error(t("Couldn't upload the voice message. Please try again."));
-      void cancelUploadStaging(path);
-      return;
+      ({ path } = await uploadChatFile(blob, { fileName, purpose: "VOICE", signal: new AbortController().signal }));
+    } catch (error) {
+      toast.error(
+        error instanceof UploadRefused
+          ? t(error.message)
+          : t("Couldn't upload the voice message. Please try again."),
+      );
+      return false;
     }
 
     setSending(true);
@@ -240,8 +223,10 @@ export function MessageComposer({
         attachments: [],
         voice: { path, fileName, durationMs },
       });
+      return true;
     } catch {
-      // onSend throws on failure — keep voice recording for retry
+      // onSend throws on failure, after saying why.
+      return false;
     } finally {
       setSending(false);
     }
@@ -357,7 +342,7 @@ export function MessageComposer({
     const files = Array.from(e.clipboardData.files);
     if (files.length > 0) {
       e.preventDefault();
-      void upload.addFiles(files);
+      upload.addFiles(files);
     }
   }
 
@@ -366,11 +351,11 @@ export function MessageComposer({
     dragCounter.current = 0;
     setDragActive(false);
     if (e.dataTransfer.files.length > 0)
-      void upload.addFiles(e.dataTransfer.files);
+      upload.addFiles(e.dataTransfer.files);
   }
 
   const actionsDisabled = Boolean(disabled || sending);
-  const showSend = Boolean(value.trim() || upload.readyToSend.length > 0);
+  const showSend = Boolean(value.trim() || upload.attachments.length > 0);
 
   return (
     <div
@@ -406,7 +391,7 @@ export function MessageComposer({
                 {replyingTo.sender?.displayName ?? t("a deleted member")}
               </span>
               {": "}
-              {replyingTo.body || t("(message removed)")}
+              {replyingTo.body || (replyingTo.deletedAt ? t("(message removed)") : t("Attachment"))}
             </span>
           </div>
           <button
@@ -461,6 +446,7 @@ export function MessageComposer({
       <AttachmentTray
         attachments={upload.attachments}
         onRemove={upload.removeAttachment}
+        onRetry={upload.retry}
         onCaptionChange={upload.updateCaption}
       />
 
@@ -471,7 +457,7 @@ export function MessageComposer({
           multiple
           hidden
           onChange={(e) => {
-            if (e.target.files) void upload.addFiles(e.target.files);
+            if (e.target.files) upload.addFiles(e.target.files);
             e.target.value = "";
           }}
         />

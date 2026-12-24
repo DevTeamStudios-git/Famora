@@ -140,6 +140,14 @@ pnpm test:android:auth       # needs a debug build and a running emulator
   `pnpm db:verify-migrations` (a rolled-back rehearsal), then
   `prisma migrate deploy`. Row-level security lives in `supabase/migrations`.
   Apply a migration before deploying code that needs it.
+- **Chat previews, order of release:** apply `20261223180000_chat_previews`
+  (new, optional columns), deploy the app, and only then apply
+  `supabase/migrations/20261223180100_chat_files_server_only.sql`, which the
+  previous version of the site can't upload with.
+- **Files in messages:** types and limits are in `src/lib/chat/files.ts`, copied
+  to the Android app by `node scripts/shared-mobile.mjs`. Both apps upload
+  straight to storage with a signed address; `finalizeChatMessage()` then checks
+  the real type and size.
 - **Shared code:** edit `src/lib/games/avatar`, `src/lib/games/builder` and
   `src/lib/shared` (`config.ts`, `markdown.ts`), then
   run `node scripts/shared-mobile.mjs`. Never edit the copies in `mobile/src`.

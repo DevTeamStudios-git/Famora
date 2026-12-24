@@ -1,4 +1,5 @@
 import { cancelSharedDraft, checkSharedUpload, createSharedUpload, type SharedDraftView } from "@/server/actions/shared";
+import { putFile } from "@/lib/put-file";
 
 /** `message` is a text key, ready for t(). */
 export class ShareError extends Error {}
@@ -22,7 +23,7 @@ export async function uploadSharedFile(
   const { draftId, signedUrl, contentType } = ticket.data;
   try {
     signal.throwIfAborted();
-    await put(signedUrl, file, contentType, signal, (percent) => onStage({ stage: "uploading", percent }));
+    await putFile(signedUrl, file, contentType, signal, (percent) => onStage({ stage: "uploading", percent }));
     onStage({ stage: "checking" });
     const checked = await checkSharedUpload(draftId).catch(() => {
       throw new ShareError("The file could not be checked. Please try again.");
@@ -39,22 +40,3 @@ export async function uploadSharedFile(
 
 /** Best effort: the server also clears abandoned uploads after a day. */
 export const discardDraft = (draftId: string) => void cancelSharedDraft(draftId).catch(() => {});
-
-/** XMLHttpRequest, because fetch() can't report upload progress. */
-function put(url: string, file: File, type: string, signal: AbortSignal, onProgress: (percent: number) => void) {
-  return new Promise<void>((resolve, reject) => {
-    const request = new XMLHttpRequest();
-    const abort = () => request.abort();
-    request.open("PUT", url);
-    request.setRequestHeader("Content-Type", type);
-    request.upload.onprogress = (event) => {
-      if (event.lengthComputable) onProgress(Math.round((event.loaded / event.total) * 100));
-    };
-    request.onload = () => (request.status >= 200 && request.status < 300 ? resolve() : reject(new Error(`Status ${request.status}`)));
-    request.onerror = () => reject(new Error("network"));
-    request.onabort = () => reject(signal.reason);
-    request.onloadend = () => signal.removeEventListener("abort", abort);
-    signal.addEventListener("abort", abort);
-    request.send(file.slice(0, file.size, type));
-  });
-}

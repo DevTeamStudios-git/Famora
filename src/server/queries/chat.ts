@@ -2,10 +2,9 @@ import "server-only";
 
 import { prisma } from "@/lib/prisma/client";
 import { getDisplayRole } from "@/lib/authorization/roles";
-import { getSupabaseServerClient } from "@/lib/supabase/server";
+import { signChatFiles } from "@/lib/storage/chat-files";
 
 const MESSAGE_PAGE_SIZE = 50;
-const ATTACHMENT_URL_TTL_SECONDS = 60 * 60; // 1 hour
 
 /**
  * Returns (creating if needed) the family's single FAMILY_CHAT conversation,
@@ -56,12 +55,14 @@ export type ChatAttachment = {
   size: number;
   category: string;
   caption: string | null;
-  /**
-   * Short-lived signed URL (1h). Not cached beyond the request that fetched
-   * it — a long-open tab may see a stale link after expiry, which is a known
-   * v1 limitation (the same class of trade-off as any signed-URL chat app);
-   * refreshing on demand is a reasonable follow-up, not a correctness bug.
-   */
+  durationMs: number | null;
+  width: number | null;
+  height: number | null;
+  pages: number | null;
+  /** The first lines of a text file. */
+  excerpt: string | null;
+  /** Short-lived signed URLs (1h). openChatFile() makes new ones. */
+  posterUrl: string | null;
   url: string | null;
 };
 
@@ -74,7 +75,7 @@ export type ChatMessage = {
   editedAt: string | null;
   deletedAt: string | null;
   sender: MessageSender | null;
-  replyTo: { id: string; body: string; sender: MessageSender | null } | null;
+  replyTo: { id: string; body: string; deleted: boolean; sender: MessageSender | null } | null;
   reactions: {
     emoji: string;
     count: number;
@@ -191,6 +192,12 @@ type MessageRelationRow = {
       mimeType: string;
       size: number;
       category: string;
+      durationMs: number | null;
+      width: number | null;
+      height: number | null;
+      pages: number | null;
+      excerpt: string | null;
+      posterPath: string | null;
     };
   }[];
   reactions: { emoji: string; memberId: string; member: SenderFlat }[];
@@ -210,30 +217,18 @@ function buildInclude(viewerMemberId: string) {
   };
 }
 
-/** Mints signed URLs (batched, one request) for every attachment across a page of messages. */
-async function signAttachmentUrls(
-  rows: MessageRelationRow[],
-): Promise<Map<string, string>> {
-  const paths = rows.flatMap((row) =>
-    row.attachments.map((a) => a.blob.storagePath),
-  );
-  const map = new Map<string, string>();
-  if (paths.length === 0) return map;
-
-  try {
-    const supabase = await getSupabaseServerClient();
-    const { data, error } = await supabase.storage
-      .from("families")
-      .createSignedUrls(paths, ATTACHMENT_URL_TTL_SECONDS);
-    if (error || !data) return map;
-    for (const entry of data) {
-      if (entry.path && entry.signedUrl) map.set(entry.path, entry.signedUrl);
-    }
-  } catch {
-    // Supabase not configured (e.g. local dev) — attachments just render
-    // without a resolvable URL rather than crashing the page.
-  }
-  return map;
+/**
+ * Mints signed URLs (batched, one request) for every attachment across a page
+ * of messages. They come from the server's own storage access, so every
+ * caller must already have checked the viewer's access to the conversation.
+ */
+async function signAttachmentUrls(rows: MessageRelationRow[]): Promise<Map<string, string>> {
+  const paths = rows
+    .filter((row) => !row.deletedAt)
+    .flatMap((row) => row.attachments.flatMap(({ blob }) => [blob.storagePath, blob.posterPath]))
+    .filter((path) => path !== null);
+  // Without storage (e.g. local dev) the messages still show, without links.
+  return signChatFiles(paths).catch(() => new Map());
 }
 
 function projectMessage(
@@ -273,6 +268,7 @@ function projectMessage(
       ? {
           id: row.replyTo.id,
           body: row.replyTo.deletedAt ? "" : row.replyTo.body,
+          deleted: Boolean(row.replyTo.deletedAt),
           sender: toSender(row.replyTo.sender),
         }
       : null,
@@ -294,6 +290,12 @@ function projectMessage(
           size: a.blob.size,
           category: a.blob.category,
           caption: a.caption,
+          durationMs: a.blob.durationMs,
+          width: a.blob.width,
+          height: a.blob.height,
+          pages: a.blob.pages,
+          excerpt: a.blob.excerpt,
+          posterUrl: (a.blob.posterPath && signedUrls.get(a.blob.posterPath)) || null,
           url: signedUrls.get(a.blob.storagePath) ?? null,
         })),
     voiceDurationMs: metadata?.durationMs ?? null,
@@ -329,11 +331,12 @@ export async function getMemberProfile(
 export async function listFamilyMessages(
   conversationId: string,
   viewerMemberId: string,
+  { take = MESSAGE_PAGE_SIZE, deleted = true }: { take?: number; deleted?: boolean } = {},
 ): Promise<ChatMessage[]> {
   const rows = await prisma.message.findMany({
-    where: { conversationId },
+    where: { conversationId, ...(deleted ? {} : { deletedAt: null }) },
     orderBy: { createdAt: "desc" },
-    take: MESSAGE_PAGE_SIZE,
+    take,
     include: buildInclude(viewerMemberId),
   });
 

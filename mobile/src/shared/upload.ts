@@ -1,14 +1,13 @@
 import { useCallback } from 'react';
-import { tKey } from '../avatar';
 import { useAction } from '../client';
 import { t } from '../i18n';
 import type { ChosenFile } from '../native';
+import { Cancelled, putFile } from '../putFile';
 import { maxBytes, sharedFileType } from './common/config';
 import type { SharedDraft } from './types';
 
+export { Cancelled };
 export type UploadStage = { stage: 'uploading'; percent: number } | { stage: 'checking' };
-/** Thrown when the member cancels; nothing to show. */
-export class Cancelled extends Error {}
 
 /** An answer without waiting for the server, which checks the real file later. */
 export function fileProblem(file: ChosenFile): string | null {
@@ -19,36 +18,6 @@ export function fileProblem(file: ChosenFile): string | null {
       ? t('Code files must be 2 MB or smaller.')
       : t('Documents must be 10 MB or smaller.');
   return file.size ? null : t('This file is empty.');
-}
-
-const FAILED = tKey('The file could not be uploaded. Please try again.');
-
-/** XMLHttpRequest, because fetch() can't report upload progress. */
-function put(
-  url: string,
-  uri: string,
-  type: string,
-  signal: AbortSignal,
-  onProgress: (percent: number) => void,
-) {
-  return new Promise<void>((resolve, reject) => {
-    const request = new XMLHttpRequest();
-    const abort = () => request.abort();
-    request.open('PUT', url);
-    request.setRequestHeader('Content-Type', type);
-    request.upload.onprogress = event => {
-      if (event.total > 0)
-        onProgress(Math.min(100, Math.round((event.loaded / event.total) * 100)));
-    };
-    request.onload = () =>
-      request.status >= 200 && request.status < 300 ? resolve() : reject(new Error(t(FAILED)));
-    request.onerror = () => reject(new Error(t(FAILED)));
-    request.onabort = () => reject(new Cancelled());
-    request.onloadend = () => signal.removeEventListener('abort', abort);
-    signal.addEventListener('abort', abort);
-    // React Native reads the file itself, so it never passes through JavaScript.
-    request.send({ uri } as unknown as Blob);
-  });
 }
 
 /**
@@ -91,7 +60,7 @@ export function useUploads() {
         { fileName: file.name, size: file.size },
       );
       return guard(ticket.draftId, signal, async () => {
-        await put(ticket.signedUrl, file.uri!, ticket.contentType, signal, percent =>
+        await putFile(ticket.signedUrl, file.uri!, ticket.contentType, signal, percent =>
           onStage({ stage: 'uploading', percent }),
         );
         onStage({ stage: 'checking' });

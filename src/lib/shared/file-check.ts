@@ -94,18 +94,27 @@ function decode(bytes: Uint8Array, encoding: string): string | null {
 
 const hasControls = (text: string) => /[\u0000-\u0008\u000b\u000e-\u001f]/.test(text);
 
+const STREAMS: Record<string, "doc" | "xls" | "ppt"> = {
+  WordDocument: "doc",
+  Workbook: "xls",
+  Book: "xls",
+  "PowerPoint Document": "ppt",
+};
+
+export const isWordBinary = (bytes: Uint8Array) => officeBinary(bytes) === "doc";
+
 /**
- * Old .doc files share their container with Excel, PowerPoint and Windows
- * installers. A Word file is the one with a "WordDocument" stream at the top
- * level, so this walks the container's root folder.
+ * Old Office files share their container with each other and with Windows
+ * installers. The stream at the top level tells them apart ("WordDocument" is
+ * Word), so this walks the container's root folder.
  * Format: [MS-CFB], Compound File Binary File Format.
  */
-export function isWordBinary(bytes: Uint8Array): boolean {
+export function officeBinary(bytes: Uint8Array): "doc" | "xls" | "ppt" | null {
   const MAGIC = [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1];
-  if (bytes.length < 1536 || MAGIC.some((b, i) => bytes[i] !== b)) return false;
+  if (bytes.length < 1536 || MAGIC.some((b, i) => bytes[i] !== b)) return null;
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const shift = view.getUint16(30, true);
-  if (shift !== 9 && shift !== 12) return false;
+  if (shift !== 9 && shift !== 12) return null;
   const size = 1 << shift;
   const offset = (sector: number) => (sector + 1) * size;
   const u32 = (at: number) => (at >= 0 && at + 4 <= bytes.length ? view.getUint32(at, true) : 0xffffffff);
@@ -122,7 +131,7 @@ export function isWordBinary(bytes: Uint8Array): boolean {
     seen.add(sector);
     for (let at = 0; at < size; at += 128) folder.push(offset(sector) + at);
   }
-  if (!folder.length) return false;
+  if (!folder.length) return null;
 
   const nameAt = (at: number) => {
     const length = Math.min(view.getUint16(at + 64, true), 64);
@@ -137,8 +146,9 @@ export function isWordBinary(bytes: Uint8Array): boolean {
     if (id >= folder.length || visited.has(id)) continue;
     visited.add(id);
     const at = folder[id];
-    if (bytes[at + 66] === 2 && nameAt(at) === "WordDocument") return true;
+    const kind = bytes[at + 66] === 2 ? STREAMS[nameAt(at)] : undefined;
+    if (kind) return kind;
     queue.push(u32(at + 68), u32(at + 72));
   }
-  return false;
+  return null;
 }

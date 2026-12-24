@@ -20,7 +20,8 @@ export function VoiceRecorderButton({
   onStateChange,
 }: {
   disabled?: boolean;
-  onSend: (blob: Blob, durationMs: number) => Promise<void> | void;
+  /** Says whether it was sent: if not, the recording is kept for another try. */
+  onSend: (blob: Blob, durationMs: number) => Promise<boolean>;
   onStateChange?: (state: VoiceRecorderState) => void;
 }) {
   const t = useT();
@@ -132,8 +133,7 @@ export function VoiceRecorderButton({
           if (!recorder.result) return;
           setSending(true);
           try {
-            await onSend(recorder.result.blob, recorder.result.durationMs);
-            recorder.discard();
+            if (await onSend(recorder.result.blob, recorder.result.durationMs)) recorder.discard();
           } finally {
             setSending(false);
           }

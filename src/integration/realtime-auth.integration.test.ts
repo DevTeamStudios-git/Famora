@@ -788,74 +788,32 @@ describe.skipIf(!hasEnv)("Realtime authorization", () => {
     expect(ids.indexOf(m2)).toBeLessThan(ids.indexOf(m1));
   });
 
-  it("chat_upload_staging RLS keeps staged uploads strictly personal", async () => {
+  it("chat files and their upload records are only reachable through the server", async () => {
     const a = await signIn(`stage-a-${randomUUID()}@famora.test`);
-    const b = await signIn(`stage-b-${randomUUID()}@famora.test`);
     const memberA = await addMember({
       userId: a.userId,
       familyId: familyA,
       conversationId: convA,
       internalRole: "MEMBER",
     });
-    const memberB = await addMember({
-      userId: b.userId,
-      familyId: familyB,
-      conversationId: convB,
-      internalRole: "MEMBER",
-    });
-
-    // Own row: insert + select + delete all succeed for the staging member.
     const path = `${familyA}/chat/${randomUUID()}/me.png`;
-    const ins = await a.client.from("chat_upload_staging").insert({
+
+    const record = await a.client.from("chat_upload_staging").insert({
       id: randomUUID(),
       familyId: familyA,
       memberId: memberA,
       storagePath: path,
       fileName: "me.png",
     });
-    expect(ins.error).toBeNull();
+    expect(record.error).not.toBeNull();
+    const read = await a.client.from("chat_upload_staging").select("storagePath");
+    expect(read.error).not.toBeNull();
 
-    const sel = await a.client
-      .from("chat_upload_staging")
-      .select("storagePath")
-      .eq("storagePath", path);
-    expect(sel.error).toBeNull();
-    expect(sel.data).toHaveLength(1);
-
-    // B cannot SELECT A's row — the fail-open selector leak from 0004's
-    // default grants is closed by the RLS policy.
-    const crossSel = await b.client
-      .from("chat_upload_staging")
-      .select("storagePath")
-      .eq("storagePath", path);
-    expect(crossSel.error).toBeNull();
-    expect(crossSel.data ?? []).toHaveLength(0);
-
-    // B cannot forge a row claiming A's memberId.
-    const forge = await b.client.from("chat_upload_staging").insert({
-      id: randomUUID(),
-      familyId: familyA,
-      memberId: memberA,
-      storagePath: `${familyA}/chat/${randomUUID()}/nope.png`,
-      fileName: "nope.png",
-    });
-    expect(forge.error).not.toBeNull();
-
-    // B cannot stage a row in a family they don't belong to.
-    const foreign = await b.client.from("chat_upload_staging").insert({
-      id: randomUUID(),
-      familyId: familyA,
-      memberId: memberB,
-      storagePath: `${familyA}/chat/${randomUUID()}/foreign.png`,
-      fileName: "foreign.png",
-    });
-    expect(foreign.error).not.toBeNull();
-
-    // A can delete its own unfinalized staging row.
-    const del = await a.client
-      .from("chat_upload_staging")
-      .delete()
-      .eq("storagePath", path);
-    expect(del.error).toBeNull();
+    // Not even a member of the family writes or lists that folder directly.
+    const bucket = a.client.storage.from("families");
+    const upload = await bucket.upload(path, new Blob(["x"], { type: "image/png" }));
+    expect(upload.error).not.toBeNull();
+    const listed = await bucket.list(`${familyA}/chat`);
+    expect(listed.data ?? []).toHaveLength(0);
   });
 });

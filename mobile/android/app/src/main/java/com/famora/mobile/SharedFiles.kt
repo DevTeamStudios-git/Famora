@@ -16,7 +16,7 @@ import java.nio.charset.CharacterCodingException
 import java.nio.charset.Charset
 import java.util.UUID
 
-/** Files of the Shared section. Everything it keeps is in the app's private cache, for a day at most. */
+/** Files of the Shared section and of messages. Everything it keeps is in the app's private cache, for a day at most. */
 object SharedFiles {
   class TooLarge : Exception()
   data class Picked(val name: String, val size: Long, val file: File?)
@@ -28,7 +28,7 @@ object SharedFiles {
   fun safeName(name: String): String =
     name.replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), "_").trimStart('.').takeLast(120).ifBlank { "file" }
 
-  private fun newFile(context: Context, name: String): File =
+  internal fun newFile(context: Context, name: String): File =
     File(folder(context), UUID.randomUUID().toString()).apply { mkdirs() }.let { File(it, safeName(name)) }
 
   fun removeOld(context: Context, now: Long = System.currentTimeMillis()) {

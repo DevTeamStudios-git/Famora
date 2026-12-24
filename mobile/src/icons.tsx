@@ -42,6 +42,7 @@ export type IconName =
   | 'mic'
   | 'stop'
   | 'play'
+  | 'pause'
   | 'dot'
   | 'back'
   | 'plus'
@@ -85,6 +86,7 @@ const STROKE = 2;
 
 /** Newer icons are vector paths on the same 20×20 grid. */
 const PATHS: Partial<Record<IconName, string>> = {
+  pause: 'M7 5v10M13 5v10',
   back: 'M16.5 10h-13M9 4.5 3.5 10 9 15.5',
   plus: 'M10 4v12M4 10h12',
   'chevron-left': 'M12.5 4.5 7 10l5.5 5.5',

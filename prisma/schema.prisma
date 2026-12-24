@@ -1129,6 +1129,13 @@ model FileBlob {
   mimeType    String
   size        Int
   category    FileCategory @default(OTHER)
+  // How chat shows the file. Null for other uses and for older files.
+  durationMs  Int? // audio and video
+  width       Int? // images and video
+  height      Int?
+  pages       Int? // PDF
+  excerpt     String? // the first lines of a text file
+  posterPath  String? // preview picture of a video or PDF, in the same bucket
   createdAt   DateTime     @default(now())
 
   messageAttachments MessageAttachment[]
