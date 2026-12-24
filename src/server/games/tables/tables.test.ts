@@ -48,6 +48,7 @@ vi.mock("@/server/games/tables/engine", async () => {
 });
 
 import * as actions from "@/server/actions/game-tables";
+import { listBlockedPlayers, unblockPlayer } from "@/server/actions/game-players";
 import { findByCode, listInvitees } from "@/server/queries/game-tables";
 import { TOY_TURN_MS, createTestDb } from "@/server/games/tables/testing";
 import { AWAY_AFTER_MS, HOST_GONE_AFTER_MS } from "@/lib/games/table";
@@ -182,6 +183,106 @@ describe("lobby", () => {
     ok(await as(BEN, () => actions.leaveTable({ tableId: first })));
     ok(await as(CLEO, () => actions.leaveTable({ tableId: first })));
     expect(table(first).status).toBe("CANCELLED");
+  });
+});
+
+describe("names", () => {
+  const names = (view: { seats: { name: string }[] }) => view.seats.map((seat) => seat.name);
+
+  it("shows a chosen name to everyone, and who it is to the host alone", async () => {
+    m.db.data.familyMember[1].user.avatarUrl = "https://example.com/ben.png";
+    const { tableId } = ok(await as(ANA, () => actions.createTable({ game: "UNO" })));
+    const mine = ok(await as(BEN, () => actions.joinTable({ tableId, name: " Captain  Uno " })));
+    expect(names(mine)).toEqual(["Ana", "Captain Uno"]);
+    expect(mine.identities).toBeNull();
+    ok(await as(CLEO, () => actions.joinTable({ tableId })));
+    for (const who of [CLEO, DEV, MOD]) expect(JSON.stringify(ok(await sync(who, tableId)))).not.toMatch(/"Ben"|ben\.png/);
+    const host = ok(await sync(ANA, tableId));
+    expect(host.identities).toContainEqual({ seatId: host.seats[1].id, memberName: "Ben" });
+    // It stays with them, and can be seen by the host, once the game is on.
+    for (const who of [BEN, CLEO]) ok(await as(who, () => actions.setReady({ tableId, ready: true })));
+    const playing = ok(await as(ANA, () => actions.startTable({ tableId })));
+    expect(playing.identities).toContainEqual({ seatId: host.seats[1].id, memberName: "Ben" });
+    expect(await as(BEN, () => actions.setTableName({ tableId, name: "Other" }))).toMatchObject({ ok: false });
+  });
+
+  it("refuses names that belong to someone else", async () => {
+    const { tableId } = ok(await as(ANA, () => actions.createTable({ game: "UNO" })));
+    ok(await as(BEN, () => actions.joinTable({ tableId, name: "Captain" })));
+    ok(await as(CLEO, () => actions.joinTable({ tableId })));
+    const rename = (name: string) => as(CLEO, () => actions.setTableName({ tableId, name }));
+    for (const taken of ["CAPTAIN", "dev", "Ana"]) expect(await rename(taken)).toMatchObject({ ok: false });
+    expect(names(ok(await rename("Queen")))).toEqual(["Ana", "Captain", "Queen"]);
+    expect(names(ok(await rename("")))).toEqual(["Ana", "Captain", "Cleo"]);
+  });
+
+  it("does not give away a hidden member by refusing their name", async () => {
+    m.db.data.familyMember[3].internalRole = "HIDDEN_ADMIN";
+    const { tableId } = ok(await as(ANA, () => actions.createTable({ game: "UNO" })));
+    expect(names(ok(await as(BEN, () => actions.joinTable({ tableId, name: "Dev" }))))).toEqual(["Ana", "Dev"]);
+  });
+
+  it("hands out random names while the host wants them", async () => {
+    const tableId = await lobby();
+    const random = ok(await as(ANA, () => actions.updateTableSettings({ tableId, randomNames: true })));
+    expect(random.randomNames).toBe(true);
+    expect(names(random)).not.toContain("Ben");
+    expect(new Set(names(random)).size).toBe(2);
+    expect(await as(BEN, () => actions.setTableName({ tableId, name: "Captain" }))).toMatchObject({ ok: false });
+    expect(names(ok(await as(CLEO, () => actions.joinTable({ tableId, name: "Captain" }))))).not.toContain("Captain");
+    const plain = ok(await as(ANA, () => actions.updateTableSettings({ tableId, randomNames: false })));
+    expect(names(plain)).toEqual(["Ana", "Ben", "Cleo"]);
+  });
+
+  it("carries a chosen name into the rematch", async () => {
+    const { tableId } = ok(await as(ANA, () => actions.createTable({ game: "UNO" })));
+    ok(await as(BEN, () => actions.joinTable({ tableId, name: "Captain" })));
+    ok(await as(BEN, () => actions.setReady({ tableId, ready: true })));
+    ok(await as(ANA, () => actions.startTable({ tableId })));
+    ok(await as(BEN, () => actions.resignTable({ tableId })));
+    const next = ok(await as(ANA, () => actions.rematchTable({ tableId })));
+    ok(await as(BEN, () => actions.rematchTable({ tableId })));
+    expect(names(ok(await sync(ANA, next.tableId)))).toEqual(["Ana", "Captain"]);
+  });
+});
+
+describe("blocking", () => {
+  it("keeps someone out of all of the host's tables until unblocked", async () => {
+    const tableId = await lobby([ANA, BEN, CLEO]);
+    const seatId = ok(await sync(ANA, tableId)).seats[1].id;
+    ok(await as(ANA, () => actions.removeFromTable({ tableId, seatId, block: true })));
+    expect(ok(await as(ANA, listBlockedPlayers)).items).toEqual([{ memberId: BEN, name: "Ben" }]);
+    expect(ok(await as(CLEO, listBlockedPlayers)).items).toEqual([]);
+
+    const other = ok(await as(ANA, () => actions.createTable({ game: "UNO" })));
+    for (const id of [tableId, other.tableId]) {
+      expect(await as(BEN, () => actions.joinTable({ tableId: id }))).toMatchObject({ ok: false, reason: "BLOCKED" });
+      expect(await sync(BEN, id)).toMatchObject({ ok: false, reason: "BLOCKED" });
+    }
+    ok(await as(ANA, () => actions.inviteToTable({ tableId, memberIds: [BEN, DEV] })));
+    expect(m.db.data.gameInvitation.map((row: { memberId: string }) => row.memberId)).toEqual([DEV]);
+    expect(ok(await as(ANA, () => listInvitees({ tableId }))).items.map((person) => person.name)).not.toContain("Ben");
+
+    // Nor may they watch, though the rest of the family may.
+    ok(await as(ANA, () => actions.startTable({ tableId })));
+    expect(await sync(BEN, tableId)).toMatchObject({ ok: false, reason: "BLOCKED" });
+    expect(ok(await sync(DEV, tableId)).role).toBe("SPECTATOR");
+
+    // Someone else's table is not the host's business.
+    const theirs = ok(await as(CLEO, () => actions.createTable({ game: "UNO" })));
+    ok(await as(BEN, () => actions.joinTable({ tableId: theirs.tableId })));
+
+    ok(await as(CLEO, () => unblockPlayer({ memberId: BEN })));
+    expect(m.db.data.gameBlock).toHaveLength(1);
+    expect(ok(await as(ANA, () => unblockPlayer({ memberId: BEN }))).items).toEqual([]);
+    ok(await as(BEN, () => actions.joinTable({ tableId: other.tableId })));
+  });
+
+  it("ends a two-player game without a winner", async () => {
+    const view = await running();
+    const after = ok(await as(ANA, () => actions.removeFromTable({ tableId: view.tableId, seatId: view.seats[1].id, block: true })));
+    expect(after).toMatchObject({ status: "CANCELLED", result: null });
+    expect(m.db.data.gameState).toEqual([]);
   });
 });
 

@@ -12,6 +12,7 @@ import {
   answerSchema,
   createTableSchema,
   inviteSchema,
+  joinTableSchema,
   moveSchema,
   reactSchema,
   readySchema,
@@ -23,11 +24,15 @@ import { GameError, NO_PERMISSION, canModerateGames, requireGameAccess, type Gam
 import { dbNow, type Tx } from "@/server/games/db";
 import {
   MOVED_ON,
+  cancelTable,
   contextAt,
   inviteTo,
   lockedTable,
   openTable,
   playersFor,
+  renameEveryone,
+  renameSeat,
+  requireTable,
   retryOnClash,
   runTableAction,
   saveStep,
@@ -38,6 +43,7 @@ import {
   viewTable,
   viewerOf,
 } from "@/server/games/tables/core";
+import { blockPlayer } from "@/server/games/players";
 import { engineFor } from "@/server/games/tables/engine";
 import { loadState, publishTable, seated, type LoadedTable, type TakenSeat } from "@/server/games/tables/store";
 import { listInvitees } from "@/server/queries/game-tables";
@@ -105,8 +111,8 @@ export async function createTable(raw: unknown): Promise<GameResult<{ tableId: s
 export async function joinTable(raw: unknown): TableResult {
   return runTableAction(async () => {
     const access = await requireGameAccess("games.play", null);
-    const { tableId } = tableIdSchema.parse(raw);
-    const view = await change(access, tableId, (tx, table, now) => takeSeat(tx, access, table, now));
+    const { tableId, name } = joinTableSchema.parse(raw);
+    const view = await change(access, tableId, (tx, table, now) => takeSeat(tx, access, table, now, name));
     revalidatePath("/games");
     return view;
   });
@@ -158,6 +164,21 @@ export async function setReady(raw: unknown): TableResult {
   });
 }
 
+/** Another name for this game, or none for the family name. */
+export async function setTableName(raw: unknown): TableResult {
+  return runTableAction(async () => {
+    const access = await requireGameAccess("games.play", null);
+    const { tableId, name } = joinTableSchema.parse(raw);
+    return change(access, tableId, async (tx, table) => {
+      seatOf(table, access);
+      if (table.status !== "LOBBY") throw new GameError(tKey("Names are locked once the game starts."), undefined, "STARTED");
+      if (table.randomNames) throw new GameError(tKey("The host turned on random names for this game."));
+      await renameSeat(tx, access, table, name);
+      await updateTable(tx, table, {});
+    });
+  });
+}
+
 export async function updateTableSettings(raw: unknown): TableResult {
   return runTableAction(async () => {
     const access = await requireGameAccess("games.host", null);
@@ -171,8 +192,11 @@ export async function updateTableSettings(raw: unknown): TableResult {
       const settings = input.settings ? engineFor(table.game).parseSettings(input.settings) : null;
       // People said they were ready for the old rules.
       if (settings) await tx.gameSeat.updateMany({ where: { tableId: table.id }, data: { ready: false } });
+      const randomNames = input.randomNames ?? table.randomNames;
+      if (randomNames !== table.randomNames) await renameEveryone(tx, table, randomNames);
       await updateTable(tx, table, {
         maxSeats,
+        randomNames,
         allowSpectators: input.allowSpectators ?? table.allowSpectators,
         ...(settings ? { settings: settings as object } : {}),
       });
@@ -180,15 +204,23 @@ export async function updateTableSettings(raw: unknown): TableResult {
   });
 }
 
+/**
+ * The host takes someone off the table, before or during the game, and may
+ * keep them out of all their games from now on.
+ */
 export async function removeFromTable(raw: unknown): TableResult {
   return runTableAction(async () => {
     const access = await requireGameAccess("games.host", null);
-    const { tableId, seatId } = removeSeatSchema.parse(raw);
+    const { tableId, seatId, block } = removeSeatSchema.parse(raw);
     return change(access, tableId, async (tx, table, now) => {
+      if (table.hostMemberId !== access.memberId) throw new GameError(HOST_ONLY);
+      seatOf(table, access);
       const seat = seated(table).find((taken) => taken.id === seatId);
-      if (table.status === "ACTIVE") return removeWhilePlaying(tx, table, access, seat, now);
-      requireLobbyHost(table, access);
       if (!seat || seat.memberId === access.memberId) return;
+      // After the game there is nothing to leave, but blocking still works.
+      if (block) await blockPlayer(tx, access, seat.memberId);
+      if (table.status === "ACTIVE") return removeWhilePlaying(tx, table, access, seat, now);
+      if (table.status !== "LOBBY") return;
       await tx.gameSeat.update({
         where: { id: seat.id },
         data: { status: "REMOVED", seat: null, ready: false },
@@ -199,17 +231,21 @@ export async function removeFromTable(raw: unknown): TableResult {
   });
 }
 
-/** Takes out someone who keeps missing turns, if the game allows it. */
-async function removeWhilePlaying(tx: Tx, table: LoadedTable, access: GameAccess, seat: TakenSeat | undefined, now: Date) {
-  if (table.hostMemberId !== access.memberId) throw new GameError(HOST_ONLY);
-  // Already gone, or a deadline just passed: the answer shows what is true.
-  if (!seat || seat.memberId === access.memberId || (await settle(tx, table, now))) return;
+async function removeWhilePlaying(tx: Tx, before: LoadedTable, access: GameAccess, seat: TakenSeat, now: Date) {
+  let table = before;
+  if (await settle(tx, table, now)) {
+    table = await requireTable(tx, access, table.id);
+    if (table.status !== "ACTIVE") return;
+  }
   const engine = engineFor(table.game);
   const state = await loadState(tx, table.id);
-  if (!engine.mayRemove?.(state, seat.seat)) throw new GameError(tKey("This player can't be removed right now."));
+  const step = engine.leave(state, seat.seat, contextAt(now));
   await tx.gameSeat.update({ where: { id: seat.id }, data: { status: "REMOVED" }, select: { id: true } });
+  // Nobody wins by throwing the others out. Someone who stopped playing is
+  // another matter: that game was theirs to lose.
+  if (step.result && !engine.mayRemove?.(state, seat.seat)) return cancelTable(tx, table, now);
   const seats = table.seats.map((other) => (other.id === seat.id ? { ...other, status: "REMOVED" as const } : other));
-  await saveStep(tx, { ...table, seats }, engine.leave(state, seat.seat, contextAt(now)), now, { seat: seat.seat });
+  await saveStep(tx, { ...table, seats }, step, now, { seat: seat.seat });
 }
 
 export async function startTable(raw: unknown): TableResult {
@@ -387,14 +423,7 @@ export async function closeTable(raw: unknown): Promise<GameResult<{ tableId: st
       if (table.status !== "LOBBY" && table.status !== "ACTIVE") return;
       const ownLobby = table.hostMemberId === access.memberId && table.status === "LOBBY";
       if (!ownLobby && !canModerateGames(access)) throw new GameError(HOST_ONLY);
-      await tx.gameState.deleteMany({ where: { tableId } });
-      await updateTable(tx, table, {
-        status: "CANCELLED",
-        finishedAt: await dbNow(tx),
-        turnSeats: [],
-        deadlineAt: null,
-        rematchOfId: null,
-      });
+      await cancelTable(tx, table, await dbNow(tx));
       if (!ownLobby)
         await tx.auditLog.create({
           data: {
@@ -421,11 +450,14 @@ export async function rematchTable(raw: unknown): Promise<GameResult<{ tableId: 
       prisma.$transaction(async (tx) => {
         const table = await lockedTable(tx, access, tableId);
         if (table.status !== "FINISHED") throw new GameError(tKey("Finish this game first."));
-        const mine = table.seats.find((seat) => seat.memberId === access.memberId)?.seat ?? null;
+        const me = table.seats.find((seat) => seat.memberId === access.memberId);
+        const mine = me?.seat ?? null;
         if (mine === null) throw new GameError(NOT_SEATED);
+        // A chosen name comes along, unless the new table hands out names.
+        const name = me?.disguised && !table.randomNames ? me.displayName : null;
         if (table.rematch) {
           const open = await lockedTable(tx, access, table.rematch.id);
-          if (open.status === "LOBBY") await takeSeat(tx, access, open, await dbNow(tx));
+          if (open.status === "LOBBY") await takeSeat(tx, access, open, await dbNow(tx), name);
           return open.id;
         }
         if (!viewerOf(access).canHost) throw new GameError(NO_PERMISSION);
@@ -436,7 +468,9 @@ export async function rematchTable(raw: unknown): Promise<GameResult<{ tableId: 
           maxSeats: table.maxSeats,
           allowSpectators: table.allowSpectators,
           settings: engine.parseSettings(settings),
+          randomNames: table.randomNames,
           rematchOfId: table.id,
+          name,
         });
         // They just played together, so nobody new is revealed.
         const able = await playersFor(tx, access, { hidden: true });

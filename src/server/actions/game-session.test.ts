@@ -36,6 +36,7 @@ const m = vi.hoisted(() => {
     auditLog: { create: fn() },
     notification: { create: fn() },
     userNotificationPreference: { findFirst: fn() },
+    gameBlock: { upsert: fn(), findMany: fn() },
     playerAvatar: { findUnique: fn(), upsert: fn() },
   };
   const access = {
@@ -64,6 +65,9 @@ import {
   hostGameAction,
   hostSlideAction,
   joinGameSession,
+  removeGamePlayer,
+  renameInGame,
+  restoreGamePlayer,
   setLobbyLock,
   updateMyGameAvatar,
   rerollGameNamesAction,
@@ -74,6 +78,7 @@ import {
 import { DEFAULT_GAME_SETTINGS } from "@/lib/games/settings";
 import { DEFAULT_AVATAR, isValidAvatar, type AvatarConfig } from "@/lib/games/avatar";
 
+const PA = "00000000-0000-4000-8000-0000000000c1";
 const participantRow = (id: string, memberId: string, patch: Record<string, unknown> = {}) => ({
   id,
   memberId,
@@ -262,6 +267,98 @@ describe("joining", () => {
     as(HOST);
     const result = await joinGameSession({ code: "7KQ9MP" });
     expect(result).toEqual({ ok: true, data: { sessionId: SESSION, role: "HOST", reconnected: true } });
+  });
+});
+
+describe("choosing a name", () => {
+  const lobby = (patch: Record<string, unknown> = {}) =>
+    seed({ state: "LOBBY", currentIndex: -1, participants: [participantRow("pb", BOB, { gameName: "Captain" })], ...patch });
+  const FAMILY_NAMES = [[ALICE, "Alice"], [BOB, "Bob"], [HOST, "Grandma"]].map(([id, displayName]) => ({ id, user: { displayName } }));
+  beforeEach(() => m.db.familyMember.findMany.mockResolvedValue(FAMILY_NAMES));
+
+  it("joins under a cleaned-up name of their own", async () => {
+    lobby();
+    expect(await joinGameSession({ code: "7KQ9MP", name: "  Night \u200b  Owl " })).toMatchObject({ ok: true });
+    expect(m.db.quizParticipant.create.mock.calls[0][0].data).toMatchObject({ gameName: "Night Owl", displayNameSnapshot: "Alice" });
+  });
+
+  it.each([
+    ["captain", /already uses/],
+    ["GRANDMA", /already uses/],
+    ["x", /2 to 20/],
+    ["a".repeat(21), /2 to 20/],
+    ["!!!", /letter or number/],
+  ])("refuses %s", async (name, message) => {
+    lobby();
+    const result = await joinGameSession({ code: "7KQ9MP", name });
+    expect(result).toMatchObject({ ok: false });
+    if (!result.ok) expect(result.error).toMatch(message);
+    expect(m.db.quizParticipant.create).not.toHaveBeenCalled();
+  });
+
+  it("does not disguise someone who types their own name", async () => {
+    lobby();
+    await joinGameSession({ code: "7KQ9MP", name: "alice" });
+    expect(m.db.quizParticipant.create.mock.calls[0][0].data.gameName).toBeNull();
+  });
+
+  it("ignores the wish when the host turned on random names", async () => {
+    lobby({ settings: { ...DEFAULT_GAME_SETTINGS, nameMode: "RANDOM" } });
+    await joinGameSession({ code: "7KQ9MP", name: "Night Owl" });
+    expect(m.db.quizParticipant.create.mock.calls[0][0].data.gameName).not.toBe("Night Owl");
+  });
+
+  it("changes in the lobby only, and not with random names", async () => {
+    const players = [participantRow("pa", ALICE)];
+    lobby({ participants: players });
+    expect(await renameInGame({ sessionId: SESSION, name: "Night Owl" })).toMatchObject({ ok: true });
+    expect(m.db.quizParticipant.update).toHaveBeenCalledWith({ where: { id: "pa" }, data: { gameName: "Night Owl" } });
+    m.db.quizParticipant.update.mockClear();
+    lobby({ participants: players, settings: { ...DEFAULT_GAME_SETTINGS, nameMode: "RANDOM" } });
+    expect(await renameInGame({ sessionId: SESSION, name: "Night Owl" })).toMatchObject({ ok: false });
+    seed();
+    expect(await renameInGame({ sessionId: SESSION, name: "Night Owl" })).toMatchObject({ ok: false });
+    expect(m.db.quizParticipant.update).not.toHaveBeenCalled();
+  });
+});
+
+describe("taking players out", () => {
+  it("is for the host alone", async () => {
+    as(BOB);
+    expect(await removeGamePlayer({ sessionId: SESSION, participantId: PA })).toMatchObject({ ok: false });
+    as(BOB, { "games.moderate": true, "games.host": true });
+    expect(await removeGamePlayer({ sessionId: SESSION, participantId: PA })).toMatchObject({ ok: false });
+    expect(m.db.quizParticipant.update).not.toHaveBeenCalled();
+  });
+
+  it("works during play, and blocks only when asked", async () => {
+    seed({ participants: [participantRow(PA, ALICE), participantRow("pb", BOB)] });
+    as(HOST);
+    expect(await removeGamePlayer({ sessionId: SESSION, participantId: PA })).toMatchObject({ ok: true });
+    expect(m.db.quizParticipant.update).toHaveBeenCalledWith({
+      where: { id: PA },
+      data: expect.objectContaining({ status: "LEFT", removedAt: m.state.now }),
+    });
+    expect(m.db.gameBlock.upsert).not.toHaveBeenCalled();
+    await removeGamePlayer({ sessionId: SESSION, participantId: PA, block: true });
+    expect(m.db.gameBlock.upsert.mock.calls[0][0].create).toEqual({ hostMemberId: HOST, memberId: ALICE });
+  });
+
+  it("keeps them out until the host lets them back in", async () => {
+    seed({ participants: [participantRow(PA, ALICE, { status: "LEFT", removedAt: new Date() })] });
+    expect(await joinGameSession({ code: "7KQ9MP" })).toMatchObject({ ok: false, reason: "REMOVED" });
+    expect(await checkGameCode({ code: "7KQ9MP" })).toEqual({ ok: true, data: { status: "removed", game: null } });
+    expect(await syncGameSession({ sessionId: SESSION })).toMatchObject({ ok: false, reason: "REMOVED" });
+    as(HOST);
+    expect(await restoreGamePlayer({ sessionId: SESSION, participantId: PA })).toMatchObject({ ok: true });
+    expect(m.db.quizParticipant.updateMany).toHaveBeenCalledWith({ where: { id: PA, sessionId: SESSION }, data: { removedAt: null } });
+  });
+
+  it("keeps a blocked player out of the host's games", async () => {
+    seed({ state: "LOBBY", currentIndex: -1, participants: [], host: { user: { displayName: "Host" }, blockedPlayers: [{ memberId: ALICE }] } });
+    expect(await joinGameSession({ code: "7KQ9MP" })).toMatchObject({ ok: false, reason: "BLOCKED" });
+    expect(await checkGameCode({ code: "7KQ9MP" })).toEqual({ ok: true, data: { status: "blocked", game: null } });
+    expect(m.db.quizParticipant.create).not.toHaveBeenCalled();
   });
 });
 

@@ -139,18 +139,28 @@ describe("UNO at a table", () => {
     said.mockRestore();
   });
 
-  it("the host may remove a player after three missed turns", async () => {
+  it("the host may take a player out at any time, and the others play on", async () => {
     const view = await start({ timer: 30 });
     const ben = view.seats[1].id;
     const remove = (seatId: string) => as(ANA, () => actions.removeFromTable({ tableId: view.tableId, seatId }));
-    expect(await remove(ben)).toMatchObject({ ok: false, error: "This player can't be removed right now." });
-    saved().missed[1] = 3;
     expect(await as(CLEO, () => actions.removeFromTable({ tableId: view.tableId, seatId: ben }))).toMatchObject({ ok: false });
     const after = ok(await remove(ben));
     expect(uno(after).order).toEqual([0, 2]);
     expect(after.seats[1]).toMatchObject({ left: true });
-    expect((await sync(BEN, view.tableId)).role).toBe("SPECTATOR");
+    // Out means out: not even as a spectator.
+    expect(await as(BEN, () => actions.syncTable({ tableId: view.tableId }))).toMatchObject({ ok: false, reason: "REMOVED" });
     expect(Object.values(saved().hands).flat().length + saved().draw.length + saved().discard.length).toBe(108);
+    // The last opponent leaves nobody to beat, so nobody wins.
+    expect(ok(await remove(view.seats[2].id))).toMatchObject({ status: "CANCELLED", result: null });
+    expect(m.db.data.gameState).toEqual([]);
+  });
+
+  it("the host still wins against someone who stopped playing", async () => {
+    const view = await start({ timer: 30 });
+    ok(await as(ANA, () => actions.removeFromTable({ tableId: view.tableId, seatId: view.seats[1].id })));
+    saved().missed[2] = 3;
+    const after = ok(await as(ANA, () => actions.removeFromTable({ tableId: view.tableId, seatId: view.seats[2].id })));
+    expect(after).toMatchObject({ status: "FINISHED", result: { winners: [0] } });
   });
 
   it("the host may skip a player who is away when no timer runs", async () => {

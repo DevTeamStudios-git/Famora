@@ -7,6 +7,7 @@ import {
   Check,
   Copy,
   Dices,
+  EyeOff,
   Expand,
   Globe2,
   Pause,
@@ -43,9 +44,18 @@ import { formatJoinCode } from "@/lib/games/codes";
 import { QUIZ_LANGUAGES } from "@/lib/games/constants";
 import type { HostView } from "@/lib/games/projections";
 import { cn } from "@/lib/utils";
-import { hostGameAction, hostSlideAction, rerollGameNamesAction, setLobbyLock, takeOverGameHost } from "@/server/actions/game-session";
+import {
+  hostGameAction,
+  hostSlideAction,
+  removeGamePlayer,
+  rerollGameNamesAction,
+  restoreGamePlayer,
+  setLobbyLock,
+  takeOverGameHost,
+} from "@/server/actions/game-session";
 import { QuizAvatar } from "@/components/games/avatar/quiz-avatar";
 import type { PlayerCard } from "@/lib/games/projections";
+import { ManagePlayers } from "@/components/games/players/manage-players";
 import { JoinQr } from "@/components/games/live/join-qr";
 import { SettingsPanel } from "@/components/games/live/settings-panel";
 import { playCue, unlockAudio } from "@/components/games/live/sounds";
@@ -203,6 +213,13 @@ function Lobby({
   const language = QUIZ_LANGUAGES.find((l) => l.code === view.settings.language)?.nativeLabel ?? view.settings.language;
   const identities = new Map(view.identities.map((i) => [i.participantId, i.memberName]));
   const random = view.settings.nameMode === "RANDOM";
+  const [revealed, setRevealed] = useState(false);
+  const disguised = view.players.some((p) => identities.get(p.participantId) !== p.name);
+  /** Shown only on request: this screen is often the one everybody looks at. */
+  const realName = (p: PlayerCard) => {
+    const name = identities.get(p.participantId);
+    return revealed && name !== p.name ? name : undefined;
+  };
 
   const copy = async () => {
     try {
@@ -274,6 +291,12 @@ function Lobby({
               <Button variant="outline" size="sm" onClick={onReroll} disabled={pending || view.playerCount === 0}>
                 <Dices aria-hidden /> {" "}{t("Re-roll names")}</Button>
             ) : null}
+            {disguised ? (
+              <Button variant="outline" size="sm" aria-pressed={revealed} onClick={() => setRevealed(!revealed)}>
+                {revealed ? <EyeOff aria-hidden /> : <Eye aria-hidden />} {revealed ? t("Hide real names") : t("Show real names")}
+              </Button>
+            ) : null}
+            {canControl ? <Players view={view} onChanged={onLockChanged} /> : null}
             {canControl ? (
               <Button variant="outline" size="sm" onClick={onSettings}>
                 <Settings2 aria-hidden /> {" "}{t("Settings")}</Button>
@@ -284,20 +307,20 @@ function Lobby({
           {view.playerCount === 0
             ? t("Waiting for players to join…")
             : random
-              ? t("Players see only their game names. You can see who is who.")
-              : t("Players appear with their Famora names.")}
+              ? t("Players see only their game names. Only you can see who is who.")
+              : t("Players use their Famora name or one they choose.")}
         </p>
         {view.players.length ? (
           view.lobby.avatarsEnabled ? (
             <ul className="grid grid-cols-3 gap-2 min-[480px]:grid-cols-4 sm:grid-cols-5 lg:grid-cols-3 xl:grid-cols-4">
               {view.players.map((p) => (
-                <AvatarTile key={p.participantId} player={p} subtitle={random ? identities.get(p.participantId) : undefined} />
+                <AvatarTile key={p.participantId} player={p} subtitle={realName(p)} />
               ))}
             </ul>
           ) : (
             <ul className="grid gap-2 sm:grid-cols-2">
               {view.players.map((p) => (
-                <PlayerChip key={p.participantId} player={p} subtitle={random ? identities.get(p.participantId) : t("Ready")} />
+                <PlayerChip key={p.participantId} player={p} subtitle={realName(p) ?? t("Ready")} />
               ))}
             </ul>
           )
@@ -363,6 +386,37 @@ function LobbyLockToggle({ view, onChanged }: { view: HostView; onChanged: (view
       {locked ? t("Locked") : t("Open")}
       <span className="sr-only">{locked ? t("Unlock the lobby") : t("Lock the lobby")}</span>
     </Button>
+  );
+}
+
+/** The host sees who is who, and may take people out or let them back in. */
+function Players({ view, onChanged }: { view: HostView; onChanged: (view: HostView) => void }) {
+  const t = useT();
+  const [busy, setBusy] = useState(false);
+  const real = new Map(view.identities.map((player) => [player.participantId, player.memberName]));
+  const run = async (action: () => ReturnType<typeof removeGamePlayer>) => {
+    setBusy(true);
+    try {
+      const result = await action();
+      if (!result.ok) toast.error(t(result.error));
+      else if (result.data.role === "HOST") onChanged(result.data);
+      return result.ok;
+    } catch {
+      toast.error(t("Couldn't reach Famora. Check your connection and try again."));
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <ManagePlayers
+      small
+      players={view.players.map((p) => ({ id: p.participantId, name: p.name, realName: real.get(p.participantId) ?? p.name }))}
+      removed={view.removed.map((p) => ({ id: p.participantId, name: p.memberName }))}
+      busy={busy}
+      onRemove={(participantId, block) => run(() => removeGamePlayer({ sessionId: view.sessionId, participantId, block }))}
+      onRestore={(participantId) => run(() => restoreGamePlayer({ sessionId: view.sessionId, participantId }))}
+    />
   );
 }
 
@@ -521,6 +575,7 @@ function Gameplay({
             <Button variant="ghost" onClick={onEnd} disabled={pending}>
               <Square aria-hidden /> {" "}{t("End game")}</Button>
             <LobbyLockToggle view={view} onChanged={onLockChanged} />
+            <Players view={view} onChanged={onLockChanged} />
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {autoNext && !view.timing.pausedAt && view.state !== "QUESTION_ACTIVE" ? (

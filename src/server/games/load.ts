@@ -4,6 +4,7 @@ import "server-only";
 // builders (views.ts) expect. Every query is scoped by family.
 
 import type { Tx } from "@/server/games/db";
+import { hostBlocks } from "@/server/games/host-blocks";
 import type { LoadedQuestion, LoadedSession } from "@/server/games/views";
 
 type Db = Pick<Tx, "quizSession" | "quizSessionQuestion">;
@@ -27,6 +28,7 @@ const participantSelect = {
   previousRank: true,
   status: true,
   lastSeenAt: true,
+  removedAt: true,
 } as const;
 
 const questionInclude = {
@@ -53,14 +55,14 @@ export async function loadSession(
   const row = await db.quizSession.findFirst({
     where: { id: sessionId, familyId },
     include: {
-      host: { select: { user: { select: { displayName: true } } } },
+      host: { select: { user: { select: { displayName: true } }, ...hostBlocks.select } },
       participants: { orderBy: { joinedAt: "asc" }, select: participantSelect },
       questions: { orderBy: { position: "asc" }, select: { type: true, content: true, timeLimitSeconds: true } },
     },
   });
   if (!row) return null;
   const { host, questions, ...session } = row;
-  return { ...session, slides: questions, hostName: host?.user.displayName ?? "Host" };
+  return { ...session, slides: questions, hostName: host?.user.displayName ?? "Host", host: { blockedPlayers: host?.blockedPlayers ?? [] } };
 }
 
 export async function loadQuestion(

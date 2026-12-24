@@ -12,6 +12,7 @@ import { sortForHub, tKey, type EnterTarget, type GameHome, type HubTable, type 
 import { tableIdSchema } from "@/lib/validation/game-tables";
 import { GameError, canModerateGames, isGameEnabled, requireGameAccess, type GameAccess, type GameResult } from "@/server/games/access";
 import { TABLE_NOT_FOUND, playersFor, requireTable, runTableAction, syncTableIn } from "@/server/games/tables/core";
+import { isBlockedBy } from "@/server/games/host-blocks";
 import { engineFor, playableTableGames } from "@/server/games/tables/engine";
 import { seated } from "@/server/games/tables/store";
 import { listMyActiveGames } from "@/server/queries/games";
@@ -76,6 +77,9 @@ export async function getHub(): Promise<HubView> {
   const tableGames = playableTableGames().filter((game) => on.includes(game));
   const canPlay = hasPermission(access.membership, "games.play");
 
+  const notBlocked = { NOT: { host: { blockedPlayers: { some: { memberId: access.memberId } } } } };
+  const moderator = canModerateGames(access);
+
   const [quizzes, tables, invitations, watch] = await Promise.all([
     on.includes("QUIZORA") ? listMyActiveGames() : [],
     myTables(access, tableGames),
@@ -84,7 +88,7 @@ export async function getHub(): Promise<HubView> {
           where: {
             memberId: access.memberId,
             status: "PENDING",
-            table: { familyId: access.familyId, status: "LOBBY", game: { in: tableGames } },
+            table: { familyId: access.familyId, status: "LOBBY", game: { in: tableGames }, ...notBlocked },
           },
           orderBy: { createdAt: "desc" },
           take: 10,
@@ -100,10 +104,10 @@ export async function getHub(): Promise<HubView> {
             familyId: access.familyId,
             game: { in: tableGames },
             // Moderators also find closed tables here, to end a stuck one.
-            ...(canModerateGames(access)
+            ...(moderator
               ? { status: { in: ["LOBBY", "ACTIVE"] } }
-              : { status: "ACTIVE", allowSpectators: true }),
-            seats: { none: { memberId: access.memberId, status: "SEATED" } },
+              : { status: "ACTIVE", allowSpectators: true, ...notBlocked }),
+            seats: { none: { memberId: access.memberId, status: { in: moderator ? ["SEATED"] : ["SEATED", "REMOVED"] } } },
           },
           orderBy: { updatedAt: "desc" },
           take: 6,
@@ -177,7 +181,7 @@ export async function listInvitees(raw: unknown): Promise<GameResult<{ items: In
       const table = await requireTable(tx, access, tableId);
       if (table.hostMemberId !== access.memberId) throw new GameError(TABLE_NOT_FOUND, undefined, "NOT_FOUND");
       const members = await playersFor(tx, access);
-      const items = members.map((member): Invitee => ({
+      const items = members.filter((member) => !isBlockedBy(table.host, member.id)).map((member): Invitee => ({
         memberId: member.id,
         name: member.user.displayName,
         avatar: parseAvatar(member.playerAvatar?.config),

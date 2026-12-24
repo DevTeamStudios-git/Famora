@@ -35,6 +35,8 @@ export async function recipientsOf(
     /** Never told about their own action; left out when time decided. */
     actorUserId?: string;
     memberIds?: string[];
+    /** Left out, whoever else is told. */
+    exceptMemberIds?: string[];
     permission?: PermissionKey | null;
   },
 ) {
@@ -44,6 +46,7 @@ export async function recipientsOf(
       status: "ACTIVE",
       ...(input.actorUserId ? { userId: { not: input.actorUserId } } : {}),
       ...(input.memberIds ? { id: { in: input.memberIds } } : {}),
+      ...(input.exceptMemberIds?.length ? { NOT: { id: { in: input.exceptMemberIds } } } : {}),
     },
     select: {
       id: true,
@@ -147,6 +150,7 @@ export async function notifyFamily(
     familyId: string;
     actorUserId?: string;
     memberIds?: string[];
+    exceptMemberIds?: string[];
     category: NotifyCategory;
     /** From NOTIFICATION_TYPES. */
     type: string;

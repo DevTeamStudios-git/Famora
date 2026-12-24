@@ -122,6 +122,9 @@ import {
 import {
   createGameSession,
   joinGameSession,
+  removeGamePlayer,
+  renameInGame,
+  restoreGamePlayer,
   syncGameSession,
   updateGameSettings,
   rerollGameNamesAction,
@@ -155,6 +158,7 @@ import { getShared, listDeletedShared, listShared, listSharedAudience, searchSha
 import { SharedError } from "@/server/shared/access";
 import { tKey } from "@/lib/games/builder/limits";
 import type { VideoContent } from "@/lib/games/builder/slides";
+import { unblockPlayer } from "@/server/actions/game-players";
 import { GameError, type GameResult } from "@/server/games/access";
 import { TABLE_ACTION, mobileTableAction, mobileTables } from "@/server/games/tables/mobile";
 
@@ -688,6 +692,18 @@ async function handle(request: NextRequest, context: Context) {
               break;
             case "game-session-leave":
               result = await leaveGameSession({ sessionId: target || data.sessionId });
+              break;
+            case "game-session-name":
+              result = await renameInGame({ sessionId: target, name: data.name });
+              break;
+            case "game-session-remove":
+              result = await removeGamePlayer({ sessionId: target, participantId: data.participantId, block: data.block });
+              break;
+            case "game-session-restore":
+              result = await restoreGamePlayer({ sessionId: target, participantId: data.participantId });
+              break;
+            case "game-player-unblock":
+              result = await unblockPlayer({ memberId: target });
               break;
             case "game-avatar-save":
               result = await saveMyAvatar({ avatar: data.avatar });

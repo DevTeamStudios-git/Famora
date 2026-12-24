@@ -147,6 +147,13 @@ pnpm test:android:auth       # needs a debug build and a running emulator
 - **Member status, order of release:** apply `20261225090000_member_status` and
   `supabase/migrations/20261225090100_member_status_server_only.sql`, then
   deploy. The app can follow later: an older one simply shows no statuses.
+- **Game names and blocks, order of release:** apply
+  `20261226090000_game_names_and_blocks` and
+  `supabase/migrations/20261226090100_game_blocks_server_only.sql`, then deploy.
+  Without them every game page fails. The app can follow later.
+- **Who is behind a game name:** only the host gets `identities`. A chosen or
+  random name comes without photo or saved character, and its results stay off
+  the family leaderboard, since either would give the player away.
 - **Reading a status:** only through `src/server/status.ts`. Members who are
   offline, stopped sharing or must stay hidden are left out of the answer, so
   the reasons look the same. Never send the reason, and never use Realtime

@@ -16,20 +16,23 @@ import {
   removeFromTable,
   resignTable,
   setReady,
+  setTableName,
   skipAwayPlayer,
   startTable,
   syncTable,
   updateTableSettings,
 } from "@/server/actions/game-tables";
+import { listBlockedPlayers } from "@/server/actions/game-players";
 import type { GameResult } from "@/server/games/access";
 import { TABLE_GAMES } from "@/lib/games/table";
 import { getGameHistory } from "@/server/queries/game-history";
 import { findByCode, getGameHome, getHub, listInvitees } from "@/server/queries/game-tables";
 
-/** GET games/hub, games/home/{game}, games/tables/{id}, games/invitees/{id}, games/enter/{code},
+/** GET games/hub, games/blocked, games/home/{game}, games/tables/{id}, games/invitees/{id}, games/enter/{code},
  *  games/history/{game or ALL}/{before}. */
 export async function mobileTables(path: readonly string[]): Promise<GameResult<unknown> | null> {
   const [target, id, before] = path;
+  if (target === "blocked") return listBlockedPlayers();
   if (target === "hub") return { ok: true, data: await getHub() };
   if (!id) return null;
   if (target === "home") {
@@ -49,6 +52,7 @@ const ACTIONS: Record<string, (input: unknown) => Promise<GameResult<unknown>>> 
   answer: answerInvitation,
   invite: inviteToTable,
   ready: setReady,
+  name: setTableName,
   settings: updateTableSettings,
   remove: removeFromTable,
   start: startTable,

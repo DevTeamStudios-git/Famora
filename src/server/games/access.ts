@@ -19,7 +19,7 @@ import type { PublishIssue } from "@/lib/validation/games";
 export type GameAccess = Extract<AccessState, { status: "authorized" }>;
 
 /** Stable codes for failures an app shows its own screen for. */
-export type GameErrorReason = "LOCKED" | "FULL" | "STARTED" | "FINISHED" | "NOT_FOUND" | "STALE";
+export type GameErrorReason = "LOCKED" | "FULL" | "STARTED" | "FINISHED" | "NOT_FOUND" | "STALE" | "REMOVED" | "BLOCKED";
 
 export type GameResult<T = void> =
   | { ok: true; data: T }

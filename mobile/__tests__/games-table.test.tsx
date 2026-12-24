@@ -91,6 +91,8 @@ const table = (extra: Partial<TableView> = {}): TableView => ({
   invited: false,
   maxSeats: 2,
   allowSpectators: true,
+  randomNames: false,
+  identities: null,
   settings: {},
   seats: [seat(0), seat(1)],
   invitations: [],
@@ -159,6 +161,16 @@ describe('Playroom hub', () => {
     expect(navigate).toHaveBeenCalledWith({ name: 'game-table', id: 'new' });
     await press(view, 'game-quizora');
     expect(navigate).toHaveBeenLastCalledWith({ name: 'game-quizora' });
+  });
+
+  test('a host can unblock someone', async () => {
+    mockApi.mockImplementation(async path => (path === 'games/blocked' ? { items: [{ memberId: 'b', name: 'Ben' }] } : hub()));
+    const view = await mount(<PlayroomHub navigate={jest.fn()} />);
+    await press(view, 'games-blocked');
+    mockGameAction.mockResolvedValue({ items: [] });
+    await press(view, 'unblock-b');
+    expect(mockGameAction).toHaveBeenCalledWith('game-player-unblock', 'b');
+    expect(texts(view)).toContain("You haven't blocked anyone.");
   });
 
   test('puts games waiting for you first and answers invitations', async () => {
@@ -258,8 +270,72 @@ describe('Table screen', () => {
     expect(button(view, 'table-leave')).toBeUndefined();
     mockGameAction.mockResolvedValue(table({ stateVersion: 4, isHost: false }));
     await press(view, 'table-join');
-    expect(mockGameAction).toHaveBeenCalledWith('game-table-join', 't1', {});
+    expect(mockGameAction).toHaveBeenCalledWith('game-table-join', 't1', { name: '' });
     expect(button(view, 'table-ready')).toBeDefined();
+  });
+
+  const type = (view: View, id: string, value: string) =>
+    ReactTestRenderer.act(async () =>
+      view.root.findAll(node => node.props.testID === id && node.props.onChangeText)[0].props.onChangeText(value),
+    );
+
+  test('a player may choose a name, unless names are random', async () => {
+    const visitor: Partial<TableView> = { role: 'VISITOR', seat: null, isHost: false, code: null, canClose: false, seats: [seat(1, { isHost: true })] };
+    mockApi.mockResolvedValue(table({ ...visitor, randomNames: true }));
+    let view = await mount(screen());
+    expect(texts(view)).toContain('Everyone gets a random name at this table.');
+    expect(view.root.findAll(node => node.props.testID === 'player-name')).toHaveLength(0);
+    await ReactTestRenderer.act(async () => view.unmount());
+
+    mockApi.mockResolvedValue(table(visitor));
+    view = await mount(screen());
+    await type(view, 'player-name', 'Captain');
+    mockGameAction.mockResolvedValue(table({ stateVersion: 4, isHost: false }));
+    await press(view, 'table-join');
+    expect(mockGameAction).toHaveBeenLastCalledWith('game-table-join', 't1', { name: 'Captain' });
+
+    await press(view, 'change-name');
+    await type(view, 'player-name', 'Queen');
+    mockGameAction.mockResolvedValue(table({ stateVersion: 5, isHost: false }));
+    await press(view, 'save-name');
+    expect(mockGameAction).toHaveBeenLastCalledWith('game-table-name', 't1', { name: 'Queen' });
+    expect(button(view, 'save-name')).toBeUndefined();
+  });
+
+  test('the host sees who is who on request, and can block during play', async () => {
+    const playing = table({
+      status: 'ACTIVE',
+      turnSeats: [1],
+      seats: [seat(0), seat(1, { name: 'Captain' })],
+      identities: [{ seatId: 'seat0', memberName: 'Ada' }, { seatId: 'seat1', memberName: 'Ben' }],
+    });
+    mockApi.mockImplementation(async path => (path === 'games/blocked' ? { items: [] } : playing));
+    const ask = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    const view = await mount(screen());
+    await press(view, 'manage-players');
+    expect(texts(view)).not.toContain('Ben');
+    await press(view, 'show-names');
+    expect(texts(view)).toContain('Ben');
+    await press(view, 'block-seat1');
+    expect(mockGameAction).not.toHaveBeenCalled();
+    expect(ask.mock.calls[0][1]).toBe('With one player left, the game ends without a winner.');
+    mockGameAction.mockResolvedValue({ ...playing, stateVersion: 4, status: 'CANCELLED', turnSeats: [] });
+    await ReactTestRenderer.act(async () => ask.mock.calls[0][2]![1].onPress!());
+    expect(mockGameAction).toHaveBeenCalledWith('game-table-remove', 't1', { seatId: 'seat1', block: true });
+    expect(texts(view)).toContain('This table was closed');
+  });
+
+  test('someone taken off the table sees why, not the old game', async () => {
+    mockApi.mockResolvedValue(table({ isHost: false }));
+    const back = jest.fn();
+    const view = await mount(screen(jest.fn(), back));
+    mockApi.mockRejectedValue(new MockApiError('The host took you off this table.', 400, 'REMOVED'));
+    await ReactTestRenderer.act(async () => {
+      mockSignal({ stateVersion: 4 });
+      await jest.advanceTimersByTimeAsync(200);
+    });
+    expect(texts(view)).toContain('The host took you off this table.');
+    expect(button(view, 'table-leave')).toBeUndefined();
   });
 });
 

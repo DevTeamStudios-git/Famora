@@ -3,12 +3,14 @@ import "server-only";
 // The steps every table game shares: opening a table, seating people, saving
 // what an engine decided, and settling a deadline that has passed.
 
-import type { Prisma } from "@/generated/prisma/client";
+import { Prisma } from "@/generated/prisma/client";
 import { hasPermission } from "@/lib/authorization/authorization";
 import { visibleMemberFilter } from "@/lib/authorization/roles";
 import { generateJoinCode } from "@/lib/games/codes";
 import { AWAY_AFTER_MS, HEARTBEAT_MS, freeSeat, hostIsGone, nextHost, tKey, type TableGame, type TableView } from "@/lib/games/table";
-import { secureRandomInt } from "@/lib/games/random";
+import { randomAvatar } from "@/lib/games/avatar";
+import { drawGameName } from "@/lib/games/names";
+import { secureRandomInt, secureRandomSource } from "@/lib/games/random";
 import { GAME_NAMES } from "@/lib/games/game-catalog";
 import { NOTIFICATION_TYPES } from "@/lib/realtime/registry";
 import {
@@ -24,12 +26,15 @@ import {
 import { dbNow, type Tx } from "@/server/games/db";
 import { engineFor, type EngineContext, type Step } from "@/server/games/tables/engine";
 import { loadState, loadTable, lockTable, publishTable, saveState, seated, type LoadedTable } from "@/server/games/tables/store";
-import { buildTableView, isInvited, roleAt, type TableViewer } from "@/server/games/tables/views";
+import { isBlockedBy } from "@/server/games/host-blocks";
+import { BLOCKED, chosenName } from "@/server/games/players";
+import { buildTableView, isInvited, keptOut, roleAt, type TableViewer } from "@/server/games/tables/views";
 import { notifyStep, readTableNotifications, tableLink } from "@/server/games/tables/notify";
 import { notifyFamily } from "@/server/notifications";
 
 export const TABLE_NOT_FOUND = tKey("This table could not be found.");
 export const MOVED_ON = tKey("The game moved on. Your screen has been refreshed.");
+const TAKEN_OFF = tKey("The host took you off this table. Ask for a new invitation.");
 const MAX_OPEN_TABLES = 10;
 
 /**
@@ -80,8 +85,14 @@ export async function viewTable(tx: Tx, access: GameAccess, tableId: string, now
   // Nobody else's request even loads the hidden state.
   const state = started && (role === "PLAYER" || role === "SPECTATOR") ? await loadState(tx, tableId) : null;
   const view = buildTableView({ table, state, engine: state === null ? null : engineFor(table.game), viewer, now });
+  if (!view) refuseKeptOut(table, access.memberId);
   if (!view) throw new GameError(tKey("This table isn't open to spectators."), undefined, "STARTED");
   return view;
+}
+
+function refuseKeptOut(table: LoadedTable, memberId: string) {
+  const why = keptOut(table, memberId);
+  if (why) throw new GameError(why === "BLOCKED" ? BLOCKED : TAKEN_OFF, undefined, why);
 }
 
 /** Saves a change to the table itself and tells everyone to look again. */
@@ -211,7 +222,7 @@ export async function playersFor(tx: Pick<Tx, "familyMember">, access: GameAcces
 /** Asks people to the table. Anyone already asked or seated is left alone. */
 export async function inviteTo(tx: Tx, access: GameAccess, table: LoadedTable, memberIds: string[]): Promise<number> {
   const fresh = memberIds.filter(
-    (id) => !isInvited(table, id) && !seated(table).some((seat) => seat.memberId === id),
+    (id) => !isBlockedBy(table.host, id) && !isInvited(table, id) && !seated(table).some((seat) => seat.memberId === id),
   );
   if (!fresh.length) return 0;
   for (const memberId of fresh)
@@ -221,6 +232,7 @@ export async function inviteTo(tx: Tx, access: GameAccess, table: LoadedTable, m
       update: { status: "PENDING", invitedByMemberId: access.memberId, answeredAt: null },
       select: { id: true },
     });
+  // The host's own name: a made-up one would leave people guessing who asks.
   const me = seated(table).find((seat) => seat.memberId === access.memberId);
   await notifyFamily(tx, {
     familyId: access.familyId,
@@ -229,39 +241,98 @@ export async function inviteTo(tx: Tx, access: GameAccess, table: LoadedTable, m
     category: "games",
     type: NOTIFICATION_TYPES.GAME_SESSION_INVITATION,
     text: (t) => ({
-      title: t("{name} invites you to play {game}", { name: me?.displayName ?? "", game: t(GAME_NAMES[table.game]) }),
+      title: t("{name} invites you to play {game}", { name: me?.member.user.displayName ?? "", game: t(GAME_NAMES[table.game]) }),
     }),
     link: tableLink(table.id),
   });
   return fresh.length;
 }
 
+/** The names in use at the table, except one player's own. */
+function otherNames(table: LoadedTable, memberId: string): string[] {
+  return seated(table).filter((seat) => seat.memberId !== memberId).map((seat) => seat.displayName);
+}
+
+/**
+ * How players look at the table. A made-up or chosen name comes with a random
+ * character and no photo, since the usual ones would give the player away.
+ */
+export async function identitiesFor(
+  tx: Tx,
+  familyId: string,
+  /** The name each member goes by, or null for their family name. */
+  names: ReadonlyMap<string, string | null>,
+) {
+  const members = await tx.familyMember.findMany({
+    where: { id: { in: [...names.keys()] }, familyId, status: "ACTIVE" },
+    select: { id: true, user: { select: { displayName: true, avatarUrl: true } }, playerAvatar: { select: { config: true } } },
+  });
+  return new Map(
+    members.map((member) => {
+      const name = names.get(member.id);
+      const config = name ? randomAvatar(secureRandomSource()) : member.playerAvatar?.config;
+      return [
+        member.id,
+        {
+          displayName: (name || member.user.displayName).slice(0, 120),
+          disguised: !!name,
+          avatarPath: name ? null : member.user.avatarUrl,
+          avatarConfig: config ? (config as Prisma.InputJsonObject) : Prisma.DbNull,
+        },
+      ];
+    }),
+  );
+}
+
+/** Gives everyone at the table a made-up name, or their family name back. */
+export async function renameEveryone(tx: Tx, table: LoadedTable, random: boolean): Promise<void> {
+  const names = new Map<string, string | null>();
+  const used: string[] = [];
+  for (const seat of seated(table)) {
+    if (random) used.push(drawGameName(used, secureRandomSource()));
+    names.set(seat.memberId, random ? used[used.length - 1] : null);
+  }
+  const looks = await identitiesFor(tx, table.familyId, names);
+  for (const seat of seated(table)) {
+    const data = looks.get(seat.memberId);
+    if (data) await tx.gameSeat.update({ where: { id: seat.id }, data, select: { id: true } });
+  }
+}
+
+/** The caller plays under another name, or their own again. Lobby only. */
+export async function renameSeat(tx: Tx, access: GameAccess, table: LoadedTable, wanted: string | null): Promise<void> {
+  const name = await chosenName(tx, access, wanted, otherNames(table, access.memberId));
+  const look = (await identitiesFor(tx, access.familyId, new Map([[access.memberId, name]]))).get(access.memberId);
+  await tx.gameSeat.update({
+    where: { tableId_memberId: { tableId: table.id, memberId: access.memberId } },
+    data: look ?? {},
+    select: { id: true },
+  });
+}
+
 /** Gives the caller the lowest free seat. Call with the table locked. */
-export async function takeSeat(tx: Tx, access: GameAccess, table: LoadedTable, now: Date): Promise<void> {
+export async function takeSeat(
+  tx: Tx,
+  access: GameAccess,
+  table: LoadedTable,
+  now: Date,
+  /** The name they chose, if any. */
+  wanted: string | null = null,
+): Promise<void> {
   if (seated(table).some((seat) => seat.memberId === access.memberId)) return;
   if (table.status === "ACTIVE") throw new GameError(tKey("This game has already started."), undefined, "STARTED");
   if (table.status !== "LOBBY") throw new GameError(tKey("This game is over."), undefined, "FINISHED");
-  const before = table.seats.find((seat) => seat.memberId === access.memberId);
-  if (before?.status === "REMOVED" && !isInvited(table, access.memberId))
-    throw new GameError(tKey("The host took you off this table. Ask for a new invitation."), undefined, "LOCKED");
+  refuseKeptOut(table, access.memberId);
   const seat = freeSeat(seated(table), table.maxSeats);
   if (seat === null) throw new GameError(tKey("This table is full."), undefined, "FULL");
 
-  const member = await tx.familyMember.findFirst({
-    where: { id: access.memberId, familyId: access.familyId, status: "ACTIVE" },
-    select: { user: { select: { displayName: true, avatarUrl: true } }, playerAvatar: { select: { config: true } } },
-  });
-  if (!member) throw new GameError("Your family membership is not active.");
-  const data = {
-    seat,
-    status: "SEATED" as const,
-    ready: false,
-    displayName: member.user.displayName.slice(0, 120),
-    avatarPath: member.user.avatarUrl,
-    ...(member.playerAvatar?.config ? { avatarConfig: member.playerAvatar.config as Prisma.InputJsonObject } : {}),
-    joinedAt: now,
-    lastSeenAt: now,
-  };
+  const others = otherNames(table, access.memberId);
+  const name = table.randomNames
+    ? drawGameName(others, secureRandomSource())
+    : await chosenName(tx, access, wanted, others);
+  const look = (await identitiesFor(tx, access.familyId, new Map([[access.memberId, name]]))).get(access.memberId);
+  if (!look) throw new GameError("Your family membership is not active.");
+  const data = { ...look, seat, status: "SEATED" as const, ready: false, joinedAt: now, lastSeenAt: now };
   await tx.gameSeat.upsert({
     where: { tableId_memberId: { tableId: table.id, memberId: access.memberId } },
     create: { tableId: table.id, memberId: access.memberId, ...data },
@@ -274,6 +345,18 @@ export async function takeSeat(tx: Tx, access: GameAccess, table: LoadedTable, n
   });
   await readTableNotifications(tx, access, table.id, now);
   await updateTable(tx, table, table.hostMemberId ? {} : { hostMemberId: access.memberId });
+}
+
+/** Ends a table without a winner and throws its hidden cards away. */
+export async function cancelTable(tx: Tx, table: LoadedTable, now: Date): Promise<void> {
+  await tx.gameState.deleteMany({ where: { tableId: table.id } });
+  await updateTable(tx, table, {
+    status: "CANCELLED",
+    finishedAt: now,
+    turnSeats: [],
+    deadlineAt: null,
+    rematchOfId: null,
+  });
 }
 
 async function newCode(tx: Tx): Promise<string> {
@@ -298,7 +381,10 @@ export async function openTable(
     maxSeats: number;
     allowSpectators: boolean;
     settings: Record<string, unknown>;
+    randomNames?: boolean;
     rematchOfId?: string;
+    /** The name the host plays under, if not their own. */
+    name?: string | null;
   },
 ): Promise<LoadedTable> {
   const open = await tx.gameTable.count({
@@ -315,11 +401,12 @@ export async function openTable(
       maxSeats: input.maxSeats,
       allowSpectators: input.allowSpectators,
       settings: input.settings as Prisma.InputJsonObject,
+      randomNames: input.randomNames ?? false,
       rematchOfId: input.rematchOfId,
     },
     select: { id: true },
   });
-  await takeSeat(tx, access, await requireTable(tx, access, id), await dbNow(tx));
+  await takeSeat(tx, access, await requireTable(tx, access, id), await dbNow(tx), input.name);
   return requireTable(tx, access, id);
 }
 
