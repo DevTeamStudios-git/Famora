@@ -2960,6 +2960,7 @@
   "Could not save your status. Please try again.": "Could not save your status. Please try again.",
   "Your status": "Your status",
   "Your family sees it next to your name.": "Your family sees it next to your name.",
+  "Other members always see you as offline. Only Hidden Admins can see this status.": "Other members always see you as offline. Only Hidden Admins can see this status.",
   "Other members always see you as offline. Only you can see this status.": "Other members always see you as offline. Only you can see this status.",
   "Availability": "Availability",
   "Change emoji {emoji}": "Change emoji {emoji}",

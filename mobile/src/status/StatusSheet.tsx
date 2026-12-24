@@ -89,7 +89,9 @@ export function StatusSheet({ me: current, onClose }: { me: MyStatus; onClose: (
       <AppText role="secondary" tone="muted">
         {current.shared
           ? t('Your family sees it next to your name.')
-          : t('Other members always see you as offline. Only you can see this status.')}
+          : current.hiddenAdmins
+            ? t('Other members always see you as offline. Only Hidden Admins can see this status.')
+            : t('Other members always see you as offline. Only you can see this status.')}
       </AppText>
       <View style={{ marginHorizontal: -space.lg }}>
         {STATUS_MODES.map(option => (

@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const setMyStatus = vi.hoisted(() => vi.fn());
@@ -146,6 +146,8 @@ describe("choosing a status", () => {
   });
 
   it("says so when others cannot see it", () => {
-    expect(open({ shared: false }).getByText(/always see you as offline/)).toBeInTheDocument();
+    expect(open({ shared: false }).getByText(/Only you can see this status/)).toBeInTheDocument();
+    cleanup();
+    expect(open({ shared: false, hiddenAdmins: true }).getByText(/Only Hidden Admins can see this status/)).toBeInTheDocument();
   });
 });

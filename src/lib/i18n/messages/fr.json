@@ -3038,6 +3038,7 @@
   "Could not save your status. Please try again.": "Impossible d'enregistrer votre statut. Veuillez réessayer.",
   "Your status": "Votre statut",
   "Your family sees it next to your name.": "Votre famille le voit à côté de votre nom.",
+  "Other members always see you as offline. Only Hidden Admins can see this status.": "Les autres membres vous voient toujours hors ligne. Seuls les administrateurs cachés peuvent voir ce statut.",
   "Other members always see you as offline. Only you can see this status.": "Les autres membres vous voient toujours hors ligne. Vous seul pouvez voir ce statut.",
   "Availability": "Disponibilité",
   "Change emoji {emoji}": "Changer l'emoji {emoji}",

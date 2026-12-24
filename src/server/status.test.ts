@@ -80,20 +80,30 @@ it("shows who is around to the whole family", async () => {
   expect((await readStatuses(as("ben"))).members).toEqual({});
 });
 
-it("never gives away a Hidden Admin, not even to another one or by a signal", async () => {
+it("shows a Hidden Admin only to another one, and never by a signal", async () => {
   const me = await on("hidden");
-  expect(me.me).toMatchObject({ state: "ONLINE", shared: false });
+  expect(me.me).toMatchObject({ state: "ONLINE", shared: false, hiddenAdmins: true });
   expect(await choose("hidden", { mode: "DND", message: "secret" })).toMatchObject({ ok: true });
   await sharingChanged(as("hidden"));
   await forgetDevice(as("hidden"), install(1));
   await on("hidden");
-  for (const viewer of ["ana", "ben", "hidden2"]) {
+  for (const viewer of ["ana", "ben"]) {
     const seen = await readStatuses(as(viewer));
     expect(seen.members).toEqual({});
     expect(JSON.stringify(seen)).not.toMatch(/hidden|HIDDEN|secret/);
   }
-  // Their own card, which only they get, tells how they really are.
-  expect((await readStatuses(as("hidden"))).members).toEqual({ hidden: { state: "DND", emoji: null, message: "secret" } });
+  const real = { hidden: { state: "DND", emoji: null, message: "secret" } };
+  expect((await readStatuses(as("hidden2"))).members).toEqual(real);
+  expect((await readStatuses(as("hidden"))).members).toEqual(real);
+  // The role counts as it is now, not as it was when they signed in.
+  const before = as("hidden2");
+  m.members.find((row) => row.id === "hidden2").role = "MEMBER";
+  expect((await readStatuses(before)).members).toEqual({});
+  m.members.find((row) => row.id === "hidden2").role = "HIDDEN_ADMIN";
+  // One who turned sharing off is hidden from the others too, not from themselves.
+  m.members.find((row) => row.id === "hidden").settings = { appearanceJson: { privacy: { shareStatus: false } } };
+  expect((await readStatuses(as("hidden2"))).members).toEqual({});
+  expect((await readStatuses(as("hidden"))).members).toEqual(real);
   expect(m.signals).toEqual([]);
   expect(mayShareTyping(as("hidden"), {})).toBe(false);
   expect(mayShareTyping(as("ana"), {})).toBe(true);
@@ -108,6 +118,7 @@ it("answers the same for a Hidden Admin, sharing turned off and offline", async 
   await choose("ana", { message: "Private" });
   expect(JSON.stringify((await readStatuses(as("ben"))).members)).toBe(offline);
   expect((await readStatuses(as("ana"))).me).toMatchObject({ state: "BUSY", message: "Private", shared: false });
+  expect((await readStatuses(as("ana"))).me).not.toHaveProperty("hiddenAdmins");
   expect(m.signals).toEqual([]);
 });
 

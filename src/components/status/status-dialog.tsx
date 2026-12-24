@@ -110,7 +110,9 @@ function StatusForm({ me: current, close }: { me: MyStatus; close: () => void })
         <DialogDescription>
           {current.shared
             ? t("Your family sees it next to your name.")
-            : t("Other members always see you as offline. Only you can see this status.")}
+            : current.hiddenAdmins
+              ? t("Other members always see you as offline. Only Hidden Admins can see this status.")
+              : t("Other members always see you as offline. Only you can see this status.")}
         </DialogDescription>
       </DialogHeader>
       <fieldset>
