@@ -17,6 +17,7 @@ import type { TypingPayload } from "@/lib/realtime/channels";
 import { EmptyState } from "@/components/core/empty-state";
 import { MessageItem } from "@/components/chat/message-item";
 import { MessageComposer } from "@/components/chat/message-composer";
+import { draftKey } from "@/components/chat/use-draft";
 import { cn } from "@/lib/utils";
 import type { ChatMessage } from "@/server/queries/chat";
 import {
@@ -572,6 +573,8 @@ export function ChatRoom({
       ) : null}
 
       <MessageComposer
+        key={conversationId}
+        draftStorageKey={draftKey(viewer.memberId, conversationId)}
         enterToSend={enterToSend}
         disabled={!permissions.canSend}
         people={people}
