@@ -72,7 +72,7 @@ class NativeServicesTest {
     // Emulators hide the on-screen keyboard when the computer has one.
     device.executeShellCommand("settings put secure show_ime_with_hard_keyboard 1")
     device.pressHome()
-    // The first launch asks about update notifications, which would cover the app.
+    // The tests of notifications need them allowed.
     if (Build.VERSION.SDK_INT >= 33) {
       ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand("pm grant ${context.packageName} android.permission.POST_NOTIFICATIONS")).use { it.readBytes() }
     }

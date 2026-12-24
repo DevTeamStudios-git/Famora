@@ -66,6 +66,17 @@ jobs:
           fi
           printf '%s' "$FAMORA_RELEASE_STORE_BASE64" | base64 --decode > "$RUNNER_TEMP/famora-release.keystore"
 
+      # Not secret, but it names the family's project, and this repository is public.
+      - name: Add the Firebase configuration
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ -z "$GOOGLE_SERVICES_JSON" ]; then
+            echo "::warning::Missing secret GOOGLE_SERVICES_JSON: this release gets no notifications while Famora is closed."
+          else
+            printf '%s' "$GOOGLE_SERVICES_JSON" > mobile/android/app/google-services.json
+          fi
+
       - name: Install mobile dependencies
         run: npm ci
         working-directory: mobile

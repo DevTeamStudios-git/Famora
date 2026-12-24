@@ -1,11 +1,15 @@
 import "server-only";
+import { randomUUID } from "node:crypto";
 import type { Prisma } from "@/generated/prisma/client";
 import { hasPermission } from "@/lib/authorization/authorization";
 import type { PermissionKey } from "@/lib/authorization/permissions";
 import { normalizeLocale, type Locale } from "@/lib/i18n/config";
 import { translatorFor } from "@/lib/i18n/server";
 import type { Translator } from "@/lib/i18n/types";
-import { type Category, CHAT_LEVELS, type ChatLevel } from "@/lib/notifications/settings";
+import { type Category, PUSH_STARTS_OFF } from "@/lib/notifications/settings";
+import { choicesOf } from "@/server/notification-choices";
+import { pushReady } from "@/server/push/fcm";
+import { queueClear, queueNotifications } from "@/server/push/outbox";
 
 // Every notification is written here, in the transaction of the event it is
 // about. Each person gets it in their own language, and only while they are an
@@ -53,50 +57,65 @@ export async function recipientsOf(
       userId: true,
       internalRole: true,
       grants: { select: { permission: true, granted: true } },
-      user: { select: { language: true, settings: { select: { notificationsJson: true } } } },
+      user: {
+        select: {
+          language: true,
+          settings: { select: { notificationsJson: true } },
+          devices: { where: { pushToken: { not: null } }, select: { id: true }, take: 1 },
+        },
+      },
     },
   });
-  const allowed = members.filter(
-    (member) =>
-      !input.permission ||
-      hasPermission(
-        {
-          internalRole: member.internalRole,
-          grants: Object.fromEntries(member.grants.map((grant) => [grant.permission, grant.granted])),
-          membershipActive: true,
-        },
-        input.permission,
-      ),
-  );
+  const may = (member: (typeof members)[number], permission: PermissionKey) =>
+    hasPermission(
+      {
+        internalRole: member.internalRole,
+        grants: Object.fromEntries(member.grants.map((grant) => [grant.permission, grant.granted])),
+        membershipActive: true,
+      },
+      permission,
+    );
+  const allowed = members.filter((member) => !input.permission || may(member, input.permission));
   if (!allowed.length) return [];
-  const off = await tx.userNotificationPreference.findMany({
+  const chosen = await tx.userNotificationPreference.findMany({
     where: {
       familyId: input.familyId,
       userId: { in: allowed.map((member) => member.userId) },
-      channel: "IN_APP",
-      enabled: false,
+      channel: { in: ["IN_APP", "PUSH"] },
     },
-    select: { userId: true, category: true },
+    select: { userId: true, category: true, channel: true, enabled: true },
   });
-  return allowed.map((member) => ({
-    memberId: member.id,
-    userId: member.userId,
-    locale: normalizeLocale(member.user.language),
-    chat: chatLevel(member.user.settings?.notificationsJson),
-    wants: (category: NotifyCategory) =>
-      category === "security" || !off.some((row) => row.userId === member.userId && row.category === category),
-  }));
+  return allowed.map((member) => {
+    const choices = choicesOf(member.user.settings?.notificationsJson);
+    // Whether anything can reach a phone of theirs at all.
+    const reachable = pushReady() && member.user.devices.length > 0 && may(member, "notifications.read");
+    const on = (channel: "IN_APP" | "PUSH", category: Category, otherwise: boolean) =>
+      chosen.find((row) => row.userId === member.userId && row.channel === channel && row.category === category)?.enabled ??
+      otherwise;
+    return {
+      memberId: member.id,
+      userId: member.userId,
+      locale: normalizeLocale(member.user.language),
+      chat: choices.chat,
+      pushChat: reachable && choices.push ? choices.pushChat : ("none" as const),
+      /** Where they want to hear of it. */
+      channels: (category: NotifyCategory): Channels =>
+        category === "security"
+          ? { inApp: true, push: reachable }
+          : {
+              inApp: on("IN_APP", category, true),
+              push: reachable && choices.push && on("PUSH", category, !PUSH_STARTS_OFF.includes(category)),
+            },
+    };
+  });
 }
+export type Channels = { inApp: boolean; push: boolean };
 export type Recipient = Awaited<ReturnType<typeof recipientsOf>>[number];
-
-export function chatLevel(json: unknown): ChatLevel {
-  const saved = (json as { chat?: unknown } | null | undefined)?.chat;
-  return CHAT_LEVELS.find((level) => level === saved) ?? "mentions";
-}
 
 export type NotificationText = (t: Translator, locale: Locale) => { title: string; body?: string };
 export type Draft = {
   to: Recipient;
+  channels: Channels;
   type: string;
   text: NotificationText;
   link: string;
@@ -105,7 +124,8 @@ export type Draft = {
   data?: Record<string, string>;
 };
 
-export async function writeNotifications(tx: Tx, familyId: string, drafts: Draft[]) {
+export async function writeNotifications(tx: Tx, familyId: string, all: Draft[]) {
+  const drafts = all.filter(({ channels }) => channels.inApp || channels.push);
   if (!drafts.length) return;
   const keys = [...new Set(drafts.flatMap((draft) => draft.groupKey ?? []))];
   const replaced = keys.length
@@ -121,22 +141,24 @@ export async function writeNotifications(tx: Tx, familyId: string, drafts: Draft
     : [];
   const gone = replaced.filter((row) => drafts.some((draft) => draft.to.userId === row.userId && draft.groupKey === row.groupKey));
   if (gone.length) await tx.notification.deleteMany({ where: { id: { in: gone.map((row) => row.id) } } });
-  await tx.notification.createMany({
-    data: drafts.map(({ to, type, text, link, groupKey, data }) => {
-      const count = gone
-        .filter((row) => groupKey && row.userId === to.userId && row.groupKey === groupKey)
-        .reduce((sum, row) => sum + countOf(row.data), 1);
-      return {
-        familyId,
-        userId: to.userId,
-        type,
-        ...text(translatorFor(to.locale), to.locale),
-        link,
-        groupKey,
-        data: { ...data, count },
-      };
-    }),
+  const rows = drafts.map(({ to, channels, type, text, link, groupKey, data }) => {
+    const count = gone
+      .filter((row) => groupKey && row.userId === to.userId && row.groupKey === groupKey)
+      .reduce((sum, row) => sum + countOf(row.data), 1);
+    return {
+      id: randomUUID(),
+      familyId,
+      userId: to.userId,
+      type,
+      ...text(translatorFor(to.locale), to.locale),
+      link,
+      groupKey,
+      data: { ...data, count },
+      pushOnly: !channels.inApp,
+    };
   });
+  await tx.notification.createMany({ data: rows });
+  await queueNotifications(tx, "show", rows.filter((_, index) => drafts[index].channels.push));
 }
 
 export const countOf = (data: unknown) => {
@@ -166,18 +188,41 @@ export async function notifyFamily(
   await writeNotifications(
     tx,
     input.familyId,
-    people
-      .filter((to) => to.wants(input.category))
-      .map((to) => ({
-        to,
-        type: input.type,
-        text: input.text,
-        link: input.link,
-        ...(input.replaceUnread ? { groupKey: `${input.type}:${input.link}` } : {}),
-      })),
+    people.map((to) => ({
+      to,
+      channels: to.channels(input.category),
+      type: input.type,
+      text: input.text,
+      link: input.link,
+      ...(input.replaceUnread ? { groupKey: `${input.type}:${input.link}` } : {}),
+    })),
   );
 }
 
+const unreadOf = async (tx: Tx, where: Prisma.NotificationWhereInput) =>
+  pushReady()
+    ? tx.notification.findMany({ where: { AND: [where, { readAt: null }] }, select: { id: true, userId: true, familyId: true, groupKey: true } })
+    : [];
+
+/** Deletes notifications, also from the phones that show them. */
+export async function takeBack(tx: Tx, where: Prisma.NotificationWhereInput) {
+  const shown = await unreadOf(tx, where);
+  await tx.notification.deleteMany({ where });
+  await queueClear(tx, shown);
+}
+
+/** Marks as read what still isn't. Every phone of the member stops showing it. */
+export async function markRead(tx: Tx, where: Prisma.NotificationWhereInput, now = new Date()) {
+  const shown = await unreadOf(tx, where);
+  await tx.notification.updateMany({ where: { ...where, readAt: null }, data: { readAt: now } });
+  await queueClear(tx, shown);
+}
+
+/** Changes the words of notifications, also where a phone shows them. */
+export async function reword(tx: Tx, where: Prisma.NotificationWhereInput, body: string | null) {
+  await tx.notification.updateMany({ where, data: { body } });
+  await queueNotifications(tx, "update", await unreadOf(tx, where));
+}
+
 /** Takes back what was said about something that is gone. */
-export const forgetNotifications = (tx: Tx, familyId: string, link: string) =>
-  tx.notification.deleteMany({ where: { familyId, link } });
+export const forgetNotifications = (tx: Tx, familyId: string, link: string) => takeBack(tx, { familyId, link });

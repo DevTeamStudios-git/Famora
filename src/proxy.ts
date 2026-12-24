@@ -16,6 +16,8 @@ export async function proxy(request: NextRequest) {
   }
   // Native API routes validate bearer tokens themselves and return JSON 401s.
   if (request.nextUrl.pathname.startsWith("/api/mobile")) return response;
+  // Called by the database's timer, which proves itself with a secret.
+  if (request.nextUrl.pathname === "/api/jobs/push") return response;
 
   // When the callback URL isn't in Supabase's redirect allow list, Supabase
   // sends the sign-in code to the Site URL ("/", which then becomes /login)

@@ -1,7 +1,7 @@
 import "server-only";
 import type { CalendarEvent, Prisma } from "@/generated/prisma/client";
 import { NOTIFICATION_TYPES } from "@/lib/realtime/registry";
-import { forgetNotifications, notifyFamily } from "@/server/notifications";
+import { forgetNotifications, notifyFamily, takeBack } from "@/server/notifications";
 
 // Notifications about events, for whoever can see the event: the whole family,
 // or for a private one its creator and the people invited to it.
@@ -51,12 +51,10 @@ export async function eventChanged(tx: Tx, actor: Actor, before: CalendarEvent, 
   const people = audience(event);
   if (people)
     // Whoever can't see the event any more shouldn't keep its title either.
-    await tx.notification.deleteMany({
-      where: {
-        familyId: event.familyId,
-        link: linkTo(event.id),
-        user: { memberships: { none: { familyId: event.familyId, id: { in: people } } } },
-      },
+    await takeBack(tx, {
+      familyId: event.familyId,
+      link: linkTo(event.id),
+      user: { memberships: { none: { familyId: event.familyId, id: { in: people } } } },
     });
   if (over(event)) return;
   const added = before.visibility === "PRIVATE" && people ? people.filter((id) => !invited.has(id) && id !== before.createdByMemberId) : [];

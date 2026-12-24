@@ -1,5 +1,5 @@
 import React from 'react';
-import { AppState, FlatList, Text } from 'react-native';
+import { Alert, AppState, FlatList, PermissionsAndroid, Platform, Text } from 'react-native';
 import ReactTestRenderer, { act } from 'react-test-renderer';
 import { Composer } from '../src/conversation/Composer';
 import { MessageList } from '../src/conversation/MessageList';
@@ -11,6 +11,7 @@ import { NotificationBanner } from '../src/notifications/NotificationBanner';
 import { NotificationProvider } from '../src/notifications/NotificationProvider';
 import { NotificationSettingsScreen } from '../src/notifications/NotificationSettings';
 import { NotificationsScreen } from '../src/notifications/NotificationsScreen';
+import { checkIn, leavePhone, openedNotification } from '../src/notifications/phone';
 
 const mockAction = jest.fn();
 const mockApi = jest.fn();
@@ -34,7 +35,26 @@ jest.mock('../src/client', () => ({
   useAction: () => mockAction,
   useResource: (path: string) => ({ data: mockData[path], error: '', loading: false, refresh: mockRefresh }),
 }));
-jest.mock('../src/native', () => ({ startRecording: jest.fn(), stopRecording: jest.fn() }));
+const mockStored: Record<string, string> = { 'famora.install': 'install-1' };
+const mockPhone = {
+  current: { supported: false, allowed: true, sound: true, vibrate: true, user: null as string | null },
+};
+const mockSettings = jest.fn(async () => {});
+jest.mock('../src/native', () => ({
+  startRecording: jest.fn(),
+  stopRecording: jest.fn(),
+  secureStorage: {
+    getItem: async (key: string) => mockStored[key] ?? null,
+    setItem: async (key: string, value: string) => void (mockStored[key] = value),
+    removeItem: async (key: string) => void delete mockStored[key],
+  },
+  pushNative: {
+    state: async () => mockPhone.current,
+    save: async (user: string | null, sound: boolean, vibrate: boolean) =>
+      void (mockPhone.current = { ...mockPhone.current, user, sound, vibrate }),
+    openSettings: () => mockSettings(),
+  },
+}));
 jest.mock('react-native-safe-area-context', () => ({
   ...jest.requireActual('react-native-safe-area-context/jest/mock').default,
   SafeAreaView: jest.requireActual('react-native').View,
@@ -179,6 +199,110 @@ test('settings send one change at a time', async () => {
   expect(sent()![3].quiet).toMatchObject({ enabled: true, days: [1, 2, 3, 4, 5, 6], timeZone: expect.any(String) });
   await press('unmute-c1');
   expect(sent()).toEqual(['notification-mute', 'c1']);
+});
+
+describe('this phone', () => {
+  const all = { dms: true, reactions: false, events: true, tasks: true, announcements: true, polls: true, shared: true, files: false, games: true };
+  const actions = () => mockAction.mock.calls.map(([name, , value, data]) => [name, value ?? data?.renew]);
+  const version = Object.getOwnPropertyDescriptor(Platform, 'Version');
+  const os = Platform.OS;
+  beforeEach(() => {
+    Platform.OS = 'android';
+    Object.defineProperty(Platform, 'Version', { configurable: true, get: () => 34 });
+    mockPhone.current = { supported: true, allowed: false, sound: true, vibrate: true, user: null };
+    delete mockStored['famora.push.again'];
+    mockAction.mockReset().mockResolvedValue({ on: true });
+    mockData['notification-settings'] = {
+      chat: 'mentions',
+      categories: all,
+      push: { available: true, enabled: true, chat: 'mentions', categories: all, lockScreen: 'sender' },
+      devices: [{ id: 'd1', installId: 'other', name: 'Google Pixel 7', lastSeen: null, push: true }],
+      quiet: DEFAULT_QUIET,
+      muted: [],
+    };
+  });
+  afterEach(() => {
+    Platform.OS = os;
+    Object.defineProperty(Platform, 'Version', version!);
+    jest.restoreAllMocks();
+  });
+  const answer = (button: number) =>
+    jest.spyOn(Alert, 'alert').mockImplementation((_title, _text, buttons) => buttons![button].onPress!());
+
+  test('explains before Android asks, and only once turned on', async () => {
+    const ask = jest.spyOn(PermissionsAndroid, 'request').mockResolvedValue('granted');
+    const alert = answer(0);
+    await render(<NotificationSettingsScreen />);
+    expect(ask).not.toHaveBeenCalled();
+    await press('phone-push');
+    expect(alert).toHaveBeenCalledTimes(1);
+    expect(ask).not.toHaveBeenCalled();
+    expect(mockAction).not.toHaveBeenCalled();
+    answer(1);
+    await press('phone-push');
+    await settle(10);
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(actions()).toEqual([['notification-phone-on', false]]);
+    expect(mockPhone.current.user).toBe('u1');
+  });
+  test('a refusal leads to the settings of the phone', async () => {
+    jest.spyOn(PermissionsAndroid, 'request').mockResolvedValue('never_ask_again');
+    answer(1);
+    await render(<NotificationSettingsScreen />);
+    expect(byId('phone-allow')).toBeUndefined();
+    await press('phone-push');
+    await settle(10);
+    await press('phone-allow');
+    expect(mockSettings).toHaveBeenCalled();
+    expect(byId('phone-test')).toBeUndefined();
+  });
+  test('has a test, its own choices, and goes dark before the server hears of it', async () => {
+    mockPhone.current = { ...mockPhone.current, allowed: true, user: 'u1' };
+    await render(<NotificationSettingsScreen />);
+    await press('phone-test');
+    expect(actions()).toEqual([['notification-test', 'install-1']]);
+    await press('phone-sound');
+    expect(mockPhone.current).toMatchObject({ sound: false, vibrate: true, user: 'u1' });
+    await press('push-polls');
+    expect(mockAction).toHaveBeenLastCalledWith('notification-settings', undefined, undefined, { category: 'polls', enabled: false, channel: 'PUSH' });
+    await press('device-remove-d1');
+    expect(mockAction).toHaveBeenLastCalledWith('notification-device-remove', 'd1');
+    mockAction.mockRejectedValue(new Error('offline'));
+    jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    await press('phone-push');
+    expect(mockPhone.current.user).toBeNull();
+  });
+  test('says nothing of phones without Firebase or with an older server', async () => {
+    mockPhone.current.supported = false;
+    await render(<NotificationSettingsScreen />);
+    expect(byId('phone-push')).toBeUndefined();
+    expect(byId('push-enabled')).toBeDefined();
+    delete (mockData['notification-settings'] as Record<string, unknown>).push;
+    await render(<NotificationSettingsScreen />);
+    expect(byId('push-enabled')).toBeUndefined();
+  });
+  test('signing out silences it, and only the same member gets it back', async () => {
+    mockPhone.current = { ...mockPhone.current, allowed: true, user: 'u1' };
+    await leavePhone();
+    expect(mockPhone.current.user).toBeNull();
+    await checkIn('u2', mockAction);
+    expect(mockAction).not.toHaveBeenCalled();
+    await checkIn('u1', mockAction);
+    expect(actions()).toEqual([['notification-phone-on', false]]);
+    expect(mockPhone.current.user).toBe('u1');
+    // Removed on another device: the next check-in turns it off here too.
+    mockAction.mockResolvedValue({ on: false });
+    await checkIn('u1', mockAction);
+    expect(actions()[1]).toEqual(['notification-phone-on', true]);
+    expect(mockPhone.current.user).toBeNull();
+  });
+  test('a tap only opens screens of the app', () => {
+    const open_ = (link: string) => openedNotification(`famora://open?link=${encodeURIComponent(link)}&id=n1&at=1`);
+    expect(open_('/dms?conversation=c1&message=m1')).toEqual({ link: '/dms?conversation=c1&message=m1', id: 'n1' });
+    expect(open_('https://example.test')).toBeNull();
+    expect(openedNotification('famora://auth/callback?code=1')).toBeNull();
+    expect(openedNotification(null)).toBeNull();
+  });
 });
 
 test('a conversation can be muted for a while', async () => {

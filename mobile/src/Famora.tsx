@@ -31,6 +31,7 @@ import { MembersScreen, navigatePath, SearchScreen } from './resources';
 import { useNotifications } from './notifications/context';
 import { NotificationBanner } from './notifications/NotificationBanner';
 import { NotificationsScreen } from './notifications/NotificationsScreen';
+import { useOpened } from './notifications/useOpened';
 import { SettingsScreen } from './settings';
 import type { Route } from './types';
 import { ChessHome } from './games/chess/ChessHome';
@@ -73,7 +74,8 @@ export default function Famora() {
     [route],
   );
   const myState = useStatuses().statuses?.me.state;
-  const { unread } = useNotifications();
+  const { unread, read } = useNotifications();
+  const { opened, done } = useOpened();
   // Buttons that belong to the open screen, like the chat filter.
   const [own, setOwn] = useState<{ route: Route; actions: BarAction[] } | null>(null);
   const onActions = useCallback(
@@ -121,6 +123,16 @@ export default function Famora() {
   useEffect(() => {
     setStack([{ name: 'home' }]);
   }, [session?.user.id]);
+  const ready = !!session;
+  useEffect(() => {
+    // A tapped notification waits for the session, and comes after the reset above.
+    if (!opened || !ready) return;
+    done();
+    if (opened.id && opened.id !== 'test') void read({ id: opened.id }).catch(() => {});
+    guarded(() => navigatePath(opened.link, navigate));
+    // The rest only uses refs and state setters, so old ones still work.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [opened, ready]);
   useEffect(() => {
     const listener = BackHandler.addEventListener('hardwareBackPress', () => {
       // Closing the family search leaves its screen; a list only stops searching.

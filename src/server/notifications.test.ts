@@ -1,11 +1,12 @@
 // Who hears of what, in which language. The database is a small in-memory
 // stand-in; the rules are the real ones.
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Row = Record<string, any>;
 const m = vi.hoisted(() => ({ tables: {} as Record<string, Row[]>, db: {} as Row, access: {} as Row }));
 vi.mock("server-only", () => ({}));
+vi.mock("@/server/push/deliver", () => ({ deliverPushes: async () => {} }));
 vi.mock("@/lib/prisma/client", () => ({ prisma: m.db }));
 vi.mock("@/server/conversation-access", () => ({
   conversationAccess: async (id: string) => {
@@ -17,7 +18,7 @@ vi.mock("@/server/conversation-access", () => ({
 
 import { messageDeleted, messageEdited, mentionable, notifyMessage, notifyReaction, reactionRemoved } from "@/server/chat-notifications";
 import { eventAdded, eventCancelled, eventChanged } from "@/server/event-notifications";
-import { notifyFamily } from "@/server/notifications";
+import { markRead, notifyFamily } from "@/server/notifications";
 import {
   changeNotificationSettings,
   listNotifications,
@@ -76,7 +77,7 @@ const withRelations = (table: string, row: Row): Row =>
 let clock = 0;
 for (const table of [
   "familyMember", "userNotificationPreference", "notification", "conversation", "conversationMember", "message",
-  "messageMention", "calendarEvent", "userSettings", "memberStatus",
+  "messageMention", "calendarEvent", "userSettings", "memberStatus", "userDevice", "pushOutbox",
 ]) {
   const rows = (where?: Row) => m.tables[table].filter((row) => matches(table, row, where));
   const one = async ({ where }: Row) => (rows(where)[0] ? withRelations(table, rows(where)[0]) : null);
@@ -368,5 +369,47 @@ describe("a member's own notifications and settings", () => {
     expect(await muteOf(ben, DM.id)).toBeNull();
     expect(await muteConversation(as("cleo"), DM.id, "1h")).toMatchObject({ ok: false });
     expect(await muteConversation(as("cleo"), CHAT.id, "2h")).toMatchObject({ ok: false });
+  });
+});
+
+describe("phones", () => {
+  const queued = () => m.tables.pushOutbox.map((row) => [row.kind, row.userId.slice(5)]);
+  const phone = (who: Who) => {
+    m.tables.familyMember.find((row) => row.id === id[who])!.user.devices = [{ id: `phone-${who}` }];
+    m.tables.userDevice.push({ userId: `user-${who}`, pushToken: `token-${who}` });
+  };
+  beforeEach(() => {
+    vi.stubEnv("FIREBASE_SERVICE_ACCOUNT", JSON.stringify({ project_id: "p", client_email: "a@example.test", private_key: "k" }));
+    for (const member of m.tables.familyMember) member.user.devices = [];
+    phone("ben");
+  });
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("queues only for others who have one, and takes it back once read", async () => {
+    phone("ana");
+    await say("ana", DM, "Hello");
+    await say("ben", DM, "Hi");
+    expect(queued()).toEqual([["show", "ben"], ["show", "ana"]]);
+    expect(m.tables.pushOutbox[0].notificationId).toBe(of("ben")[0].id);
+    await markRead(db, { userId: "user-ben" });
+    await markRead(db, { userId: "user-ben" });
+    expect(m.tables.pushOutbox.slice(2)).toMatchObject([{ kind: "clear", userId: "user-ben", tag: `conv:${DM.id}` }]);
+  });
+  it("can be on while the list in the app is off, and the other way around", async () => {
+    m.tables.userNotificationPreference.push({ userId: "user-ben", familyId: FAMILY, category: "dms", channel: "IN_APP", enabled: false });
+    await say("ana", DM, "Hello");
+    expect(queued()).toEqual([["show", "ben"]]);
+    expect(await liveNotifications(as("ben"))).toMatchObject({ unread: 0, latest: [] });
+    m.tables.pushOutbox = [];
+    m.tables.userNotificationPreference = [{ userId: "user-ben", familyId: FAMILY, category: "dms", channel: "PUSH", enabled: false }];
+    await say("ana", DM, "Again");
+    expect(queued()).toEqual([]);
+    expect(await liveNotifications(as("ben"))).toMatchObject({ unread: 1 });
+  });
+  it("queues nothing without a service account", async () => {
+    vi.stubEnv("FIREBASE_SERVICE_ACCOUNT", "");
+    await say("ana", DM, "Hello");
+    expect(told()).toEqual(["ben"]);
+    expect(queued()).toEqual([]);
   });
 });

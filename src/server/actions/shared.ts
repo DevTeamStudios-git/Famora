@@ -37,7 +37,7 @@ import {
   signSharedUpload,
   storeSharedImage,
 } from "@/lib/storage/shared-files";
-import { forgetNotifications, notifyFamily } from "@/server/notifications";
+import { forgetNotifications, notifyFamily, takeBack } from "@/server/notifications";
 import { canOpenVersions } from "@/server/queries/shared";
 import {
   NOT_FOUND,
@@ -444,8 +444,10 @@ export async function updateShared(rawId: string, rawInput: unknown): Promise<Sh
       if (input.audience === "MEMBERS") {
         // Whoever can't see the post any more shouldn't keep its title either.
         const people = await readers(tx, access.familyId, memberIds);
-        await tx.notification.deleteMany({
-          where: { familyId: access.familyId, link: linkTo(post.id), userId: { notIn: people.map((p) => p.userId) } },
+        await takeBack(tx, {
+          familyId: access.familyId,
+          link: linkTo(post.id),
+          userId: { notIn: people.map((p) => p.userId) },
         });
       }
     });

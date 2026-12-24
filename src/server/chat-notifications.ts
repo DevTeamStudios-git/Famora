@@ -2,9 +2,9 @@ import "server-only";
 import type { Prisma } from "@/generated/prisma/client";
 import { findMentions } from "@/lib/chat/mentions";
 import type { Translator } from "@/lib/i18n/types";
-import { isMuted } from "@/lib/notifications/settings";
+import { type ChatLevel, isMuted } from "@/lib/notifications/settings";
 import { NOTIFICATION_TYPES } from "@/lib/realtime/registry";
-import { recipientsOf, writeNotifications, type Draft } from "@/server/notifications";
+import { recipientsOf, reword, takeBack, writeNotifications, type Draft } from "@/server/notifications";
 
 // Notifications about messages. A conversation has one unread line per kind,
 // which counts what it stands for. All its keys start with `conv:{id}`, so
@@ -119,7 +119,8 @@ export async function notifyMessage(
   const drafts = people.flatMap((to): Draft[] => {
     const isMention = mentioned.includes(to.memberId);
     const isReply = answered === to.memberId;
-    if (direct ? !to.wants("dms") : to.chat === "none" || (to.chat === "mentions" && !isMention && !isReply)) return [];
+    const hears = (level: ChatLevel) => level === "all" || (level === "mentions" && (isMention || isReply));
+    const channels = direct ? to.channels("dms") : { inApp: hears(to.chat), push: hears(to.pushChat) };
     const type = isMention
       ? NOTIFICATION_TYPES.MENTION
       : isReply
@@ -132,6 +133,7 @@ export async function notifyMessage(
     return [
       {
         to,
+        channels,
         type,
         link: linkTo(conversation, message.id),
         groupKey: `${conversationKey(conversation.id)}${plain ? "" : `:${type}`}`,
@@ -159,20 +161,18 @@ const about = (messageId: string) => ({ data: { path: ["messageId"], equals: mes
 
 /** An edited message must not live on, in its old words, in someone's list. */
 export async function messageEdited(tx: Tx, conversation: Conversation, actor: Actor, message: Message) {
-  await tx.notification.updateMany({
-    where: { familyId: conversation.familyId, ...about(message.id) },
-    data: { body: shorten(message.body) },
-  });
+  await reword(tx, { familyId: conversation.familyId, ...about(message.id) }, shorten(message.body));
   await notifyMessage(tx, conversation, actor, message, true);
 }
 
 /** Neither must a deleted one. A line that stands for more messages stays, without the words. */
 export async function messageDeleted(tx: Tx, conversation: Conversation, messageId: string) {
   const where = { familyId: conversation.familyId, ...about(messageId) };
-  await tx.notification.deleteMany({
-    where: { ...where, OR: [{ type: NOTIFICATION_TYPES.REACTION }, { AND: { data: { path: ["count"], equals: 1 } } }] },
+  await takeBack(tx, {
+    ...where,
+    OR: [{ type: NOTIFICATION_TYPES.REACTION }, { AND: { data: { path: ["count"], equals: 1 } } }],
   });
-  await tx.notification.updateMany({ where, data: { body: null } });
+  await reword(tx, where, null);
   await tx.messageMention.deleteMany({ where: { messageId } });
 }
 
@@ -190,26 +190,23 @@ export async function notifyReaction(tx: Tx, conversation: Conversation, actor: 
   await writeNotifications(
     tx,
     conversation.familyId,
-    people
-      .filter((to) => to.wants("reactions"))
-      .map((to) => ({
-        to,
-        type: NOTIFICATION_TYPES.REACTION,
-        link: linkTo(conversation, messageId),
-        groupKey: reactionKey(conversation, messageId),
-        data: { conversationId: conversation.id, messageId, reactedBy: actor.memberId },
-        text: (t) => ({ title: t("{name} reacted {emoji} to your message", { name, emoji }), body: preview(t, message) }),
-      })),
+    people.map((to) => ({
+      to,
+      channels: to.channels("reactions"),
+      type: NOTIFICATION_TYPES.REACTION,
+      link: linkTo(conversation, messageId),
+      groupKey: reactionKey(conversation, messageId),
+      data: { conversationId: conversation.id, messageId, reactedBy: actor.memberId },
+      text: (t) => ({ title: t("{name} reacted {emoji} to your message", { name, emoji }), body: preview(t, message) }),
+    })),
   );
 }
 
 /** Someone who takes their reaction back also takes back the news of it. */
 export const reactionRemoved = (tx: Tx, conversation: Conversation, actor: Actor, messageId: string) =>
-  tx.notification.deleteMany({
-    where: {
-      familyId: conversation.familyId,
-      groupKey: reactionKey(conversation, messageId),
-      readAt: null,
-      data: { path: ["reactedBy"], equals: actor.memberId },
-    },
+  takeBack(tx, {
+    familyId: conversation.familyId,
+    groupKey: reactionKey(conversation, messageId),
+    readAt: null,
+    data: { path: ["reactedBy"], equals: actor.memberId },
   });

@@ -24,6 +24,41 @@ export const CATEGORY_LABELS: Record<Category, string> = {
   games: tKey("Games"),
 };
 
+/** Off on the phone until someone turns them on. Everything else starts on. */
+export const PUSH_STARTS_OFF: readonly Category[] = ["reactions", "files"];
+
+/** What a locked phone may show of a notification. */
+export const LOCK_SCREENS = ["text", "sender", "none"] as const;
+export type LockScreen = (typeof LOCK_SCREENS)[number];
+export const LOCK_SCREEN_LABELS: Record<LockScreen, string> = {
+  text: tKey("Sender and text"),
+  sender: tKey("Sender only"),
+  none: tKey("Only that there is something new"),
+};
+
+/** The groups Android lists in its own settings. */
+export const PUSH_GROUPS = ["messages", "family", "reminders", "games", "security"] as const;
+export type PushGroup = (typeof PUSH_GROUPS)[number];
+export const PUSH_GROUP_LABELS: Record<PushGroup, string> = {
+  messages: tKey("Messages"),
+  family: tKey("Family activity"),
+  reminders: tKey("Reminders"),
+  games: tKey("Games"),
+  security: tKey("Security"),
+};
+const MESSAGE_TYPES = ["NEW_FAMILY_MESSAGE", "NEW_DM", "MENTION", "REPLY", "REACTION"];
+const REMINDER_TYPES = ["EVENT_REMINDER", "TASK_DEADLINE", "BIRTHDAY_REMINDER"];
+export const pushGroup = (type: string): PushGroup =>
+  type === "SECURITY_ALERT"
+    ? "security"
+    : type.startsWith("GAME_")
+      ? "games"
+      : MESSAGE_TYPES.includes(type)
+        ? "messages"
+        : REMINDER_TYPES.includes(type)
+          ? "reminders"
+          : "family";
+
 export const CHAT_LEVELS = ["all", "mentions", "none"] as const;
 export type ChatLevel = (typeof CHAT_LEVELS)[number];
 export const CHAT_LEVEL_LABELS: Record<ChatLevel, string> = {
@@ -69,6 +104,17 @@ export type NotificationSettings = {
   chat: ChatLevel;
   categories: Record<Category, boolean>;
   quiet: QuietHours;
+  /** What reaches a phone while Famora is closed. */
+  push: {
+    /** False until this server can send at all. */
+    available: boolean;
+    enabled: boolean;
+    chat: ChatLevel;
+    categories: Record<Category, boolean>;
+    lockScreen: LockScreen;
+  };
+  /** Where this account is or was used, the latest first. */
+  devices: { id: string; installId: string | null; name: string; lastSeen: string | null; push: boolean }[];
   /** Conversations muted right now. `until` is null until turned back on. */
   muted: { id: string; name: string; until: string | null }[];
 };
@@ -114,6 +160,23 @@ export function mayInterrupt(
   if (isQuiet(quiet, now) && !(quiet.allowDirect && direct)) return false;
   if (mode === "BUSY") return direct || type === "MENTION";
   return true;
+}
+
+/** A message someone sent to just this member or their group. */
+export const isDirect = ({ type, link }: { type: string; link: string | null }) =>
+  type !== "REACTION" && Boolean(link?.startsWith("/dms"));
+
+/**
+ * How a notification may reach a phone. Busy keeps the phone silent; do not
+ * disturb and quiet hours keep it dark.
+ */
+export function pushLevel(
+  item: { type: string; direct: boolean },
+  { mode, quiet }: { mode: string; quiet: QuietHours },
+  now: Date,
+): "loud" | "silent" | "none" {
+  if (mayInterrupt(item, { mode, quiet }, now)) return "loud";
+  return mode === "BUSY" && mayInterrupt(item, { mode: "AUTOMATIC", quiet }, now) ? "silent" : "none";
 }
 
 /** One line of the notification list. */

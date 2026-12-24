@@ -7,10 +7,11 @@ const m = vi.hoisted(() => ({
   push: vi.fn(),
   save: vi.fn(),
   mute: vi.fn(),
+  forget: vi.fn(),
 }));
 vi.mock("sonner", () => ({ toast: m.toast }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: m.push, refresh: vi.fn() }) }));
-vi.mock("@/server/actions/notifications", () => ({ saveNotificationSettings: m.save, setConversationMute: m.mute }));
+vi.mock("@/server/actions/notifications", () => ({ saveNotificationSettings: m.save, setConversationMute: m.mute, forgetMyDevice: m.forget }));
 vi.mock("@/lib/supabase/client", () => ({
   getSupabaseBrowserClient: () => {
     const channel = { on: (_t: string, _f: object, run: () => void) => ((m.signal = run), channel), subscribe: () => channel };
@@ -33,6 +34,7 @@ beforeEach(() => {
   answer = [];
   vi.clearAllMocks();
   m.save.mockResolvedValue({ ok: true });
+  m.forget.mockResolvedValue({ ok: true });
   m.mute.mockResolvedValue({ ok: true, data: { muted: false, until: null } });
   vi.stubGlobal("fetch", async (_url: string, init?: RequestInit) => {
     if (init?.body) posts.push(JSON.parse(String(init.body)));
@@ -93,6 +95,8 @@ describe("notification settings", () => {
   const settings: NotificationSettings = {
     chat: "mentions",
     categories: { dms: true, reactions: true, events: true, tasks: true, announcements: true, polls: true, shared: true, files: true, games: true },
+    push: { available: false, enabled: true, chat: "mentions", categories: { dms: true, reactions: true, events: true, tasks: true, announcements: true, polls: true, shared: true, files: true, games: true }, lockScreen: "sender" },
+    devices: [],
     quiet: DEFAULT_QUIET,
     muted: [{ id: "c1", name: "Ana", until: null }],
   };
@@ -105,6 +109,22 @@ describe("notification settings", () => {
     fireEvent.click(screen.getByRole("button", { name: "Unmute Ana" }));
     await waitFor(() => expect(m.mute).toHaveBeenCalledWith("c1", null));
     expect(screen.getByText("No conversation is muted.")).toBeDefined();
+  });
+  it("has the phones' own choices once the server can reach them, and lists devices", async () => {
+    const { rerender } = render(<NotificationSettingsForm initial={settings} />);
+    expect(screen.queryByText("What reaches my phones")).toBeNull();
+    const phone = { id: "d1", installId: "i1", name: "Google Pixel 7", lastSeen: "2026-12-24T12:00:00Z", push: true };
+    rerender(<NotificationSettingsForm key="2" initial={{ ...settings, push: { ...settings.push, available: true }, devices: [phone] }} />);
+    fireEvent.click(screen.getAllByRole("switch", { name: "Polls" })[1]);
+    fireEvent.change(screen.getByLabelText("On the lock screen"), { target: { value: "none" } });
+    await waitFor(() =>
+      expect(m.save.mock.calls).toEqual([[{ category: "polls", enabled: false, channel: "PUSH" }], [{ lockScreen: "none" }]]),
+    );
+    fireEvent.click(screen.getByRole("switch", { name: /Allow notifications on my phones/ }));
+    expect(screen.getAllByRole("switch", { name: "Polls" })).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "Remove Google Pixel 7" }));
+    await waitFor(() => expect(m.forget).toHaveBeenCalledWith("d1"));
+    expect(screen.queryByText("Google Pixel 7")).toBeNull();
   });
   it("shows the times only when quiet hours are on, and goes back when saving fails", async () => {
     render(<NotificationSettingsForm initial={settings} />);

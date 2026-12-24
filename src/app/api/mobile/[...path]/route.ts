@@ -26,6 +26,7 @@ import {
   readNotifications,
   readNotificationSettings,
 } from "@/server/notification-settings";
+import { registerPhone, removeDevice, sendTest, stopPhone } from "@/server/push/devices";
 import { findFamilyEvent } from "@/server/queries/agenda";
 import { preferencesForUser } from "@/server/queries/preferences";
 import {
@@ -830,6 +831,18 @@ async function handle(request: NextRequest, context: Context) {
               break;
             case "notification-settings":
               result = await changeNotificationSettings(access, data);
+              break;
+            case "notification-phone-on":
+              result = await registerPhone(access, data);
+              break;
+            case "notification-phone-off":
+              result = await stopPhone(access, value);
+              break;
+            case "notification-test":
+              result = await sendTest(access, value);
+              break;
+            case "notification-device-remove":
+              result = await removeDevice(access, target);
               break;
             case "notification-mute":
               result = await muteConversation(access, target, value || null);

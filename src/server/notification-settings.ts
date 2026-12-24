@@ -6,6 +6,7 @@ import type { AccessState } from "@/lib/auth/session";
 import { getT } from "@/lib/i18n/server";
 import {
   CATEGORIES,
+  type Category,
   CHAT_LEVELS,
   DEFAULT_QUIET,
   isMuted,
@@ -15,11 +16,15 @@ import {
   type LiveNotifications,
   type NotificationItem,
   type NotificationSettings,
-  type QuietHours,
+  isDirect,
+  LOCK_SCREENS,
+  PUSH_STARTS_OFF,
 } from "@/lib/notifications/settings";
 import { conversationAccess } from "@/server/conversation-access";
 import { conversationKey } from "@/server/chat-notifications";
-import { chatLevel, countOf } from "@/server/notifications";
+import { choicesOf, quietOf, quietSchema } from "@/server/notification-choices";
+import { countOf, markRead } from "@/server/notifications";
+import { pushReady } from "@/server/push/fcm";
 
 // The signed-in member's own notifications and how they want them. Everything
 // here is about the caller: no function takes another member.
@@ -27,42 +32,15 @@ import { chatLevel, countOf } from "@/server/notifications";
 type Access = Extract<AccessState, { status: "authorized" }>;
 type Result<T> = { ok: true; data: T } | { ok: false; error: string };
 
-const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Choose a valid time.");
-const quietSchema = z
-  .object({
-    enabled: z.boolean(),
-    start: time,
-    end: time,
-    days: z.array(z.number().int().min(0).max(6)).max(7).transform((days) => [...new Set(days)].sort()),
-    timeZone: z
-      .string()
-      .max(64)
-      .refine((zone) => {
-        try {
-          return Boolean(new Intl.DateTimeFormat("en", { timeZone: zone }));
-        } catch {
-          return false;
-        }
-      }, "Enter a valid time zone, such as America/Toronto."),
-    allowDirect: z.boolean(),
-  })
-  .refine((quiet) => quiet.start !== quiet.end, "Choose different start and end times.")
-  .refine((quiet) => !quiet.enabled || quiet.days.length > 0, "Choose at least one day.");
-
-function quietOf(json: unknown): QuietHours {
-  const saved = quietSchema.safeParse(json);
-  return saved.success ? saved.data : DEFAULT_QUIET;
-}
-
 export async function readNotificationSettings(access: Access): Promise<NotificationSettings> {
-  const [settings, off, rows, t] = await Promise.all([
+  const [settings, preferences, rows, devices, t] = await Promise.all([
     prisma.userSettings.findUnique({
       where: { userId: access.user.id },
       select: { notificationsJson: true, quietHoursJson: true },
     }),
     prisma.userNotificationPreference.findMany({
-      where: { userId: access.user.id, familyId: access.familyId, channel: "IN_APP", enabled: false },
-      select: { category: true },
+      where: { userId: access.user.id, familyId: access.familyId, channel: { in: ["IN_APP", "PUSH"] } },
+      select: { category: true, channel: true, enabled: true },
     }),
     prisma.conversationMember.findMany({
       where: { memberId: access.memberId, muted: true, conversation: { familyId: access.familyId } },
@@ -79,14 +57,39 @@ export async function readNotificationSettings(access: Access): Promise<Notifica
         },
       },
     }),
+    prisma.userDevice.findMany({
+      where: { userId: access.user.id },
+      orderBy: { heartbeatAt: { sort: "desc", nulls: "last" } },
+      select: { id: true, installId: true, deviceName: true, heartbeatAt: true, pushEnabled: true },
+    }),
     getT(),
   ]);
   const now = Date.now();
+  const choices = choicesOf(settings?.notificationsJson);
+  const wanted = (channel: "IN_APP" | "PUSH", starts: (category: Category) => boolean) =>
+    Object.fromEntries(
+      CATEGORIES.map((category) => [
+        category,
+        preferences.find((row) => row.channel === channel && row.category === category)?.enabled ?? starts(category),
+      ]),
+    ) as NotificationSettings["categories"];
   return {
-    chat: chatLevel(settings?.notificationsJson),
-    categories: Object.fromEntries(
-      CATEGORIES.map((category) => [category, !off.some((row) => row.category === category)]),
-    ) as NotificationSettings["categories"],
+    chat: choices.chat,
+    categories: wanted("IN_APP", () => true),
+    push: {
+      available: pushReady(),
+      enabled: choices.push,
+      chat: choices.pushChat,
+      categories: wanted("PUSH", (category) => !PUSH_STARTS_OFF.includes(category)),
+      lockScreen: choices.lockScreen,
+    },
+    devices: devices.map((device) => ({
+      id: device.id,
+      installId: device.installId,
+      name: device.deviceName,
+      lastSeen: device.heartbeatAt?.toISOString() ?? null,
+      push: device.pushEnabled,
+    })),
     quiet: quietOf(settings?.quietHoursJson),
     muted: rows
       .filter((row) => isMuted(row, now))
@@ -107,8 +110,17 @@ export async function readNotificationSettings(access: Access): Promise<Notifica
 }
 
 const changeSchema = z.union([
-  z.object({ chat: z.enum(CHAT_LEVELS) }).strict(),
-  z.object({ category: z.enum(CATEGORIES), enabled: z.boolean() }).strict(),
+  z
+    .object({
+      chat: z.enum(CHAT_LEVELS),
+      push: z.boolean(),
+      pushChat: z.enum(CHAT_LEVELS),
+      lockScreen: z.enum(LOCK_SCREENS),
+    })
+    .partial()
+    .strict()
+    .refine((choices) => Object.keys(choices).length > 0),
+  z.object({ category: z.enum(CATEGORIES), enabled: z.boolean(), channel: z.enum(["IN_APP", "PUSH"]).default("IN_APP") }).strict(),
   z.object({ quiet: quietSchema }).strict(),
 ]);
 
@@ -123,14 +135,19 @@ export async function changeNotificationSettings(access: Access, input: unknown)
   const change = parsed.data;
   const userId = access.user.id;
   if ("category" in change) {
-    const key = { userId, familyId: access.familyId, category: change.category, channel: "IN_APP" as const };
+    const key = { userId, familyId: access.familyId, category: change.category, channel: change.channel };
     await prisma.userNotificationPreference.upsert({
       where: { userId_familyId_category_channel: key },
       create: { ...key, enabled: change.enabled },
       update: { enabled: change.enabled },
     });
   } else {
-    const data = "chat" in change ? { notificationsJson: { chat: change.chat } } : { quietHoursJson: change.quiet };
+    let data: Pick<Prisma.UserSettingsUncheckedCreateInput, "quietHoursJson" | "notificationsJson">;
+    if ("quiet" in change) data = { quietHoursJson: change.quiet };
+    else {
+      const saved = await prisma.userSettings.findUnique({ where: { userId }, select: { notificationsJson: true } });
+      data = { notificationsJson: { ...choicesOf(saved?.notificationsJson), ...change } };
+    }
     await prisma.userSettings.upsert({ where: { userId }, create: { userId, ...data }, update: data });
   }
   return { ok: true, data: await readNotificationSettings(access) };
@@ -185,16 +202,18 @@ const item = (row: Row): NotificationItem => ({
   conversationId: conversationOf(row.data),
 });
 const mine = (access: Access) => ({ userId: access.user.id, familyId: access.familyId });
+/** What was only for the phone never shows in the list or the badge. */
+const listed = (access: Access) => ({ ...mine(access), pushOnly: false });
 
 export async function listNotifications(access: Access): Promise<NotificationItem[]> {
-  const rows = await prisma.notification.findMany({ where: mine(access), orderBy: { createdAt: "desc" }, take: 100 });
+  const rows = await prisma.notification.findMany({ where: listed(access), orderBy: { createdAt: "desc" }, take: 100 });
   return rows.map(item);
 }
 
 /** The badge, and the newest unread ones with whether each may show a banner. */
 export async function liveNotifications(access: Access): Promise<LiveNotifications> {
   const now = new Date();
-  const where = { ...mine(access), readAt: null };
+  const where = { ...listed(access), readAt: null };
   const [unread, rows, settings, status] = await Promise.all([
     prisma.notification.count({ where }),
     prisma.notification.findMany({ where, orderBy: { createdAt: "desc" }, take: 5 }),
@@ -207,7 +226,7 @@ export async function liveNotifications(access: Access): Promise<LiveNotificatio
     unread,
     latest: rows.map((row) => ({
       ...item(row),
-      banner: mayInterrupt({ type: row.type, direct: row.type !== "REACTION" && Boolean(row.link?.startsWith("/dms")) }, { mode, quiet }, now),
+      banner: mayInterrupt({ type: row.type, direct: isDirect(row) }, { mode, quiet }, now),
     })),
   };
 }
@@ -220,22 +239,18 @@ const readSchema = z.union([
 /** Marks one, a whole conversation or everything as read, on all devices. */
 export async function readNotifications(access: Access, input: unknown): Promise<LiveNotifications> {
   const which = readSchema.parse(input);
-  await prisma.notification.updateMany({
-    where: {
-      ...mine(access),
-      readAt: null,
-      ...("id" in which ? { id: which.id } : {}),
-      ...("conversationId" in which
-        ? {
-            OR: [
-              { groupKey: { startsWith: conversationKey(which.conversationId) } },
-              // How they were written before they had a key.
-              { link: `/dms?conversation=${which.conversationId}` },
-            ],
-          }
-        : {}),
-    },
-    data: { readAt: new Date() },
+  await markRead(prisma, {
+    ...mine(access),
+    ...("id" in which ? { id: which.id } : {}),
+    ...("conversationId" in which
+      ? {
+          OR: [
+            { groupKey: { startsWith: conversationKey(which.conversationId) } },
+            // How they were written before they had a key.
+            { link: `/dms?conversation=${which.conversationId}` },
+          ],
+        }
+      : {}),
   });
   return liveNotifications(access);
 }

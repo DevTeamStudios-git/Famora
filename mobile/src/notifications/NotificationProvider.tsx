@@ -1,8 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AccessibilityInfo, AppState } from 'react-native';
 import { useAction, useClient } from '../client';
+import { pushNative } from '../native';
 import type { LiveNotifications, NotificationItem } from './common/settings';
 import { NotificationContext, type Read } from './context';
+import { checkIn, followAddress } from './phone';
 
 const SHOWN_MS = 6000;
 
@@ -88,6 +90,24 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
       if (channel) void supabase?.removeChannel(channel);
     };
   }, [userId, supabase, api, read]);
+
+  // The groups in Android's settings follow the member's language.
+  const language = session?.user.language;
+  useEffect(() => {
+    if (!userId) return;
+    let stop: (() => void) | undefined;
+    let over = false;
+    void checkIn(userId, action)
+      .then(() => pushNative.state())
+      .then(state => {
+        if (!over && state.supported) stop = followAddress(action);
+      })
+      .catch(() => {}); // Offline, or an older server: the next start tries again.
+    return () => {
+      over = true;
+      stop?.();
+    };
+  }, [userId, language, action]);
 
   useEffect(() => {
     if (!banner) return;

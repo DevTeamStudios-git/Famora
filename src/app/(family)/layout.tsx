@@ -47,7 +47,7 @@ export default async function FamilyLayout({
       return null;
     }),
     hasPermission(membership, "notifications.read")
-      ? prisma.notification.count({ where: { userId: user.id, familyId: membership.familyId, readAt: null } })
+      ? prisma.notification.count({ where: { userId: user.id, familyId: membership.familyId, readAt: null, pushOnly: false } })
       : 0,
   ]);
   if (!family) {

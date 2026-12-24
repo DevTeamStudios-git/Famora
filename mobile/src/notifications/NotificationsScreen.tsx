@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
 import { useResource } from '../client';
 import {
@@ -19,6 +19,7 @@ import { radius, usePalette } from '../theme';
 import { ErrorBanner, notifyError } from '../ui';
 import type { NotificationItem } from './common/settings';
 import { useNotifications } from './context';
+import { pushNative } from '../native';
 
 const ICONS: Record<string, IconName> = {
   NEW_DM: 'mail',
@@ -46,6 +47,14 @@ export function NotificationsScreen({ navigate }: { navigate: Navigate }) {
     if (shown.current !== revision) void refresh();
     shown.current = revision;
   }, [revision, refresh]);
+  // Leads to the switch while this phone stays dark; nobody is asked anything here.
+  const [offer, setOffer] = useState(false);
+  useEffect(() => {
+    void pushNative
+      .state()
+      .then(state => setOffer(state.supported && !state.user))
+      .catch(() => {});
+  }, []);
   const countText = (item: NotificationItem) =>
     !(item.count > 1)
       ? null
@@ -55,6 +64,17 @@ export function NotificationsScreen({ navigate }: { navigate: Navigate }) {
   return (
     <Page onRefresh={refresh}>
       {error && data ? <ErrorBanner message={error} /> : null}
+      {offer ? (
+        <ListGroup>
+          <ListRow
+            testID="notifications-phone"
+            title={t('Get notified while Famora is closed')}
+            detail={t('Turn on notifications on this phone')}
+            leading={<Icon name="bell" color={c.primary} />}
+            onPress={() => navigate({ name: 'settings', section: 'notifications' })}
+          />
+        </ListGroup>
+      ) : null}
       {data?.some(item => !item.readAt) ? (
         <Button
           variant="tonal"

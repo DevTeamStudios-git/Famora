@@ -10,7 +10,7 @@ import type { GameAccess } from "@/server/games/access";
 import type { Tx } from "@/server/games/db";
 import type { Step } from "@/server/games/tables/engine";
 import { seated, type LoadedTable } from "@/server/games/tables/store";
-import { notifyFamily, type NotificationText } from "@/server/notifications";
+import { markRead, notifyFamily, type NotificationText } from "@/server/notifications";
 
 export const tableLink = (tableId: string) => `/games/table/${tableId}`;
 
@@ -68,8 +68,5 @@ export async function notifyStep(
 
 /** Opening the table answers whatever was said about it. */
 export async function readTableNotifications(tx: Tx, access: GameAccess, tableId: string, now: Date): Promise<void> {
-  await tx.notification.updateMany({
-    where: { familyId: access.familyId, userId: access.user.id, link: tableLink(tableId), readAt: null },
-    data: { readAt: now },
-  });
+  await markRead(tx, { familyId: access.familyId, userId: access.user.id, link: tableLink(tableId) }, now);
 }

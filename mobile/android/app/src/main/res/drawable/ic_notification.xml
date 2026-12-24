@@ -1,0 +1,6 @@
+<!-- Android only uses the shape of this picture, in one colour. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#FFFFFF" android:pathData="M28,16 L82,16 L82,31 L45,31 L45,47 L75,47 L75,62 L45,62 L45,92 L28,92 Z" />
+    <path android:fillColor="#FFFFFF" android:pathData="M74,72 a10,10 0,1 0,0.01,0 Z" />
+</vector>

@@ -15,6 +15,7 @@ import android.media.AudioTrack
 import android.media.MediaRecorder
 import android.net.ConnectivityManager
 import android.net.Uri
+import android.os.Build
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
@@ -26,6 +27,7 @@ import android.text.format.DateFormat
 import android.util.Base64
 import com.facebook.react.bridge.*
 import com.facebook.react.modules.core.DeviceEventManagerModule
+import com.google.firebase.FirebaseApp
 import java.io.File
 import java.security.KeyStore
 import java.security.MessageDigest
@@ -145,6 +147,32 @@ class FamoraNativeModule(private val context: ReactApplicationContext) : ReactCo
       val (verifier, challenge) = createPKCEPair(context)
       promise.resolve(Arguments.createMap().apply { putString("verifier", verifier); putString("challenge", challenge) })
     } catch (error: Exception) { promise.reject("PKCE", "Could not start secure sign-in.", error) }
+  }
+  /** Whether this phone can get notifications, and what was chosen for it. */
+  @ReactMethod fun pushState(promise: Promise) {
+    val choices = PushNotifications.choices(context)
+    promise.resolve(Arguments.createMap().apply {
+      // Only a build with the family's Firebase configuration has an app here.
+      putBoolean("supported", FirebaseApp.getApps(context).isNotEmpty())
+      putBoolean("allowed", PushNotifications.allowed(context))
+      putBoolean("sound", choices.sound); putBoolean("vibrate", choices.vibrate)
+      nullableString(this, "user", choices.user)
+    })
+  }
+  @ReactMethod fun savePush(user: String?, sound: Boolean, vibrate: Boolean, names: ReadableMap, promise: Promise) {
+    try {
+      PushNotifications.save(context, PushNotifications.Choices(user, sound, vibrate),
+        names.toHashMap().mapNotNull { (group, name) -> (name as? String)?.let { group to it } }.toMap())
+      promise.resolve(null)
+    } catch (error: Exception) { promise.reject("PUSH", "Could not save your notification settings.", error) }
+  }
+  @ReactMethod fun openNotificationSettings(promise: Promise) {
+    val activity = context.currentActivity ?: run { promise.resolve(null); return }
+    val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
+        Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+      else Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
+    try { activity.startActivity(intent); promise.resolve(null) }
+    catch (error: Exception) { promise.reject("SETTINGS", "Could not open the phone's settings.", error) }
   }
   @ReactMethod fun pickFile(promise: Promise) {
     val activity = context.currentActivity ?: run { promise.reject("NO_ACTIVITY", "Open Famora before choosing a file."); return }

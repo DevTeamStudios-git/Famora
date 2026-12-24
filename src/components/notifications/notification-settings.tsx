@@ -11,12 +11,15 @@ import {
   CHAT_LEVEL_LABELS,
   CHAT_LEVELS,
   type ChatLevel,
+  LOCK_SCREEN_LABELS,
+  LOCK_SCREENS,
+  type LockScreen,
   type NotificationSettings,
   type QuietHours,
 } from "@/lib/notifications/settings";
 import { useLocale, useT } from "@/lib/i18n/client";
 import { cn } from "@/lib/utils";
-import { saveNotificationSettings, setConversationMute, type SettingsChange } from "@/server/actions/notifications";
+import { forgetMyDevice, saveNotificationSettings, setConversationMute, type SettingsChange } from "@/server/actions/notifications";
 
 function Section({ title, hint, children }: { title: string; hint?: string; children: React.ReactNode }) {
   const id = React.useId();
@@ -45,6 +48,36 @@ function Row({ label, hint, children }: { label: string; hint?: string; children
   );
 }
 
+function Choice<T extends string>({
+  id,
+  value,
+  options,
+  labels,
+  onChange,
+}: {
+  id: string;
+  value: T;
+  options: readonly T[];
+  labels: Record<T, string>;
+  onChange: (value: T) => void;
+}) {
+  const t = useT();
+  return (
+    <select
+      id={id}
+      className="h-10 max-w-[60%] rounded-md border bg-background px-3 text-sm"
+      value={value}
+      onChange={(event) => onChange(event.target.value as T)}
+    >
+      {options.map((option) => (
+        <option key={option} value={option}>
+          {t(labels[option])}
+        </option>
+      ))}
+    </select>
+  );
+}
+
 export function NotificationSettingsForm({ initial }: { initial: NotificationSettings }) {
   const t = useT();
   const locale = useLocale();
@@ -70,6 +103,9 @@ export function NotificationSettingsForm({ initial }: { initial: NotificationSet
   };
   const change = (part: Partial<NotificationSettings>, sent: SettingsChange) =>
     run({ ...settings, ...part }, () => saveNotificationSettings(sent));
+  const { push } = settings;
+  const changePush = (part: Partial<NotificationSettings["push"]>, sent: SettingsChange) =>
+    change({ push: { ...push, ...part } }, sent);
   const quiet = (part: Partial<QuietHours>) => {
     // The clock that counts is the one of the member, so take it from here.
     const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -89,21 +125,13 @@ export function NotificationSettingsForm({ initial }: { initial: NotificationSet
       <Section title={t("What to notify me about")}>
         <Row label={t("Family chat")}>
           {(id) => (
-            <select
+            <Choice<ChatLevel>
               id={id}
-              className="h-10 max-w-[60%] rounded-md border bg-background px-3 text-sm"
               value={settings.chat}
-              onChange={(event) => {
-                const chat = event.target.value as ChatLevel;
-                change({ chat }, { chat });
-              }}
-            >
-              {CHAT_LEVELS.map((level) => (
-                <option key={level} value={level}>
-                  {t(CHAT_LEVEL_LABELS[level])}
-                </option>
-              ))}
-            </select>
+              options={CHAT_LEVELS}
+              labels={CHAT_LEVEL_LABELS}
+              onChange={(chat) => change({ chat }, { chat })}
+            />
           )}
         </Row>
         {CATEGORIES.map((category) => (
@@ -123,6 +151,62 @@ export function NotificationSettingsForm({ initial }: { initial: NotificationSet
           {(id) => <Switch id={id} checked disabled />}
         </Row>
       </Section>
+
+      {push.available ? (
+        <Section
+          title={t("What reaches my phones")}
+          hint={t("While Famora is closed, on every phone where you turned it on in the app's notification settings.")}
+        >
+          <Row
+            label={t("Allow notifications on my phones")}
+            hint={push.enabled ? undefined : t("Security alerts still come through.")}
+          >
+            {(id) => <Switch id={id} checked={push.enabled} onCheckedChange={(enabled) => changePush({ enabled }, { push: enabled })} />}
+          </Row>
+          {push.enabled ? (
+            <>
+              <Row label={t("On the lock screen")}>
+                {(id) => (
+                  <Choice<LockScreen>
+                    id={id}
+                    value={push.lockScreen}
+                    options={LOCK_SCREENS}
+                    labels={LOCK_SCREEN_LABELS}
+                    onChange={(lockScreen) => changePush({ lockScreen }, { lockScreen })}
+                  />
+                )}
+              </Row>
+              <Row label={t("Family chat")}>
+                {(id) => (
+                  <Choice<ChatLevel>
+                    id={id}
+                    value={push.chat}
+                    options={CHAT_LEVELS}
+                    labels={CHAT_LEVEL_LABELS}
+                    onChange={(chat) => changePush({ chat }, { pushChat: chat })}
+                  />
+                )}
+              </Row>
+              {CATEGORIES.map((category) => (
+                <Row key={category} label={t(CATEGORY_LABELS[category])}>
+                  {(id) => (
+                    <Switch
+                      id={id}
+                      checked={push.categories[category]}
+                      onCheckedChange={(enabled) =>
+                        changePush(
+                          { categories: { ...push.categories, [category]: enabled } },
+                          { category, enabled, channel: "PUSH" },
+                        )
+                      }
+                    />
+                  )}
+                </Row>
+              ))}
+            </>
+          ) : null}
+        </Section>
+      ) : null}
 
       <Section
         title={t("Quiet hours")}
@@ -212,6 +296,45 @@ export function NotificationSettingsForm({ initial }: { initial: NotificationSet
           <p className="px-4 py-3 text-sm text-muted-foreground">{t("No conversation is muted.")}</p>
         )}
       </Section>
+
+      {settings.devices.length ? (
+        <Section
+          title={t("Devices")}
+          hint={t("Where you use Famora. Removing one stops its notifications; it does not sign you out there.")}
+        >
+          {settings.devices.map((device) => (
+            <div key={device.id} className="flex items-center justify-between gap-4 px-4 py-2.5">
+              <div className="min-w-0 text-sm">
+                <p className="truncate">{device.name}</p>
+                <p className="text-xs text-muted-foreground" suppressHydrationWarning>
+                  {[
+                    device.lastSeen
+                      ? t("Last used {time}", {
+                          time: new Date(device.lastSeen).toLocaleString(locale, { dateStyle: "medium", timeStyle: "short" }),
+                        })
+                      : null,
+                    device.push ? t("Notifications on") : null,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </p>
+              </div>
+              <Button
+                variant="outline"
+                size="sm"
+                aria-label={t("Remove {name}", { name: device.name })}
+                onClick={() =>
+                  run({ ...settings, devices: settings.devices.filter((row) => row.id !== device.id) }, () =>
+                    forgetMyDevice(device.id),
+                  )
+                }
+              >
+                {t("Remove")}
+              </Button>
+            </div>
+          ))}
+        </Section>
+      ) : null}
     </div>
   );
 }

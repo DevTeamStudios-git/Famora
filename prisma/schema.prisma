@@ -188,6 +188,7 @@ enum FileCategory {
 enum NotificationChannel {
   IN_APP
   BROWSER
+  PUSH
   EMAIL
 
   @@map("notification_channel")
@@ -251,6 +252,7 @@ model User {
   globalNotifications UserNotificationPreference[]
   notebooks           Notebook[]
   notifications       Notification[]
+  pushes              PushOutbox[]
 
   @@map("users")
 }
@@ -264,7 +266,7 @@ model UserSettings {
   dictionaryJson    Json? // personal spellcheck dictionary
   appearanceJson    Json? // chat/agenda/notebook personal prefs
   quietHoursJson    Json? // when notifications stay silent (QuietHours)
-  notificationsJson Json? // other notification choices, like the family chat level
+  notificationsJson Json? // other notification choices (see choicesOf)
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt @default(now())
 
@@ -284,6 +286,8 @@ model UserDevice {
   heartbeatAt  DateTime? // last sign of life
   lastActiveAt DateTime? // last touch, key or click
   foreground   Boolean   @default(false)
+  pushEnabled  Boolean   @default(false) // turned on by the member, on this device
+  pushToken    String?   @unique @db.Text // its address at Firebase; server only
   createdAt    DateTime  @default(now())
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -1447,16 +1451,41 @@ model Notification {
   link      String?
   data      Json?
   groupKey  String? // a new one takes the place of the unread one with this key
+  pushOnly  Boolean   @default(false) // wanted on the phone, but not in the list
   readAt    DateTime?
   createdAt DateTime  @default(now())
 
   user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
   family Family @relation(fields: [familyId], references: [id], onDelete: Cascade)
+  pushes PushOutbox[]
 
   @@index([userId, readAt])
   @@index([userId, groupKey])
   @@index([familyId])
   @@map("notifications")
+}
+
+/// What still has to reach a member's phones. Written with the event itself,
+/// and gone once every device has it.
+model PushOutbox {
+  id             String   @id @default(uuid()) @db.Uuid
+  userId         String   @db.Uuid
+  familyId       String   @db.Uuid
+  kind           String   @db.VarChar(8) // show | update | clear
+  notificationId String?  @db.Uuid // for show and update
+  tag            String?  @db.Text // for clear: what to take off the screen
+  sentTo         String[] @default([]) @db.Uuid // devices that have it, so a retry skips them
+  attempts       Int      @default(0)
+  nextAttemptAt  DateTime @default(dbgenerated("now()")) @db.Timestamptz(6)
+  createdAt      DateTime @default(dbgenerated("now()")) @db.Timestamptz(6)
+
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  notification Notification? @relation(fields: [notificationId], references: [id], onDelete: Cascade)
+
+  @@index([nextAttemptAt])
+  @@index([notificationId])
+  @@index([userId])
+  @@map("push_outbox")
 }
 
 model UserNotificationPreference {

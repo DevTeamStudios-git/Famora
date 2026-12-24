@@ -102,6 +102,20 @@ type NativeServices = {
   startRecording(): Promise<void>;
   stopRecording(): Promise<PickedFile | null>;
   playTones?(tones: readonly object[]): void;
+  pushState?(): Promise<PushState>;
+  savePush?(user: string | null, sound: boolean, vibrate: boolean, names: Record<string, string>): Promise<void>;
+  openNotificationSettings?(): Promise<void>;
+};
+/** Notifications on this phone while the app is closed. */
+export type PushState = {
+  /** Whether this build can get them at all. */
+  supported: boolean;
+  /** Whether Android lets the app show them. */
+  allowed: boolean;
+  sound: boolean;
+  vibrate: boolean;
+  /** Who they are for; null while they are off. */
+  user: string | null;
 };
 const bridge: NativeServices & Partial<NativeUpdateServices> =
   NativeModules.FamoraNative;
@@ -177,6 +191,16 @@ export const secureStorage = {
 };
 /** Short tones, at the phone's system sound volume. Nothing without the native part. */
 export const playTones = (tones: readonly object[]) => bridge?.playTones?.(tones);
+export const pushNative = {
+  state: async (): Promise<PushState> =>
+    (await bridge?.pushState?.()) ?? { supported: false, allowed: false, sound: true, vibrate: true, user: null },
+  save: async (user: string | null, sound: boolean, vibrate: boolean, names: Record<string, string>) => {
+    await bridge?.savePush?.(user, sound, vibrate, names);
+  },
+  openSettings: async () => {
+    await bridge?.openNotificationSettings?.();
+  },
+};
 export const createPKCE = () => requireNative().createPKCE();
 export const pickFile = () => requireNative().pickFile();
 /** Empty when nothing was chosen. */
