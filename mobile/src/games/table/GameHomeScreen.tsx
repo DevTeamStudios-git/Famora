@@ -100,7 +100,14 @@ export function GameHomeScreen({
         </View>
       ) : null}
       <View style={{ gap: space.sm }}>
-        <SectionHeader title={t('Finished games')} />
+        <SectionHeader
+          title={t('Finished games')}
+          action={{
+            label: t('See all'),
+            testID: 'home-history',
+            onPress: () => navigate({ name: 'game-history', kind: game }),
+          }}
+        />
         {home.finished.length ? (
           <ListGroup>
             {home.finished.map(past => (

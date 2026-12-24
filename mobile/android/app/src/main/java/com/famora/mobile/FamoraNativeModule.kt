@@ -6,6 +6,9 @@ import android.app.DownloadManager
 import android.app.TimePickerDialog
 import android.content.Context
 import android.content.Intent
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioTrack
 import android.media.MediaRecorder
 import android.net.Uri
 import android.os.Environment
@@ -32,6 +35,10 @@ import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
+import kotlin.math.PI
+import kotlin.math.asin
+import kotlin.math.pow
+import kotlin.math.sin
 
 /** Device-only capabilities. Auth credentials never leave Android Keystore-backed storage. */
 class FamoraNativeModule(private val context: ReactApplicationContext) : ReactContextBaseJavaModule(context) {
@@ -39,6 +46,7 @@ class FamoraNativeModule(private val context: ReactApplicationContext) : ReactCo
   private var recorder: MediaRecorder? = null
   private var recordingFile: File? = null
   private var recordingStarted: Long = 0
+  private val soundExecutor = Executors.newSingleThreadExecutor()
   private val updateExecutor = Executors.newSingleThreadExecutor()
   private val updateListener: (AppUpdateStatus) -> Unit = { status -> emitUpdateState(status) }
   private val updates: UpdateManager by lazy {
@@ -194,6 +202,49 @@ class FamoraNativeModule(private val context: ReactApplicationContext) : ReactCo
       if (file == null || !file.exists() || file.length() == 0L) { promise.resolve(null); return }
       promise.resolve(Arguments.createMap().apply { putString("uri", Uri.fromFile(file).toString()); putString("name", file.name); putString("type", "audio/mp4"); putDouble("size", file.length().toDouble()); putDouble("durationMs", (System.currentTimeMillis() - recordingStarted).coerceAtMost(120000).toDouble()) })
     } catch (error: Exception) { device.release(); file?.delete(); promise.reject("RECORDING", "The recording was too short. Please try again.") }
+  }
+  private class Tone(val freq: Double, val start: Int, val length: Int, val type: String, val gain: Double)
+
+  /**
+   * Plays a cue from src/table/cues.ts. System sounds follow the phone's silent
+   * mode and never interrupt music, and a cue that fails is simply not heard.
+   */
+  @ReactMethod fun playTones(tones: ReadableArray) {
+    val rate = 22050
+    fun samples(ms: Double) = (ms.coerceIn(0.0, 1500.0) * rate / 1000).toInt()
+    val list = (0 until minOf(tones.size(), 8)).mapNotNull { index ->
+      tones.getMap(index)?.let { map ->
+        fun number(key: String, fallback: Double) = if (map.hasKey(key)) map.getDouble(key) else fallback
+        Tone(number("freq", 440.0), samples(number("at", 0.0)), samples(number("ms", 80.0)),
+          (if (map.hasKey("type")) map.getString("type") else null) ?: "sine", number("gain", 0.12))
+      }
+    }
+    if (list.isEmpty()) return
+    soundExecutor.execute {
+      var track: AudioTrack? = null
+      try {
+        val total = list.maxOf { it.start + it.length } + rate / 50
+        val mix = DoubleArray(total)
+        for (tone in list) for (i in 0 until tone.length) {
+          val wave = sin(2 * PI * tone.freq * i / rate)
+          val shaped = when (tone.type) { "triangle" -> asin(wave) * 2 / PI; "square" -> if (wave >= 0) 1.0 else -1.0; else -> wave }
+          // Fades in over 10 ms, then dies away, so there is no click.
+          val attack = (i / (rate * 0.01)).coerceAtMost(1.0)
+          mix[tone.start + i] += shaped * tone.gain * 3 * attack * 0.001.pow(i.toDouble() / tone.length)
+        }
+        val pcm = ShortArray(total) { (mix[it].coerceIn(-1.0, 1.0) * Short.MAX_VALUE).toInt().toShort() }
+        val player = AudioTrack.Builder()
+          .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
+          .setAudioFormat(AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(rate)
+            .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
+          .setTransferMode(AudioTrack.MODE_STATIC).setBufferSizeInBytes(total * 2).build()
+        track = player
+        player.write(pcm, 0, total); player.play()
+        Thread.sleep(total * 1000L / rate + 60)
+      } catch (_: Exception) {
+      } finally { track?.release() }
+    }
   }
   private fun nullableString(map: WritableMap, key: String, value: String?) {
     if (value == null) map.putNull(key) else map.putString(key, value)

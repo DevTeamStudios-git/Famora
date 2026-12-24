@@ -12,7 +12,7 @@ import { useTableSound } from "@/components/games/table/use-sound";
 import { ColorChip, ColorShape, UnoCard } from "@/components/games/uno/card";
 import type { AvatarConfig } from "@/lib/games/avatar";
 import { GAME_NAMES } from "@/lib/games/game-catalog";
-import type { TableSeat } from "@/lib/games/table";
+import { unoCue, type TableSeat } from "@/lib/games/table";
 import { CARD_COLORS, COLORS, COLOR_NAMES, cardName, describeUnoEvent, isWild, kindOf, type Card, type CardColor, type UnoMove, type UnoView } from "@/lib/games/uno";
 import { useT } from "@/lib/i18n/client";
 import { cn } from "@/lib/utils";
@@ -55,7 +55,7 @@ function Loaded({ table, uno }: { table: TableControls; uno: UnoView }) {
     heard.current = latest;
     if (!fresh.length) return;
     const types = fresh.map((event) => event.type);
-    playCue(types.includes("UNO") || types.includes("CAUGHT") ? "check" : types.includes("PLAY") ? "capture" : "move", sound);
+    playCue(unoCue(types), sound);
     if (myTurn) navigator.vibrate?.(30);
   }, [latest, uno.events, sound, myTurn]);
 
@@ -79,7 +79,7 @@ function Loaded({ table, uno }: { table: TableControls; uno: UnoView }) {
   const story = uno.events.map((event) => ({ n: event.n, text: describeUnoEvent(event, nameOf, t) }));
   const said = story.slice(-3).map((line) => line.text).join(". ");
   const catchable = inGame && uno.uno && !uno.uno.called && uno.uno.seat !== me ? uno.uno.seat : null;
-  const away = active && view.isHost && !view.deadlineAt && uno.phase !== "ROUND_OVER" && uno.turn !== me && seatOf(uno.turn)?.connected === false;
+  const away = active && (view.isHost || (inGame && seatOf(uno.turn)?.isHost)) && !view.deadlineAt && uno.phase !== "ROUND_OVER" && uno.turn !== me && seatOf(uno.turn)?.connected === false;
 
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,1fr)_280px] lg:items-start">
@@ -202,14 +202,14 @@ function Loaded({ table, uno }: { table: TableControls; uno: UnoView }) {
             ))}
           </ol>
         </section>
-        {view.isHost && active ? (
+        {active && (view.isHost || away) ? (
           <div className="flex flex-col gap-2">
             {away ? (
               <button type="button" className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-border px-4 py-2 text-sm font-medium hover:bg-muted" disabled={busy} onClick={() => void act(() => skipAwayPlayer({ tableId: view.tableId }))}>
                 <Hourglass className="size-4" aria-hidden /> {t("{name} is away: skip their turn", { name: nameOf(uno.turn) })}
               </button>
             ) : null}
-            {uno.removable.filter((seat) => seat !== me).map((seat) => (
+            {(view.isHost ? uno.removable : []).filter((seat) => seat !== me).map((seat) => (
               <button key={seat} type="button" className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-border px-4 py-2 text-sm font-medium hover:bg-muted" disabled={busy} onClick={() => void act(() => removeFromTable({ tableId: view.tableId, seatId: seatOf(seat)?.id }))}>
                 <UserMinus className="size-4" aria-hidden /> {t("{name} missed 3 turns: remove", { name: nameOf(seat) })}
               </button>

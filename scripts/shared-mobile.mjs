@@ -15,7 +15,7 @@ const root = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace
 const FOLDERS = [
   { name: "avatar", files: ["catalog.ts", "config.ts", "render.ts", "index.ts"] },
   { name: "builder", files: ["limits.ts", "slides.ts", "rules.ts", "model.ts", "index.ts"] },
-  { name: "table", files: ["limits.ts", "views.ts", "rules.ts", "index.ts"] },
+  { name: "table", files: ["cues.ts", "limits.ts", "views.ts", "rules.ts", "index.ts"] },
   { name: "chess", files: ["options.ts", "board.ts", "pieces.ts", "index.ts"] },
   { name: "uno", files: ["art.ts", "cards.ts", "options.ts", "index.ts"] },
 ];

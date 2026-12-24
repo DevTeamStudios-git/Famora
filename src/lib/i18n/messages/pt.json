@@ -2862,5 +2862,17 @@
   "About": "Sobre",
   "Version {version}": "Versão {version}",
   "Up to 4 MB.": "Até 4 MB.",
-  "This field is required.": "Este campo é obrigatório."
+  "This field is required.": "Este campo é obrigatório.",
+  "History and leaderboard": "Histórico e classificação",
+  "Filter by game": "Filtrar por jogo",
+  "All games": "Todos os jogos",
+  "Newest games": "Partidas mais recentes",
+  "Older games": "Partidas anteriores",
+  "Finish a game to appear on the leaderboard.": "Termine uma partida para aparecer na classificação.",
+  "Wins": "Vitórias",
+  "Your {game} game is over": "A sua partida de {game} terminou",
+  "It's your turn in {game}": "É a sua vez em {game}",
+  "{count} win": "{count} vitória",
+  "{count} wins": "{count} vitórias",
+  "See all": "Ver tudo"
 }

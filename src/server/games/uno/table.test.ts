@@ -167,6 +167,17 @@ describe("UNO at a table", () => {
     expect(saved().missed[1]).toBe(1);
   });
 
+  it("any player may skip a host who is away, but no spectator", async () => {
+    const view = await start();
+    lay();
+    const skip = (id: string) => as(id, () => actions.skipAwayPlayer({ tableId: view.tableId }));
+    expect(await skip(BEN)).toMatchObject({ ok: false, error: "Only a player who is away can be skipped." });
+    minutes(2);
+    expect(await skip(DAN)).toMatchObject({ ok: false, error: "Take a seat at this table first." });
+    expect(ok(await skip(BEN)).turnSeats).toEqual([1]);
+    expect(saved().missed[0]).toBe(1);
+  });
+
   it("an unwatched table loses one turn, not many", async () => {
     const view = await start({ timer: 30 });
     minutes(60);

@@ -33,6 +33,7 @@ import type { Route } from './types';
 import { ChessHome } from './games/chess/ChessHome';
 import { UnoHome } from './games/uno/UnoHome';
 import { PlayroomHub } from './games/hub';
+import { HistoryScreen } from './games/HistoryScreen';
 import { GamesHome, JoinGame } from './games/screens';
 import { TableScreen } from './games/table/TableScreen';
 import { GameResults, GameScreen } from './games/live';
@@ -204,6 +205,15 @@ export default function Famora() {
         return permitted('games.play', 'games') ? <ChessHome navigate={navigate} /> : <Unavailable />;
       case 'game-uno':
         return permitted('games.play', 'games') ? <UnoHome navigate={navigate} /> : <Unavailable />;
+      case 'game-history':
+        return permitted('games.play', 'games') ? (
+          <HistoryScreen
+            initial={(['QUIZORA', 'CHESS', 'UNO'] as const).find(game => game === route.kind) ?? null}
+            navigate={navigate}
+          />
+        ) : (
+          <Unavailable />
+        );
       case 'game-quizora':
         return permitted('games.play', 'games') ? (
           <GamesHome navigate={navigate} replace={replace} />

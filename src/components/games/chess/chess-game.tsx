@@ -14,6 +14,7 @@ import { useTableSound } from "@/components/games/table/use-sound";
 import { Button } from "@/components/ui/button";
 import type { AvatarConfig } from "@/lib/games/avatar";
 import { describeMove, kingSquare, lead, positionsOf, squareName, timeControl, timeLeftText, toPgn, type ChessMove, type ChessView, type Position, type Side } from "@/lib/games/chess";
+import { chessCue } from "@/lib/games/table";
 import { useT } from "@/lib/i18n/client";
 import { cn } from "@/lib/utils";
 
@@ -57,7 +58,7 @@ function Loaded({ table, chess }: { table: TableControls; chess: ChessView }) {
   useEffect(() => {
     if (count > heard.current) {
       const san = chess.san[count - 1];
-      playCue(/[+#]$/.test(san) ? "check" : san.includes("x") ? "capture" : "move", sound);
+      playCue(chessCue(san), sound);
       if (active && mine === toMove) navigator.vibrate?.(30);
     }
     heard.current = count;

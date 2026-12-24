@@ -26,6 +26,7 @@ import { dbNow, type Tx } from "@/server/games/db";
 import { engineFor, type EngineContext, type Step } from "@/server/games/tables/engine";
 import { loadState, loadTable, lockTable, publishTable, saveState, seated, type LoadedTable } from "@/server/games/tables/store";
 import { buildTableView, isInvited, roleAt, type TableViewer } from "@/server/games/tables/views";
+import { notifyStep, readTableNotifications, tableLink } from "@/server/games/tables/notify";
 import { notifyFamily } from "@/server/notifications";
 
 export const TABLE_NOT_FOUND = tKey("This table could not be found.");
@@ -134,6 +135,7 @@ export async function saveStep(
     deadlineAt: step.result ? null : step.deadlineAt,
     ...(step.result ? { status: "FINISHED", finishedAt: now, result: step.result } : {}),
   });
+  await notifyStep(tx, table, step, now, move?.seat ?? null);
 }
 
 export function isOverdue(table: Pick<LoadedTable, "status" | "deadlineAt">, now: Date): boolean {
@@ -162,7 +164,10 @@ export async function syncTableIn(tx: Tx, access: GameAccess, tableId: string): 
   if (me && now.getTime() - me.lastSeenAt.getTime() > HEARTBEAT_MS) {
     await tx.gameSeat.update({ where: { id: me.id }, data: { lastSeenAt: now }, select: { id: true } });
     // Back after a while: the others see it at once.
-    if (now.getTime() - me.lastSeenAt.getTime() > AWAY_AFTER_MS) await publishTable(tx, table.id, table.stateVersion);
+    if (now.getTime() - me.lastSeenAt.getTime() > AWAY_AFTER_MS) {
+      await publishTable(tx, table.id, table.stateVersion);
+      await readTableNotifications(tx, access, table.id, now);
+    }
   }
   if (isOverdue(table, now) || (me && hostMissing(table, now))) {
     table = await lockedTable(tx, access, tableId);
@@ -226,7 +231,7 @@ export async function inviteTo(tx: Tx, access: GameAccess, table: LoadedTable, m
     category: "games",
     type: NOTIFICATION_TYPES.GAME_SESSION_INVITATION,
     title: t("{name} invites you to play {game}", { name: me?.displayName ?? "", game: t(GAME_NAMES[table.game]) }),
-    link: `/games/table/${table.id}`,
+    link: tableLink(table.id),
   });
   return fresh.length;
 }
@@ -267,6 +272,7 @@ export async function takeSeat(tx: Tx, access: GameAccess, table: LoadedTable, n
     where: { tableId: table.id, memberId: access.memberId },
     data: { status: "ACCEPTED", answeredAt: now },
   });
+  await readTableNotifications(tx, access, table.id, now);
   await updateTable(tx, table, table.hostMemberId ? {} : { hostMemberId: access.memberId });
 }
 

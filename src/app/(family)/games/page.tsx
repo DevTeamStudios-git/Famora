@@ -3,7 +3,7 @@ import { PlayroomUnavailable } from "@/components/games/playroom-unavailable";
 import { getT } from "@/lib/i18n/server";
 import { GameError } from "@/server/games/access";
 import { getHub } from "@/server/queries/game-tables";
-import { listRecentGames } from "@/server/queries/games";
+import { listRecent } from "@/server/queries/game-history";
 
 export async function generateMetadata() {
   const t = await getT();
@@ -18,6 +18,5 @@ export default async function PlayroomPage() {
     if (error instanceof GameError) return <PlayroomUnavailable message={error.message} />;
     throw error;
   }
-  const quizora = hub.games.some((entry) => entry.game === "QUIZORA");
-  return <PlayroomHub hub={hub} recent={quizora ? await listRecentGames(6) : []} />;
+  return <PlayroomHub hub={hub} recent={await listRecent()} />;
 }

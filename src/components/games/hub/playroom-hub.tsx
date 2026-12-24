@@ -2,15 +2,15 @@ import Link from "next/link";
 import { ArrowRight, Users } from "lucide-react";
 
 import { SectionHeader } from "@/components/core/page-header";
-import { ActiveGamesList, RecentGamesList } from "@/components/games/game-history";
+import { ActiveGamesList } from "@/components/games/game-history";
 import { CodeForm } from "@/components/games/hub/code-form";
 import { ChessArt, QuizoraArt, UnoArt } from "@/components/games/hub/hub-art";
+import { HistoryList } from "@/components/games/hub/history";
 import { InvitationList, NewTableButton, TableList } from "@/components/games/hub/hub-tables";
 import { MAX_PLAYERS_LIMIT } from "@/lib/games/constants";
 import { GAME_NAMES, GAME_PATHS, type GameKey } from "@/lib/games/game-catalog";
-import type { HubView } from "@/lib/games/table";
+import type { HistoryGame, HubView } from "@/lib/games/table";
 import { getT } from "@/lib/i18n/server";
-import type { RecentGame } from "@/server/queries/games";
 
 const ACCENT: Record<GameKey, string> = { QUIZORA: "coral", CHESS: "teal", UNO: "blue" };
 const ART: Record<GameKey, () => React.ReactNode> = { QUIZORA: QuizoraArt, CHESS: ChessArt, UNO: UnoArt };
@@ -21,7 +21,7 @@ export async function PlayroomHub({
   recent,
 }: {
   hub: HubView;
-  recent: RecentGame[];
+  recent: HistoryGame[];
 }) {
   const t = await getT();
   const about: Record<GameKey, { body: string; players: string }> = {
@@ -35,7 +35,6 @@ export async function PlayroomHub({
       players: t("{min} to {max} players", { min: 2, max: 10 }),
     },
   };
-  const quizora = hub.games.some((entry) => entry.game === "QUIZORA");
   const yourTurn = hub.tables.filter((table) => table.yourTurn);
   const waiting = hub.tables.filter((table) => !table.yourTurn);
 
@@ -145,10 +144,13 @@ export async function PlayroomHub({
         </section>
       ) : null}
 
-      {quizora ? (
+      {hub.games.length ? (
         <section className="space-y-3" aria-labelledby="recent-games">
           <SectionHeader id="recent-games" title={t("Recent games")} />
-          <RecentGamesList games={recent} />
+          <HistoryList games={recent} />
+          <Link href="/games/history" className="inline-flex h-12 items-center gap-2 rounded-xl border border-border px-5 text-sm font-medium hover:bg-muted">
+            {t("History and leaderboard")} <ArrowRight className="size-4" aria-hidden />
+          </Link>
         </section>
       ) : null}
     </div>

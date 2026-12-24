@@ -1,7 +1,7 @@
 import React from 'react';
 import ReactTestRenderer from 'react-test-renderer';
 import { AccessibilityInfo, Alert, Text } from 'react-native';
-import type { HubView, TableSeat, TableView } from '../src/table';
+import { TABLE_CUES, type HistoryView, type HubView, type TableSeat, type TableView } from '../src/table';
 
 class MockApiError extends Error {
   constructor(message: string, readonly status: number, readonly reason?: string) {
@@ -36,9 +36,11 @@ jest.mock('react-native-safe-area-context', () => ({
   SafeAreaView: jest.requireActual('react-native').View,
 }));
 
+import * as native from '../src/native';
 import type { ChessView } from '../src/chess';
 import { dropSquare } from '../src/games/chess/ChessBoard';
 import { ChessHome } from '../src/games/chess/ChessHome';
+import { HistoryScreen } from '../src/games/HistoryScreen';
 import { PlayroomHub } from '../src/games/hub';
 import { JoinGame } from '../src/games/screens';
 import { TableScreen } from '../src/games/table/TableScreen';
@@ -470,6 +472,38 @@ describe('UNO', () => {
     expect(mockGameAction).toHaveBeenCalledWith('game-table-skip', 't1', {});
   });
 
+  it('lets another player skip a host who is away', async () => {
+    const seats = [seat(0, { isHost: false }), seat(1, { isHost: true, connected: false }), seat(2)];
+    const view = await open(uno({ turn: 1, playable: [] }), { isHost: false, seats });
+    await press(view, 'uno-skip');
+    expect(mockGameAction).toHaveBeenCalledWith('game-table-skip', 't1', {});
+  });
+
+  it('plays a sound when something happens, unless muted', async () => {
+    const play = jest.spyOn(native, 'playTones').mockImplementation(() => undefined);
+    const save = jest.spyOn(native.secureStorage, 'setItem').mockResolvedValue();
+    const board = uno();
+    const view = await open(board);
+    expect(play).not.toHaveBeenCalled(); // Nothing new on opening the table.
+    const next = async (stateVersion: number) => {
+      const events = [...board.events, { n: stateVersion, seat: 1, type: 'PLAY' as const, card: 'R2' as const }];
+      mockApi.mockResolvedValue(
+        table({ game: 'UNO', status: 'ACTIVE', stateVersion, seats: [seat(0), seat(1), seat(2)], turnSeats: [0], board: { ...board, events } }),
+      );
+      await ReactTestRenderer.act(async () => {
+        mockSignal({ stateVersion });
+        await jest.advanceTimersByTimeAsync(1000);
+      });
+    };
+    await next(4);
+    expect(play).toHaveBeenCalledTimes(1);
+    expect(play).toHaveBeenCalledWith(TABLE_CUES.capture);
+    await press(view, 'table-sound');
+    expect(save).toHaveBeenCalledWith('famora.tableSound', 'off');
+    await next(5);
+    expect(play).toHaveBeenCalledTimes(1);
+  });
+
   it('shows a spectator no cards', async () => {
     const view = await open(uno({ hand: null, playable: [] }), { role: 'SPECTATOR', seat: null });
     for (const id of ['uno-card-0', 'uno-call', 'uno-draw']) expect(button(view, id)).toBeUndefined();
@@ -484,5 +518,58 @@ describe('UNO', () => {
     await press(view, 'uno-create');
     expect(mockGameAction).toHaveBeenCalledWith('game-table-create', undefined, { game: 'UNO', settings: UNO_DEFAULTS });
     expect(navigate).toHaveBeenCalledWith({ name: 'game-table', id: 'new' });
+  });
+});
+
+describe('history and leaderboard', () => {
+  const past = (id: string, extra = {}) => ({
+    id,
+    game: 'UNO' as const,
+    title: null,
+    players: ['Ada', 'Ben'],
+    playerCount: 2,
+    winners: ['Ben'],
+    finishedAt: '2026-12-20T12:00:00.000Z',
+    ...extra,
+  });
+  const history = (extra: Partial<HistoryView> = {}): HistoryView => ({
+    games: ['QUIZORA', 'CHESS', 'UNO'],
+    game: null,
+    items: [past('u1'), past('q1', { game: 'QUIZORA', title: 'Capitals' })],
+    nextBefore: 123,
+    leaderboard: [
+      { memberId: 'b', name: 'Ben', avatar: null, imageUrl: null, isYou: false, rank: 1, played: 3, wins: 2, draws: 0 },
+      { memberId: 'a', name: 'Ada', avatar: null, imageUrl: null, isYou: true, rank: 2, played: 3, wins: 1, draws: 0 },
+    ],
+    ...extra,
+  });
+
+  it('shows the standings, opens a game, and loads older ones', async () => {
+    mockApi.mockResolvedValue(history());
+    const navigate = jest.fn();
+    const view = await mount(<HistoryScreen initial={null} navigate={navigate} />);
+    expect(mockApi).toHaveBeenCalledWith('games/history/ALL');
+    expect(texts(view)).toEqual(expect.arrayContaining(['2 wins', '1 win', '3 games', 'Ada (you)']));
+    await press(view, 'past-u1');
+    expect(navigate).toHaveBeenLastCalledWith({ name: 'game-table', id: 'u1' });
+    await press(view, 'past-q1');
+    expect(navigate).toHaveBeenLastCalledWith({ name: 'game-results', id: 'q1' });
+
+    mockApi.mockResolvedValue(history({ items: [past('u0')], nextBefore: null, leaderboard: null }));
+    await press(view, 'history-older');
+    expect(mockApi).toHaveBeenLastCalledWith('games/history/ALL/123');
+    expect(button(view, 'past-u0')).toBeDefined();
+    expect(button(view, 'past-u1')).toBeDefined();
+    expect(button(view, 'history-older')).toBeUndefined();
+    expect(texts(view)).toContain('2 wins');
+  });
+
+  it('filters by game', async () => {
+    mockApi.mockResolvedValue(history());
+    const view = await mount(<HistoryScreen initial={null} navigate={jest.fn()} />);
+    mockApi.mockResolvedValue(history({ game: 'CHESS', items: [], nextBefore: null, leaderboard: [] }));
+    await press(view, 'history-CHESS');
+    expect(mockApi).toHaveBeenLastCalledWith('games/history/CHESS');
+    expect(texts(view)).toContain('Finish a game to appear on the leaderboard.');
   });
 });

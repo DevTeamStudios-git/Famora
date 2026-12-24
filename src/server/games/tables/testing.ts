@@ -47,6 +47,7 @@ export function createTestDb(options: { now: () => Date }) {
       status: "SEATED", ready: false, avatarPath: null, avatarConfig: null, score: 0, outcome: null,
       missedTurns: 0, lastReaction: null, lastReactionAt: null,
     }),
+    notification: () => ({ readAt: null }),
     gameInvitation: () => ({ status: "PENDING", createdAt: options.now(), answeredAt: null }),
   };
 

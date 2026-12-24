@@ -288,6 +288,16 @@ export function PlayroomHub({ navigate }: { navigate: Navigate }) {
           <ListGroup>{hub.watch.map(table => tableRow(table, true))}</ListGroup>
         </View>
       ) : null}
+      {hub.games.length ? (
+        <ListGroup>
+          <ListRow
+            testID="games-history"
+            title={t('History and leaderboard')}
+            leading={<Icon name="clock" color={c.muted} />}
+            onPress={() => navigate({ name: 'game-history' })}
+          />
+        </ListGroup>
+      ) : null}
     </Page>
   );
 }

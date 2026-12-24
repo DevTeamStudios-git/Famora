@@ -83,6 +83,7 @@ type NativeServices = {
   downloadFile(url: string, name: string, mime: string): Promise<number>;
   startRecording(): Promise<void>;
   stopRecording(): Promise<PickedFile | null>;
+  playTones?(tones: readonly object[]): void;
 };
 const bridge: NativeServices & Partial<NativeUpdateServices> =
   NativeModules.FamoraNative;
@@ -156,6 +157,8 @@ export const secureStorage = {
   setItem: (key: string, value: string) => requireNative().setItem(key, value),
   removeItem: (key: string) => requireNative().removeItem(key),
 };
+/** Short tones, at the phone's system sound volume. Nothing without the native part. */
+export const playTones = (tones: readonly object[]) => bridge?.playTones?.(tones);
 export const createPKCE = () => requireNative().createPKCE();
 export const pickFile = () => requireNative().pickFile();
 export const pickDateTime = (initialISO: string, dateOnly = false) =>

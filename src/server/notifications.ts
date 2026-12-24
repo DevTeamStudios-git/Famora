@@ -4,7 +4,8 @@ export async function notifyFamily(
   tx: Prisma.TransactionClient,
   input: {
     familyId: string;
-    actorUserId: string;
+    /** Never told about their own action; left out when time decided. */
+    actorUserId?: string;
     memberIds?: string[];
     /** Preference category the recipient can turn off (e.g. "tasks"). */
     category: string;
@@ -13,13 +14,15 @@ export async function notifyFamily(
     title: string;
     body?: string;
     link: string;
+    /** Takes the place of an unread one of the same type and link. */
+    replaceUnread?: boolean;
   },
 ) {
   const members = await tx.familyMember.findMany({
     where: {
       familyId: input.familyId,
       status: "ACTIVE",
-      userId: { not: input.actorUserId },
+      ...(input.actorUserId ? { userId: { not: input.actorUserId } } : {}),
       ...(input.memberIds ? { id: { in: input.memberIds } } : {}),
     },
     select: { userId: true },
@@ -34,6 +37,16 @@ export async function notifyFamily(
       },
     });
     if (preference?.enabled === false) continue;
+    if (input.replaceUnread)
+      await tx.notification.deleteMany({
+        where: {
+          familyId: input.familyId,
+          userId: member.userId,
+          type: input.type ?? input.category,
+          link: input.link,
+          readAt: null,
+        },
+      });
     await tx.notification.create({
       data: {
         familyId: input.familyId,

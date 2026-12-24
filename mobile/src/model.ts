@@ -169,6 +169,8 @@ export function routeForPath(path: string): { name: string; kind?: string; id?: 
   if (url.pathname === '/games') return { name: 'games' };
   if (url.pathname === '/games/chess') return { name: 'game-chess' };
   if (url.pathname === '/games/uno') return { name: 'game-uno' };
+  if (url.pathname === '/games/history')
+    return { name: 'game-history', kind: url.searchParams.get('game') ?? undefined };
   const table = /^\/games\/table\/([0-9a-f-]{36})$/i.exec(url.pathname);
   if (table) return { name: 'game-table', id: table[1] };
   if (url.pathname === '/dms')

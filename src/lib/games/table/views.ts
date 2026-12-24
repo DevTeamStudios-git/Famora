@@ -79,6 +79,40 @@ export type FinishedTable = {
   winners: string[];
   finishedAt: string;
 };
+/** One line of the family's history, for any game. */
+export type HistoryGame = {
+  id: string;
+  game: "QUIZORA" | TableGame;
+  /** A quiz's title; other games are named by their players. */
+  title: string | null;
+  players: string[];
+  playerCount: number;
+  /** Empty after a draw, or when nobody answered. */
+  winners: string[];
+  finishedAt: string;
+};
+export type LeaderboardRow = {
+  memberId: string;
+  name: string;
+  avatar: unknown;
+  imageUrl: string | null;
+  isYou: boolean;
+  rank: number;
+  played: number;
+  wins: number;
+  draws: number;
+};
+export type HistoryView = {
+  /** Games the family has switched on, to filter by. */
+  games: ("QUIZORA" | TableGame)[];
+  /** The filter in use, or null for every game. */
+  game: "QUIZORA" | TableGame | null;
+  items: HistoryGame[];
+  /** Ask with this to get older games; null at the end. */
+  nextBefore: number | null;
+  /** Null when only older games were asked for. */
+  leaderboard: LeaderboardRow[] | null;
+};
 /** One game's own page. */
 export type GameHome = {
   game: TableGame;

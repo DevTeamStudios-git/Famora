@@ -17,9 +17,11 @@ import {
 } from '../../chess';
 import { t } from '../../i18n';
 import { Icon } from '../../icons';
+import { chessCue } from '../../table';
 import { radius, space, TARGET, usePalette } from '../../theme';
 import { useLayout, usePlay } from '../theme';
 import { Face, ReactionBubble } from '../table/seats';
+import { playCue } from '../table/sound';
 import type { TableControls } from '../table/useTable';
 import { ChessBoard } from './ChessBoard';
 import { ChessPiece } from './ChessPiece';
@@ -62,13 +64,15 @@ function Loaded({ table, chess }: { table: TableControls; chess: ChessView }) {
   // Stable, so the board is not rebuilt on every tick.
   const legal = useMemo(() => (active && live && !waiting && !busy ? chess.legal : []), [active, live, waiting, busy, chess.legal]);
 
-  // TalkBack hears each new move.
+  // Everyone hears each new move, and TalkBack says it.
   const said = useRef(count);
   useEffect(() => {
-    if (count > said.current)
+    if (count > said.current) {
+      playCue(chessCue(chess.san[count - 1]));
       AccessibilityInfo.announceForAccessibility(
         describeMove(positions[count - 1], chess.moves[count - 1], chess.san[count - 1], t),
       );
+    }
     said.current = count;
   }, [count, chess.moves, chess.san, positions]);
 

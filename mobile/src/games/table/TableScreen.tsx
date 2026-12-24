@@ -12,6 +12,7 @@ import { useLayout, usePlay } from '../theme';
 import { BOARDS, GAME_OPTIONS, REASONS } from './boards';
 import { InviteSheet } from './InviteSheet';
 import { ReactionBar, SeatList } from './seats';
+import { useTableSound } from './sound';
 import { useTable, type TableControls } from './useTable';
 
 /**
@@ -262,6 +263,7 @@ function Running({
 }) {
   const { view, act, busy } = table;
   const play = usePlay();
+  const [sound, setSound] = useTableSound();
   const Board = BOARDS[view.game];
   const reason = view.result && REASONS[view.game]?.[view.result.reason];
   const rematch = async () => {
@@ -302,6 +304,11 @@ function Running({
       ) : null}
       {Board ? <Board table={table} /> : <SeatList table={table} />}
       {view.role === 'PLAYER' ? <ReactionBar table={table} /> : null}
+      {view.status === 'ACTIVE' ? (
+        <ListGroup>
+          <SwitchRow testID="table-sound" title={t('Sound effects')} value={sound} onChange={setSound} />
+        </ListGroup>
+      ) : null}
     </>
   );
 }

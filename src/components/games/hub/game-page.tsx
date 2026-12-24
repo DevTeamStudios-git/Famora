@@ -70,6 +70,9 @@ export async function GamePage({ game, intro, finishedHint, children }: { game: 
                 {finishedHint}
               </p>
             )}
+            <Link href={`/games/history?game=${game}`} className="inline-flex h-12 items-center rounded-xl border border-border px-5 text-sm font-medium hover:bg-muted">
+              {t("History and leaderboard")}
+            </Link>
           </section>
         </div>
       </div>

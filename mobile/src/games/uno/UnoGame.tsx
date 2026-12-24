@@ -4,7 +4,7 @@ import { AppText, Button } from '../../components';
 import { t } from '../../i18n';
 import { Icon } from '../../icons';
 import { radius, space, TARGET, usePalette } from '../../theme';
-import type { TableSeat } from '../../table';
+import { unoCue, type TableSeat } from '../../table';
 import {
   CARD_COLORS,
   COLORS,
@@ -21,6 +21,7 @@ import {
 import { gameName } from '../names';
 import { Stage, StageText } from '../parts';
 import { Face, ReactionBubble } from '../table/seats';
+import { playCue } from '../table/sound';
 import type { TableControls } from '../table/useTable';
 import { useLayout, usePlay, useReducedMotion } from '../theme';
 import { ColorChip, ColorShape, UnoCard } from './UnoCard';
@@ -55,7 +56,7 @@ function Loaded({ table, uno }: { table: TableControls; uno: UnoView }) {
   const nameOf = (seat: number) => seatOf(seat)?.name ?? '';
   const word = gameName('UNO');
 
-  // TalkBack hears what just happened.
+  // Everyone hears that something happened, and TalkBack says what.
   const latest = uno.events[uno.events.length - 1]?.n ?? 0;
   const said = useRef(latest);
   const story = uno.events.map(event => ({ n: event.n, text: describeUnoEvent(event, nameOf, t) }));
@@ -63,10 +64,13 @@ function Loaded({ table, uno }: { table: TableControls; uno: UnoView }) {
     .filter(line => line.n > said.current)
     .map(line => line.text)
     .join('. ');
+  const heard = uno.events.filter(event => event.n > said.current).map(event => event.type);
+  const cue = heard.length ? unoCue(heard) : null;
   useEffect(() => {
+    if (cue && latest > said.current) playCue(cue);
     if (news) AccessibilityInfo.announceForAccessibility(news);
     said.current = latest;
-  }, [latest, news]);
+  }, [latest, news, cue]);
 
   const send = (move: UnoMove) => {
     setPicked(null);
@@ -90,7 +94,12 @@ function Loaded({ table, uno }: { table: TableControls; uno: UnoView }) {
   const others = mine < 0 ? uno.order : [...uno.order.slice(mine + 1), ...uno.order.slice(0, mine)];
   const catchable = inGame && uno.uno && !uno.uno.called && uno.uno.seat !== me ? uno.uno.seat : null;
   const away =
-    active && view.isHost && !view.deadlineAt && !over && uno.turn !== me && seatOf(uno.turn)?.connected === false;
+    active &&
+    (view.isHost || (inGame && seatOf(uno.turn)?.isHost)) &&
+    !view.deadlineAt &&
+    !over &&
+    uno.turn !== me &&
+    seatOf(uno.turn)?.connected === false;
   const drawText = uno.pending ? t('Draw {count} cards', { count: uno.pending }) : t('Draw a card');
   const strong = { backgroundColor: play.coral };
   const draw = () => send({ type: 'DRAW' });

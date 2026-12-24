@@ -76,6 +76,8 @@ export function titleFor(route: Route, session: Session): string {
       return t('Chess');
     case 'game-uno':
       return gameName('UNO');
+    case 'game-history':
+      return t('History and leaderboard');
     case 'game-join':
       return t('Join a game');
     case 'game-library':

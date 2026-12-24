@@ -282,17 +282,21 @@ export async function makeMove(raw: unknown): TableResult {
   });
 }
 
-/** The host moves on when the player to move is away and no timer runs. */
+/**
+ * The host moves on when the player to move is away and no timer runs. When
+ * the host is the one who is away, any other player may do it.
+ */
 export async function skipAwayPlayer(raw: unknown): TableResult {
   return runTableAction(async () => {
-    const access = await requireGameAccess("games.host", null);
+    const access = await requireGameAccess("games.play", null);
     const { tableId } = tableIdSchema.parse(raw);
     return change(access, tableId, async (tx, table, now) => {
       if (table.status !== "ACTIVE") throw new GameError(NOT_RUNNING, undefined, "FINISHED");
-      if (table.hostMemberId !== access.memberId) throw new GameError(HOST_ONLY);
+      seatOf(table, access);
       const engine = engineFor(table.game);
       const state = await loadState(tx, tableId);
       const player = seated(table).find((seat) => seat.seat === table.turnSeats[0]);
+      if (table.hostMemberId !== access.memberId && player?.memberId !== table.hostMemberId) throw new GameError(HOST_ONLY);
       if (!engine.hostMaySkip?.(state) || table.deadlineAt || !player || isConnected(player.lastSeenAt, now))
         throw new GameError(tKey("Only a player who is away can be skipped."));
       await saveStep(tx, table, engine.timeout(state, contextAt(now)), now);

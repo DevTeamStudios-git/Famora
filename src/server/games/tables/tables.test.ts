@@ -339,6 +339,65 @@ describe("coming back and watching", () => {
   });
 });
 
+describe("notifications", () => {
+  type Row = { userId: string; type: string; title: string; body: string; link: string; readAt: Date | null };
+  const sent = (type: string): Row[] => m.db.data.notification.filter((row: Row) => row.type === type);
+
+  it("tells a player who is away that it is their turn, once per game", async () => {
+    const view = await running();
+    ok(await move(ANA, view.tableId, view.stateVersion, 1));
+    expect(sent("GAME_YOUR_TURN")).toHaveLength(0); // Ben is at the table.
+
+    ok(await move(BEN, view.tableId, view.stateVersion + 1, 1));
+    wait(AWAY_AFTER_MS + 1);
+    await sync(ANA, view.tableId);
+    ok(await move(ANA, view.tableId, view.stateVersion + 2, 1));
+    expect(sent("GAME_YOUR_TURN")).toEqual([
+      expect.objectContaining({
+        userId: `user-${BEN}`,
+        title: "It's your turn in UNO",
+        body: "Ana",
+        link: `/games/table/${view.tableId}`,
+        readAt: null,
+      }),
+    ]);
+
+    // Ben runs out of time, Ana plays again: still one unread line.
+    wait(TOY_TURN_MS + 1);
+    const after = ok(await sync(ANA, view.tableId));
+    ok(await move(ANA, view.tableId, after.stateVersion, 1));
+    expect(sent("GAME_YOUR_TURN")).toHaveLength(1);
+    expect(sent("GAME_YOUR_TURN")[0].readAt).toBeNull();
+
+    // Opening the table answers it.
+    await sync(BEN, view.tableId);
+    expect(sent("GAME_YOUR_TURN")[0].readAt).toEqual(m.now);
+  });
+
+  it("tells only the players who are away how the game ended", async () => {
+    const view = await running([ANA, BEN, CLEO]);
+    wait(AWAY_AFTER_MS + 1);
+    await sync(ANA, view.tableId);
+    await sync(BEN, view.tableId);
+    table(view.tableId).turnSeats = [0];
+    m.db.data.gameState[0].state.total = 9;
+    ok(await move(ANA, view.tableId, view.stateVersion, 1));
+    expect(sent("GAME_RESULTS_READY")).toEqual([
+      expect.objectContaining({ userId: `user-${CLEO}`, title: "Your UNO game is over", body: "Ana won" }),
+    ]);
+    expect(sent("GAME_YOUR_TURN")).toHaveLength(0);
+    expect(JSON.stringify(m.db.data.notification)).not.toContain("SECRET");
+  });
+
+  it("marks an invitation read once the seat is taken", async () => {
+    const { tableId } = ok(await as(ANA, () => actions.createTable({ game: "UNO" })));
+    ok(await as(ANA, () => actions.inviteToTable({ tableId, memberIds: [BEN] })));
+    expect(sent("GAME_SESSION_INVITATION")[0].readAt).toBeNull();
+    ok(await as(BEN, () => actions.answerInvitation({ tableId, accept: true })));
+    expect(sent("GAME_SESSION_INVITATION")[0].readAt).toEqual(m.now);
+  });
+});
+
 describe("hidden cards", () => {
   it("shows each player only their own, and nobody else any", async () => {
     const { tableId, stateVersion } = await running();

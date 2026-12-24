@@ -5,7 +5,7 @@ import { Check, Crown, Hourglass, Trophy, WifiOff, X } from "lucide-react";
 
 import { PlayerAvatar } from "@/components/games/live/ui";
 import type { AvatarConfig } from "@/lib/games/avatar";
-import { AVATAR_COLORS, AVATAR_SHAPES } from "@/lib/games/names";
+import { seatToken } from "@/components/games/table/seat-token";
 import { REACTIONS, REACTION_PAUSE_MS, REACTION_SHOWN_MS, reactionOf, type TableSeat } from "@/lib/games/table";
 import { useT } from "@/lib/i18n/client";
 import { cn } from "@/lib/utils";
@@ -13,7 +13,7 @@ import type { TableControls } from "@/components/games/table/use-table";
 import { reactAtTable } from "@/server/actions/game-tables";
 
 /** A badge that differs from seat to seat, for players without a photo. */
-export const seatToken = (seat: number) => `${AVATAR_SHAPES[seat % AVATAR_SHAPES.length]}-${AVATAR_COLORS[seat % AVATAR_COLORS.length]}`;
+export { seatToken };
 
 /** A player's last quick reaction, for a few seconds. */
 export function ReactionBubble({ reaction, now }: { reaction: NonNullable<TableSeat["reaction"]>; now: () => number }) {

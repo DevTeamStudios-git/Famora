@@ -2784,5 +2784,17 @@
   "About": "About",
   "Version {version}": "Version {version}",
   "Up to 4 MB.": "Up to 4 MB.",
-  "This field is required.": "This field is required."
+  "This field is required.": "This field is required.",
+  "History and leaderboard": "History and leaderboard",
+  "Filter by game": "Filter by game",
+  "All games": "All games",
+  "Newest games": "Newest games",
+  "Older games": "Older games",
+  "Finish a game to appear on the leaderboard.": "Finish a game to appear on the leaderboard.",
+  "Wins": "Wins",
+  "Your {game} game is over": "Your {game} game is over",
+  "It's your turn in {game}": "It's your turn in {game}",
+  "{count} win": "{count} win",
+  "{count} wins": "{count} wins",
+  "See all": "See all"
 }
