@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, useClient } from '../../client';
 import { HEARTBEAT_MS, isNewerView, newMoveId, type TableView } from '../../table';
 import { notifyError } from '../../ui';
+import { isKeptOut } from '../players';
 
 const DEBOUNCE_MS = 80;
 const DEADLINE_SLACK_MS = 250;
@@ -18,6 +19,7 @@ export function useTable(tableId: string) {
   const { api, gameAction, subscribeTable } = useClient();
   const [view, setView] = useState<TableView | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [keptOut, setKeptOut] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const viewRef = useRef<TableView | null>(null);
   const offset = useRef(0);
@@ -43,9 +45,11 @@ export function useTable(tableId: string) {
         queued.current = false;
         accept(await api<TableView>(`games/tables/${encodeURIComponent(tableId)}`));
         setError(null);
+        setKeptOut(null);
       } while (queued.current);
     } catch (problem) {
-      setError(problem instanceof Error ? problem.message : String(problem));
+      if (problem instanceof ApiError && isKeptOut(problem.reason)) setKeptOut(problem.message);
+      else setError(problem instanceof Error ? problem.message : String(problem));
     } finally {
       inFlight.current = false;
     }
@@ -116,7 +120,7 @@ export function useTable(tableId: string) {
   );
 
   const now = useCallback(() => Date.now() + offset.current, []);
-  return { view, error, busy, refresh, act, play, now };
+  return { view, error, keptOut, busy, refresh, act, play, now };
 }
 
 /** What a game's board needs once the table has loaded. */

@@ -5,9 +5,14 @@ import "server-only";
 
 import type { Prisma } from "@/generated/prisma/client";
 import type { Tx } from "@/server/games/db";
+import { hostBlocks } from "@/server/games/host-blocks";
 
 const tableInclude = {
-  seats: { orderBy: { joinedAt: "asc" } },
+  host: hostBlocks,
+  seats: {
+    orderBy: { joinedAt: "asc" },
+    include: { member: { select: { user: { select: { displayName: true } } } } },
+  },
   invitations: {
     orderBy: { createdAt: "asc" },
     include: { member: { select: { user: { select: { displayName: true } } } } },

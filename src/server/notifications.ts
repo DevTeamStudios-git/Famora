@@ -7,6 +7,8 @@ export async function notifyFamily(
     /** Never told about their own action; left out when time decided. */
     actorUserId?: string;
     memberIds?: string[];
+    /** Left out, whoever else is told. */
+    exceptMemberIds?: string[];
     /** Preference category the recipient can turn off (e.g. "tasks"). */
     category: string;
     /** Notification type from NOTIFICATION_TYPES; defaults to the category. */
@@ -24,6 +26,7 @@ export async function notifyFamily(
       status: "ACTIVE",
       ...(input.actorUserId ? { userId: { not: input.actorUserId } } : {}),
       ...(input.memberIds ? { id: { in: input.memberIds } } : {}),
+      ...(input.exceptMemberIds?.length ? { NOT: { id: { in: input.exceptMemberIds } } } : {}),
     },
     select: { userId: true },
   });

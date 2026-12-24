@@ -9,6 +9,7 @@ import { AppText, ListGroup, ListRow, Page, SectionHeader } from '../components'
 import { radius, space } from '../theme';
 import { AvatarEditor } from './AvatarEditor';
 import { CODE_LENGTH, CodeBoxes, LobbyLocked, PlayerBadge, QuizoraMark } from './parts';
+import { NameField } from './players';
 import { accentOf } from './library';
 import { useLayout, usePlay } from './theme';
 import type { ActiveGame, CodeCheck, RecentGame } from './types';
@@ -22,6 +23,8 @@ const STATUS_ERRORS: Partial<Record<CodeCheck['status'], string>> = {
   started: tKey('This game has already started.'),
   finished: tKey('This game has already finished.'),
   full: tKey('This game is full.'),
+  removed: tKey('The host took you out of this game.'),
+  blocked: tKey('This host has blocked you from their games.'),
 };
 
 // ---------------------------------------------------------------------------
@@ -270,6 +273,7 @@ export function JoinGame({
   const play = usePlay();
   const [code, setCode] = useState(initialCode);
   const [step, setStep] = useState<JoinStep>({ kind: 'code' });
+  const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -278,13 +282,14 @@ export function JoinGame({
       const joined = await gameAction<{ sessionId: string }>(
         'game-session-join',
         undefined,
-        avatar ? { code: value, avatar, saveAvatar: save } : { code: value },
+        { code: value, ...(name ? { name } : {}), ...(avatar ? { avatar, saveAvatar: save } : {}) },
       );
       replace({ name: 'game', id: joined.sessionId });
     } catch (problem) {
       if (problem instanceof ApiError && problem.reason === 'LOCKED') setStep({ kind: 'locked' });
       else {
-        setStep({ kind: 'code' });
+        // A name to correct: stay here, with the character as it is.
+        if (!(problem instanceof ApiError) || problem.reason || !name) setStep({ kind: 'code' });
         setError(problem instanceof Error ? problem.message : String(problem));
       }
     }
@@ -304,7 +309,7 @@ export function JoinGame({
       if (status === 'locked') return setStep({ kind: 'locked' });
       const message = STATUS_ERRORS[status];
       if (message || !game) return setError(t(message ?? STATUS_ERRORS.not_found!));
-      if (status !== 'open' || !game.avatarsEnabled) return await enter(value);
+      if (status !== 'open' || (!game.avatarsEnabled && game.nameMode === 'RANDOM')) return await enter(value);
       const saved = game.savedAvatarAllowed ? parseAvatar((await games.avatar()).avatar) : null;
       setStep({ kind: 'avatar', game, saved, start: saved ?? randomAvatar() });
     } catch (problem) {
@@ -319,8 +324,9 @@ export function JoinGame({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const join = (avatar: AvatarConfig, save: boolean) => {
+  const join = (avatar?: AvatarConfig, save?: boolean) => {
     if (busy) return;
+    setError(null);
     setBusy(true);
     void enter(code, avatar, save).finally(() => setBusy(false));
   };
@@ -341,12 +347,12 @@ export function JoinGame({
   if (step.kind === 'avatar') {
     const { game, saved } = step;
     return (
-      <ScrollView contentContainerStyle={styles.content}>
+      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <View style={{ gap: space.xs }}>
           <AppText role="secondary" style={{ color: play.teal, fontWeight: '600' }}>
             {t('Step 2 of 2')}
           </AppText>
-          <Label large>{t('Create your character')}</Label>
+          <Label large>{game.avatarsEnabled ? t('Create your character') : t('Choose your name')}</Label>
           <Label muted>
             {t('{quiz} · hosted by {host}', {
               quiz: game.quizTitle,
@@ -360,7 +366,9 @@ export function JoinGame({
             })}
           </Label>
         </View>
-        {saved ? (
+        {game.nameMode === 'FAMILY' ? <NameField value={name} onChange={setName} /> : null}
+        <ErrorBanner message={error ?? ''} />
+        {saved && game.avatarsEnabled ? (
           <View
             style={{
               flexDirection: 'row',
@@ -380,23 +388,28 @@ export function JoinGame({
             </Button>
           </View>
         ) : null}
-        <ErrorBanner message={error ?? ''} />
-        <AvatarEditor
-          initial={step.start}
-          allowSave={game.savedAvatarAllowed}
-          defaultSave={!saved}
-          note={
-            game.nameMode === 'RANDOM'
-              ? t(
-                  "Names are random in this game, so this character is only used here and isn't saved.",
-                )
-              : undefined
-          }
-          submitLabel={t('Save & join')}
-          busy={busy}
-          onSubmit={join}
-          onCancel={() => setStep({ kind: 'code' })}
-        />
+        {game.avatarsEnabled ? (
+          <AvatarEditor
+            initial={step.start}
+            allowSave={game.savedAvatarAllowed}
+            defaultSave={!saved}
+            note={
+              game.nameMode === 'RANDOM'
+                ? t(
+                    "Names are random in this game, so this character is only used here and isn't saved.",
+                  )
+                : undefined
+            }
+            submitLabel={t('Save & join')}
+            busy={busy}
+            onSubmit={join}
+            onCancel={() => setStep({ kind: 'code' })}
+          />
+        ) : (
+          <Button testID="join-named" disabled={busy} onPress={() => join()}>
+            {t('Join game')}
+          </Button>
+        )}
       </ScrollView>
     );
   }

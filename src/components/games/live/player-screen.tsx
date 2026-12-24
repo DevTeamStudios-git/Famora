@@ -8,11 +8,13 @@ import { Check, Clock3, Flame, Globe2, Hourglass, Lock, LogOut, Pause, Pencil, S
 import { Button } from "@/components/ui/button";
 import type { ParticipantView } from "@/lib/games/projections";
 import { cn } from "@/lib/utils";
-import { leaveGameSession, submitGameAnswer, takeOverGameHost, updateMyGameAvatar } from "@/server/actions/game-session";
+import { leaveGameSession, renameInGame, submitGameAnswer, takeOverGameHost, updateMyGameAvatar } from "@/server/actions/game-session";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { AvatarEditor } from "@/components/games/avatar/avatar-editor";
 import { QuizAvatar } from "@/components/games/avatar/quiz-avatar";
 import { QUIZ_LANGUAGES } from "@/lib/games/constants";
+import { KeptOut } from "@/components/games/players/kept-out";
+import { ChangeName } from "@/components/games/players/name";
 import { useSlideMedia } from "@/components/games/live/slide-media";
 import { PlayerStage } from "@/components/games/live/slides/player-stage";
 import { playCue, unlockAudio } from "@/components/games/live/sounds";
@@ -23,7 +25,7 @@ import { useT } from "@/lib/i18n/client";
 export function PlayerScreen({ initial }: { initial: ParticipantView }) {
   const t = useT();
   const router = useRouter();
-  const { view, refresh, clock, connection, lastError } = useGameSession<ParticipantView>(initial);
+  const { view, refresh, clock, connection, lastError, keptOut } = useGameSession<ParticipantView>(initial);
 
   useEffect(() => {
     if (view.state === "COMPLETED" || view.state === "CANCELLED") router.replace(`/games/results/${view.sessionId}`);
@@ -43,6 +45,7 @@ export function PlayerScreen({ initial }: { initial: ParticipantView }) {
     return result.ok;
   };
 
+  if (keptOut) return <KeptOut message={keptOut} />;
   return (
     <div className={cn("mx-auto flex w-full max-w-2xl flex-1 flex-col gap-4", view.state === "LOBBY" && "lg:max-w-5xl")}>
       <LiveAnnouncer message={stageAnnouncement(view, t)} />
@@ -135,7 +138,7 @@ function WaitingRoom({ view, onChanged }: { view: ParticipantView; onChanged: ()
           <p className="mt-0.5 text-[14px] text-[var(--play-stage-muted)]">{t("Your character is ready.")}</p>
         ) : null}
         <p className="mt-2 text-[15px] text-[var(--play-stage-muted)]">
-          {random ? (
+          {random || view.me.chosenName ? (
             <>
               {t("Your game name is")}{" "}<span className="font-semibold text-[var(--play-stage-foreground)]">{view.me.name}</span>.{" "}
             </>
@@ -166,6 +169,22 @@ function WaitingRoom({ view, onChanged }: { view: ParticipantView; onChanged: ()
             <PlayerChip key={p.participantId} player={p} />
           ))}
         </ul>
+        {random ? null : (
+          <ChangeName
+            current={view.me.name}
+            busy={saving}
+            onSave={(name) =>
+              new Promise((done) =>
+                startSaving(async () => {
+                  const result = await renameInGame({ sessionId: view.sessionId, name });
+                  if (!result.ok) toast.error(t(result.error));
+                  else await onChanged();
+                  done(result.ok);
+                }),
+              )
+            }
+          />
+        )}
         <Button
           variant="ghost"
           className="mx-auto"

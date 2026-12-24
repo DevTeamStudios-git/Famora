@@ -11,6 +11,10 @@ export const SEAT_LIMITS: Record<TableGame, { min: number; max: number }> = {
   UNO: { min: 2, max: 10 },
 };
 
+/** Length of a name a player picks for one game. */
+export const PLAYER_NAME_MIN = 2;
+export const PLAYER_NAME_MAX = 20;
+
 /** Not heard from for this long: shown as away. */
 export const AWAY_AFTER_MS = 45_000;
 /** How often an open screen checks in, and the server writes it down. */

@@ -19,6 +19,7 @@ import {
 import { CONTENT_LIMITS, SLIDE_ACTIONS, SLIDE_TYPES, isChoice, isScored, takesAnswers } from "@/lib/games/builder/slides";
 import { parseSlideContent } from "@/lib/validation/slides";
 import { isValidJoinCode, normalizeJoinCode } from "@/lib/games/codes";
+import { playerNameSchema } from "@/lib/validation/player-name";
 import { gameSettingsPatchSchema } from "@/lib/games/settings";
 import { validateAvatar, type AvatarConfig } from "@/lib/games/avatar";
 
@@ -166,7 +167,19 @@ export const joinSessionSchema = z.object({
   avatar: avatarConfigSchema.optional(),
   /** Also keep it as my saved avatar for future family-name games. */
   saveAvatar: z.boolean().optional(),
+  /** Another name for this game; ignored when names are random. */
+  name: playerNameSchema,
 });
+
+export const renameInGameSchema = z.object({ sessionId: uuid, name: playerNameSchema });
+
+export const removePlayerSchema = z.object({
+  sessionId: uuid,
+  participantId: uuid,
+  /** Also keep them out of every game this host opens. */
+  block: z.boolean().default(false),
+});
+export const restorePlayerSchema = z.object({ sessionId: uuid, participantId: uuid });
 
 export const updateMyGameAvatarSchema = z.object({
   sessionId: uuid,

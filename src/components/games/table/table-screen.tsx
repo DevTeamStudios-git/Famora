@@ -8,6 +8,9 @@ import { Copy, Eye, Flag, LogOut, Play, RotateCcw, UserPlus, WifiOff } from "luc
 
 import { JoinQr } from "@/components/games/live/join-qr";
 import { LiveAnnouncer, StagePanel } from "@/components/games/live/ui";
+import { KeptOut } from "@/components/games/players/kept-out";
+import { ManagePlayers } from "@/components/games/players/manage-players";
+import { ChangeName, NameField } from "@/components/games/players/name";
 import { BOARDS, GAME_OPTIONS, REASONS } from "@/components/games/table/boards";
 import { InviteDialog } from "@/components/games/table/invite-dialog";
 import { ReactionBar, SeatList } from "@/components/games/table/seats";
@@ -37,6 +40,7 @@ import {
   removeFromTable,
   resignTable,
   setReady,
+  setTableName,
   startTable,
   updateTableSettings,
 } from "@/server/actions/game-tables";
@@ -61,6 +65,7 @@ export function TableScreen({ initial, siteUrl }: { initial: TableView; siteUrl:
     else if (await act(() => (question === "CLOSE" ? closeTable(input) : leaveTable(input)))) home();
   };
 
+  if (table.keptOut) return <KeptOut message={table.keptOut} />;
   return (
     <div className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-4">
       <LiveAnnouncer message={announcement(view, t)} />
@@ -80,6 +85,7 @@ export function TableScreen({ initial, siteUrl }: { initial: TableView; siteUrl:
             <Eye className="size-4" aria-hidden /> {t("Watching")}
           </span>
         ) : null}
+        {view.isHost && view.status !== "CANCELLED" ? <Players table={table} /> : null}
         {playing && view.status === "ACTIVE" ? (
           <Button variant="outline" className={BIG} disabled={busy} onClick={() => setQuestion("RESIGN")}>
             <Flag aria-hidden /> {t("Resign")}
@@ -134,6 +140,26 @@ export function TableScreen({ initial, siteUrl }: { initial: TableView; siteUrl:
   );
 }
 
+/** The host sees who is who and may take people off the table. */
+function Players({ table }: { table: TableControls }) {
+  const t = useT();
+  const { view, act, busy } = table;
+  const real = new Map(view.identities?.map((player) => [player.seatId, player.memberName]));
+  const others = view.seats.filter((seat) => !seat.isYou);
+  const left = view.seats.filter((seat) => !seat.left).length;
+  return (
+    <ManagePlayers
+      players={others
+        .filter((seat) => !seat.left || view.status === "FINISHED")
+        .map((seat) => ({ id: seat.id, name: seat.name, realName: real.get(seat.id) ?? seat.name }))}
+      over={view.status === "FINISHED"}
+      busy={busy}
+      warning={view.status === "ACTIVE" && left <= 2 ? t("With one player left, the game ends without a winner.") : undefined}
+      onRemove={async (seatId, block) => (await act(() => removeFromTable({ tableId: view.tableId, seatId, block }))) !== null}
+    />
+  );
+}
+
 function announcement(view: TableView, t: ReturnType<typeof useT>): string {
   if (view.status === "CANCELLED") return t("This table was closed");
   if (view.status === "FINISHED") return resultTitle(view, t);
@@ -155,6 +181,7 @@ function Lobby({ table, siteUrl }: { table: TableControls; siteUrl: string }) {
   const router = useRouter();
   const { view, act, busy } = table;
   const [inviting, setInviting] = useState(false);
+  const [name, setName] = useState("");
   const { tableId } = view;
   const me = view.seats.find((seat) => seat.isYou);
   const full = view.seats.length >= view.maxSeats;
@@ -208,12 +235,19 @@ function Lobby({ table, siteUrl }: { table: TableControls; siteUrl: string }) {
           <div className="flex flex-col items-center gap-4 py-4 text-center">
             <h2 className="text-2xl font-semibold">{view.invited ? t("You're invited") : t("Join this table?")}</h2>
             {full ? <p className="text-[var(--play-stage-muted)]">{t("This table is full.")}</p> : null}
+            {view.role === "VISITOR" && !full ? (
+              view.randomNames ? (
+                <p className="text-[var(--play-stage-muted)]">{t("Everyone gets a random name at this table.")}</p>
+              ) : (
+                <NameField value={name} onChange={setName} onStage />
+              )
+            ) : null}
             <div className="flex flex-wrap justify-center gap-2">
               {view.role === "VISITOR" ? (
                 <button
                   type="button"
                   disabled={busy || full}
-                  onClick={() => void act(() => joinTable({ tableId }))}
+                  onClick={() => void act(() => joinTable({ tableId, name }))}
                   className="inline-flex h-12 items-center rounded-xl bg-[var(--play-coral)] px-6 text-sm font-medium text-white hover:brightness-110 disabled:opacity-50 dark:text-[#141c29]"
                 >
                   {t("Take a seat")}
@@ -241,6 +275,14 @@ function Lobby({ table, siteUrl }: { table: TableControls; siteUrl: string }) {
           table={table}
           onRemove={view.isHost ? (seat) => void act(() => removeFromTable({ tableId, seatId: seat.id })) : undefined}
         />
+        {me && !view.randomNames ? (
+          <ChangeName
+            className="w-full"
+            current={me.name}
+            busy={busy}
+            onSave={async (next) => (await act(() => setTableName({ tableId, name: next }))) !== null}
+          />
+        ) : null}
         {view.invitations.length ? (
           <ul className="space-y-1 px-1 text-sm text-muted-foreground" aria-label={t("Invited")}>
             {view.invitations.map((invitation, index) => (
@@ -275,6 +317,14 @@ function Lobby({ table, siteUrl }: { table: TableControls; siteUrl: string }) {
                 checked={view.allowSpectators}
                 disabled={busy}
                 onCheckedChange={(allowSpectators) => void act(() => updateTableSettings({ tableId, allowSpectators }))}
+              />
+            </label>
+            <label className="flex min-h-14 items-center justify-between gap-4 text-[15px]">
+              {t("Random names")}
+              <Switch
+                checked={view.randomNames}
+                disabled={busy}
+                onCheckedChange={(randomNames) => void act(() => updateTableSettings({ tableId, randomNames }))}
               />
             </label>
           </div>

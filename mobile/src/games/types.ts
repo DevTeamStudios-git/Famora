@@ -126,6 +126,8 @@ export type ParticipantView = SessionBase & {
     avatarToken: string;
     avatar: AvatarConfig | null;
     avatarEditable: boolean;
+    /** The name they chose instead of their family name, if any. */
+    chosenName?: string | null;
     score: number;
     streak: number;
     rank: number | null;
@@ -145,6 +147,8 @@ export type HostView = SessionBase & {
     memberName: string;
     gameName: string | null;
   }[];
+  /** People the host took out, who may be let back in. */
+  removed?: { participantId: string; memberName: string }[];
 };
 
 export type SessionView = ParticipantView | HostView;
@@ -168,6 +172,8 @@ export type ResultsView = {
   questionCount: number;
   standings: (StandingRow & { stats: PlayerStats })[];
   winners: string[];
+  /** Who was behind each name. Host only. */
+  identities?: { participantId: string; memberName: string }[] | null;
   me: (StandingRow & { stats: PlayerStats }) | null;
   polls: {
     index: number;
@@ -186,7 +192,9 @@ export type CodeCheck = {
     | 'full'
     | 'started'
     | 'finished'
-    | 'not_found';
+    | 'not_found'
+    | 'removed'
+    | 'blocked';
   game: {
     sessionId: string;
     quizTitle: string;

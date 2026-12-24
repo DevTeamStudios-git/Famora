@@ -10,6 +10,7 @@ import { InvitationList, NewTableButton, TableList } from "@/components/games/hu
 import { MAX_PLAYERS_LIMIT } from "@/lib/games/constants";
 import { GAME_NAMES, GAME_PATHS, type GameKey } from "@/lib/games/game-catalog";
 import type { HistoryGame, HubView } from "@/lib/games/table";
+import { BlockedPlayersButton } from "@/components/games/players/manage-players";
 import { getT } from "@/lib/i18n/server";
 
 const ACCENT: Record<GameKey, string> = { QUIZORA: "coral", CHESS: "teal", UNO: "blue" };
@@ -148,9 +149,12 @@ export async function PlayroomHub({
         <section className="space-y-3" aria-labelledby="recent-games">
           <SectionHeader id="recent-games" title={t("Recent games")} />
           <HistoryList games={recent} />
-          <Link href="/games/history" className="inline-flex h-12 items-center gap-2 rounded-xl border border-border px-5 text-sm font-medium hover:bg-muted">
-            {t("History and leaderboard")} <ArrowRight className="size-4" aria-hidden />
-          </Link>
+          <div className="flex flex-wrap gap-2">
+            <Link href="/games/history" className="inline-flex h-12 items-center gap-2 rounded-xl border border-border px-5 text-sm font-medium hover:bg-muted">
+              {t("History and leaderboard")} <ArrowRight className="size-4" aria-hidden />
+            </Link>
+            {hub.canHost ? <BlockedPlayersButton /> : null}
+          </div>
         </section>
       ) : null}
     </div>

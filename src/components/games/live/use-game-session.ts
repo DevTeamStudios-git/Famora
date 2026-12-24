@@ -10,6 +10,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 
+import { isKeptOut } from "@/components/games/players/kept-out";
 import type { GameClock } from "@/components/games/live/use-countdown";
 import type { SessionView } from "@/lib/games/projections";
 import { REALTIME_CHANNELS, type QuizEventPayload } from "@/lib/realtime/channels";
@@ -30,6 +31,7 @@ export function useGameSession<V extends SessionView>(initial: V) {
   const [view, setView] = useState<V>(initial);
   const [connection, setConnection] = useState<ConnectionState>("connecting");
   const [lastError, setLastError] = useState<string | null>(null);
+  const [keptOut, setKeptOut] = useState<string | null>(null);
   const viewRef = useRef(view);
   const offsetRef = useRef(0);
   const inFlight = useRef(false);
@@ -67,7 +69,9 @@ export function useGameSession<V extends SessionView>(initial: V) {
         if (result.ok) {
           accept(result.data);
           setLastError(null);
-        } else setLastError(result.error);
+          setKeptOut(null);
+        } else if (isKeptOut(result.reason)) setKeptOut(result.error);
+        else setLastError(result.error);
       } while (queued.current);
     } catch {
       setConnection("reconnecting");
@@ -144,7 +148,7 @@ export function useGameSession<V extends SessionView>(initial: V) {
 
   const clock = useMemo<GameClock>(() => ({ now: () => Date.now() + offsetRef.current }), []);
 
-  return { view, accept, refresh, clock, connection, lastError };
+  return { view, accept, refresh, clock, connection, lastError, keptOut };
 }
 
 /** True when the user (or the game's own setting) asks for less motion. */

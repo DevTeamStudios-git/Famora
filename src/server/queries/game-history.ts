@@ -93,6 +93,8 @@ async function leaderboardOf(access: GameAccess, games: GameKey[]): Promise<Lead
           by: ["memberId", "outcome"],
           where: {
             outcome: { not: null },
+            // Counting it would tell the family who played under that name.
+            disguised: false,
             table: { familyId: access.familyId, game: { in: tableGames }, status: "FINISHED" },
           },
           _count: { _all: true },
@@ -104,8 +106,8 @@ async function leaderboardOf(access: GameAccess, games: GameKey[]): Promise<Lead
           select: {
             settings: true,
             participants: {
-              where: { answeredCount: { gt: 0 } },
-              select: { id: true, memberId: true, score: true, correctCount: true, totalResponseMs: true },
+              where: { answeredCount: { gt: 0 }, removedAt: null },
+              select: { id: true, memberId: true, gameName: true, score: true, correctCount: true, totalResponseMs: true },
             },
           },
         })
@@ -125,7 +127,7 @@ async function leaderboardOf(access: GameAccess, games: GameKey[]): Promise<Lead
     // Playing alone is no win, and counting a game with made-up names would
     // give away who was who.
     if (participants.length < 2 || parseGameSettings(settings).nameMode === "RANDOM") continue;
-    for (const player of rankParticipants(participants)) add(player.memberId, player.rank === 1 ? "WIN" : "LOSS");
+    for (const player of rankParticipants(participants)) if (!player.gameName) add(player.memberId, player.rank === 1 ? "WIN" : "LOSS");
   }
 
   return rankTallies(

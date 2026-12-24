@@ -38,6 +38,7 @@ import {
 import { AvatarEditor } from './AvatarEditor';
 import { space, TARGET } from '../theme';
 import { QuizAvatar } from './QuizAvatar';
+import { ChangeName, KeptOut, ManagePlayers } from './players';
 import { PlayerBadge, Pill, Stage, StageText, Standings } from './parts';
 import { PuzzleInput, PuzzleOrder, itemName } from './puzzle';
 import { ImageSlide, Podium, PollResults, TitleSlide, VideoSlide, useSlideMedia } from './slides';
@@ -81,7 +82,7 @@ export function GameScreen({
   replace: Navigate;
   setBackGuard: (guard: ((proceed: () => void) => boolean) | null) => void;
 }) {
-  const { view, error, act, now } = useGame(id);
+  const { view, error, keptOut, act, now } = useGame(id);
   const state = view?.state;
   const role = view?.role;
 
@@ -91,7 +92,7 @@ export function GameScreen({
   }, [state, id, replace]);
 
   useEffect(() => {
-    if (!state || !LIVE.includes(state)) {
+    if (!state || !LIVE.includes(state) || keptOut) {
       setBackGuard(null);
       return;
     }
@@ -109,8 +110,9 @@ export function GameScreen({
       return true;
     });
     return () => setBackGuard(null);
-  }, [state, role, setBackGuard]);
+  }, [state, role, keptOut, setBackGuard]);
 
+  if (keptOut) return <KeptOut message={keptOut} back={() => replace({ name: 'games' })} />;
   if (!view)
     return (
       <View style={styles.content}>
@@ -256,7 +258,7 @@ function PlayerLobby({
       </StageText>
       {view.me.avatar ? <StageText muted>{t('Your character is ready.')}</StageText> : null}
       <StageText muted>
-        {random ? `${t('Your game name is')} ${view.me.name}. ` : ''}
+        {random || view.me.chosenName ? `${t('Your game name is')} ${view.me.name}. ` : ''}
         {t('Waiting for {host} to start.', { host: view.hostName })}
       </StageText>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, justifyContent: 'center' }}>
@@ -273,6 +275,18 @@ function PlayerLobby({
     <Card>
       <Label heading>{t('Players in the room')}</Label>
       <PlayerGrid players={view.players} />
+      {random ? null : (
+        <ChangeName
+          current={view.me.name}
+          busy={busy}
+          onSave={async name => {
+            setBusy(true);
+            const saved = await attempt(() => act('game-session-name', { name }));
+            setBusy(false);
+            return saved;
+          }}
+        />
+      )}
       <Button
         quiet
         danger
@@ -700,6 +714,27 @@ function HostGame({ view, act, now }: { view: HostView; act: Act; now: () => num
   );
 }
 
+/** The host sees who is who, and may take people out or let them back in. */
+function Players({ view, act }: { view: HostView; act: Act }) {
+  const [busy, setBusy] = useState(false);
+  const real = new Map(view.identities.map(player => [player.participantId, player.memberName]));
+  const run = async (action: string, data: Record<string, unknown>) => {
+    setBusy(true);
+    const done = await attempt(() => act(action, data));
+    setBusy(false);
+    return done;
+  };
+  return (
+    <ManagePlayers
+      players={view.players.map(p => ({ id: p.participantId, name: p.name, realName: real.get(p.participantId) ?? p.name }))}
+      removed={view.removed?.map(p => ({ id: p.participantId, name: p.memberName }))}
+      busy={busy}
+      onRemove={(participantId, block) => run('game-session-remove', { participantId, block })}
+      onRestore={participantId => run('game-session-restore', { participantId })}
+    />
+  );
+}
+
 function LockButton({ view, act }: { view: HostView; act: Act }) {
   const play = usePlay();
   const c = usePalette();
@@ -742,6 +777,8 @@ function HostLobby({ view, act, onSettings }: { view: HostView; act: Act; onSett
   const [busy, setBusy] = useState(false);
   const random = view.settings.nameMode === 'RANDOM';
   const identities = new Map(view.identities.map(i => [i.participantId, i.memberName]));
+  const [revealed, setRevealed] = useState(false);
+  const disguised = view.players.some(p => identities.get(p.participantId) !== p.name);
   const minPlayers = Number(view.settings.minPlayers ?? 1);
   const enough = view.playerCount >= minPlayers;
   const joinUrl = `${server.replace(/\/$/, '')}/games/join?code=${view.code}`;
@@ -796,9 +833,24 @@ function HostLobby({ view, act, onSettings }: { view: HostView; act: Act; onSett
         <LockButton view={view} act={act} />
       </View>
       <AppText role="secondary" tone="muted">
-        {random ? t('Players see only their game names. You can see who is who.') : t('Players appear with their Famora names.')}
+        {random
+          ? t('Players see only their game names. Only you can see who is who.')
+          : t('Players use their Famora name or one they choose.')}
       </AppText>
-      <PlayerGrid players={view.players} subtitle={random ? p => identities.get(p.participantId) : undefined} />
+      <PlayerGrid
+        players={view.players}
+        subtitle={
+          revealed
+            ? p => (identities.get(p.participantId) === p.name ? undefined : identities.get(p.participantId))
+            : undefined
+        }
+      />
+      {disguised ? (
+        <Button secondary testID="lobby-show-names" onPress={() => setRevealed(!revealed)}>
+          {revealed ? t('Hide real names') : t('Show real names')}
+        </Button>
+      ) : null}
+      {view.isHost ? <Players view={view} act={act} /> : null}
       {view.isHost ? (
         <View style={{ gap: space.sm, marginTop: 6 }}>
           <Button disabled={busy || !enough} testID="host-start" onPress={() => void run('game-session-start', { expectedVersion: view.stateVersion })}>
@@ -1104,6 +1156,7 @@ function HostLive({ view, act, now }: { view: HostView; act: Act; now: () => num
             </Button>
             <LockButton view={view} act={act} />
           </View>
+          <Players view={view} act={act} />
         </View>
       ) : null}
     </>
@@ -1166,8 +1219,9 @@ function HostSettings({ view, act, onClose }: { view: HostView; act: Act; onClos
 // ---------------------------------------------------------------------------
 
 export function GameResults({ id, navigate }: { id: string; navigate: Navigate }) {
-  const { games } = useClient();
+  const { games, gameAction } = useClient();
   const { wide } = useLayout();
+  const [blocking, setBlocking] = useState(false);
   const [results, setResults] = useState<ResultsView | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
@@ -1243,6 +1297,23 @@ export function GameResults({ id, navigate }: { id: string; navigate: Navigate }
     <Card>
       <Label heading>{t('Final rankings')}</Label>
       <Standings rows={results.standings} />
+      {results.identities && results.standings.length ? (
+        <ManagePlayers
+          over
+          players={results.standings.map(row => ({
+            id: row.participantId,
+            name: row.name,
+            realName: results.identities?.find(p => p.participantId === row.participantId)?.memberName ?? row.name,
+          }))}
+          busy={blocking}
+          onRemove={async (participantId, block) => {
+            setBlocking(true);
+            const done = await attempt(() => gameAction('game-session-remove', id, { participantId, block }));
+            setBlocking(false);
+            return done;
+          }}
+        />
+      ) : null}
     </Card>
   );
   return (

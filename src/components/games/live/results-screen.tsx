@@ -11,7 +11,8 @@ import type { ResultsView } from "@/lib/games/projections";
 import { OPTION_LABELS } from "@/lib/games/constants";
 import { PollResults } from "@/components/games/live/slides/poll";
 import { cn } from "@/lib/utils";
-import { createGameSession } from "@/server/actions/game-session";
+import { createGameSession, removeGamePlayer } from "@/server/actions/game-session";
+import { ManagePlayers } from "@/components/games/players/manage-players";
 import { playCue } from "@/components/games/live/sounds";
 import { Leaderboard, PlayerAvatar, StagePanel } from "@/components/games/live/ui";
 import { QuizAvatar } from "@/components/games/avatar/quiz-avatar";
@@ -21,6 +22,8 @@ export function ResultsScreen({ results, canHost }: { results: ResultsView; canH
   const t = useT();
   const router = useRouter();
   const [pending, start] = useTransition();
+  const [blocking, setBlocking] = useState(false);
+  const real = new Map(results.identities?.map((player) => [player.participantId, player.memberName]));
   const [details, setDetails] = useState(false);
   const cancelled = results.state === "CANCELLED";
   // Nobody wins on zero points.
@@ -198,6 +201,20 @@ export function ResultsScreen({ results, canHost }: { results: ResultsView; canH
         {results.isHost && canHost && results.quizId ? (
           <Button size="lg" onClick={playAgain} loading={pending}>
             {pending ? null : <RotateCcw aria-hidden />} {" "}{t("Play again")}</Button>
+        ) : null}
+        {results.identities && results.standings.length ? (
+          <ManagePlayers
+            over
+            players={results.standings.map((row) => ({ id: row.participantId, name: row.name, realName: real.get(row.participantId) ?? row.name }))}
+            busy={blocking}
+            onRemove={async (participantId, block) => {
+              setBlocking(true);
+              const result = await removeGamePlayer({ sessionId: results.sessionId, participantId, block });
+              setBlocking(false);
+              if (!result.ok) toast.error(t(result.error));
+              return result.ok;
+            }}
+          />
         ) : null}
         <Button variant="outline" size="lg" asChild>
           <Link href="/games/library">

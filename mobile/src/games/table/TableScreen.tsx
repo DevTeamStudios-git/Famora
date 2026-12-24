@@ -7,6 +7,7 @@ import { SEAT_LIMITS, type TableSeat, type TableView } from '../../table';
 import { space, usePalette } from '../../theme';
 import type { Route } from '../../types';
 import { gameName } from '../names';
+import { ChangeName, KeptOut, ManagePlayers, NameField } from '../players';
 import { Stage, StageText } from '../parts';
 import { useLayout, usePlay } from '../theme';
 import { BOARDS, GAME_OPTIONS, REASONS } from './boards';
@@ -45,6 +46,7 @@ export function TableScreen({
     wasMyTurn.current = myTurn;
   }, [myTurn]);
 
+  if (table.keptOut) return <KeptOut message={table.keptOut} back={back} />;
   if (!view)
     return (
       <Page>{error ? <ErrorState message={error} onRetry={() => void table.refresh()} /> : <Skeleton rows={4} />}</Page>
@@ -69,8 +71,29 @@ export function TableScreen({
       ) : (
         <Running table={ready} replace={replace} back={back} />
       )}
+      {view.isHost && view.status !== 'CANCELLED' ? <Players table={ready} /> : null}
       <Exits table={ready} back={back} />
     </Page>
+  );
+}
+
+/** The host sees who is who and may take people off the table. */
+function Players({ table }: { table: TableControls }) {
+  const { view, act, busy } = table;
+  const real = new Map(view.identities?.map(player => [player.seatId, player.memberName]));
+  const left = view.seats.filter(seat => !seat.left).length;
+  return (
+    <ManagePlayers
+      players={view.seats
+        .filter(seat => !seat.isYou && (!seat.left || view.status === 'FINISHED'))
+        .map(seat => ({ id: seat.id, name: seat.name, realName: real.get(seat.id) ?? seat.name }))}
+      over={view.status === 'FINISHED'}
+      busy={busy}
+      warning={
+        view.status === 'ACTIVE' && left <= 2 ? t('With one player left, the game ends without a winner.') : undefined
+      }
+      onRemove={async (seatId, block) => (await act('remove', { seatId, block })) !== null}
+    />
   );
 }
 
@@ -81,6 +104,7 @@ function Lobby({ table, back }: { table: TableControls; back: () => void }) {
   const play = usePlay();
   const { wide } = useLayout();
   const [inviting, setInviting] = useState(false);
+  const [name, setName] = useState('');
   const me = view.seats.find(seat => seat.isYou);
   const full = view.seats.length >= view.maxSeats;
   const limits = SEAT_LIMITS[view.game];
@@ -129,34 +153,38 @@ function Lobby({ table, back }: { table: TableControls; back: () => void }) {
       </View>
     </Stage>
   ) : (
-    <Stage style={{ paddingVertical: space.xl }}>
-      <StageText size={21} bold>
-        {view.invited ? t("You're invited") : t('Join this table?')}
-      </StageText>
-      {full ? <StageText muted>{t('This table is full.')}</StageText> : null}
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: space.sm, marginTop: space.sm }}>
-        {view.role === 'VISITOR' ? (
-          <Button
-            testID="table-join"
-            disabled={busy || full}
-            onPress={() => void act('join')}
-            style={{ backgroundColor: play.coral }}
-          >
-            {t('Take a seat')}
-          </Button>
-        ) : null}
-        {view.invited ? (
-          <Button
-            testID="table-decline"
-            variant="tonal"
-            disabled={busy}
-            onPress={() => void act('answer', { accept: false }).then(done => done && back())}
-          >
-            {t('Decline')}
-          </Button>
-        ) : null}
-      </View>
-    </Stage>
+    <View style={{ gap: space.lg }}>
+      {view.role === 'VISITOR' && !full && !view.randomNames ? <NameField value={name} onChange={setName} /> : null}
+      <Stage style={{ paddingVertical: space.xl }}>
+        <StageText size={21} bold>
+          {view.invited ? t("You're invited") : t('Join this table?')}
+        </StageText>
+        {full ? <StageText muted>{t('This table is full.')}</StageText> : null}
+        {view.randomNames ? <StageText muted>{t('Everyone gets a random name at this table.')}</StageText> : null}
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: space.sm, marginTop: space.sm }}>
+          {view.role === 'VISITOR' ? (
+            <Button
+              testID="table-join"
+              disabled={busy || full}
+              onPress={() => void act('join', { name })}
+              style={{ backgroundColor: play.coral }}
+            >
+              {t('Take a seat')}
+            </Button>
+          ) : null}
+          {view.invited ? (
+            <Button
+              testID="table-decline"
+              variant="tonal"
+              disabled={busy}
+              onPress={() => void act('answer', { accept: false }).then(done => done && back())}
+            >
+              {t('Decline')}
+            </Button>
+          ) : null}
+        </View>
+      </Stage>
+    </View>
   );
 
   const start = view.isHost ? (
@@ -195,6 +223,13 @@ function Lobby({ table, back }: { table: TableControls; back: () => void }) {
       <View style={wide ? { flex: 1 } : undefined}>{invitation}</View>
       <View style={[{ gap: space.lg }, wide ? { flex: 1 } : null]}>
         <SeatList table={table} onRemove={view.isHost ? remove : undefined} />
+        {me && !view.randomNames ? (
+          <ChangeName
+            current={me.name}
+            busy={busy}
+            onSave={async next => (await act('name', { name: next })) !== null}
+          />
+        ) : null}
         {view.invitations.map((asked, index) => (
           <View key={index} accessible style={{ flexDirection: 'row', gap: space.md }}>
             <AppText role="secondary" tone="muted" numberOfLines={1} style={{ flex: 1 }}>
@@ -234,6 +269,13 @@ function Lobby({ table, back }: { table: TableControls; back: () => void }) {
               value={view.allowSpectators}
               disabled={busy}
               onChange={allowSpectators => void act('settings', { allowSpectators })}
+            />
+            <SwitchRow
+              testID="table-random-names"
+              title={t('Random names')}
+              value={view.randomNames}
+              disabled={busy}
+              onChange={randomNames => void act('settings', { randomNames })}
             />
           </ListGroup>
         ) : null}

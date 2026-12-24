@@ -47,13 +47,13 @@ beforeEach(() => {
 
 describe("JoinForm", () => {
   it("cleans a pasted code, fills every box and checks it", async () => {
-    checkGameCode.mockResolvedValue(open({ avatarsEnabled: false }));
+    checkGameCode.mockResolvedValue(open({ avatarsEnabled: false, nameMode: "RANDOM" }));
     joinGameSession.mockResolvedValue({ ok: true, data: { sessionId: "s-1", role: "PARTICIPANT", reconnected: false } });
     render(<JoinForm />);
     fireEvent.paste(boxes()[0], { clipboardData: { getData: () => " 7kq-9mp " } });
     expect(typed()).toBe("7KQ9MP");
     await waitFor(() => expect(checkGameCode).toHaveBeenCalledWith({ code: "7KQ9MP" }));
-    // Characters are off in this game: straight in, no character step.
+    // No characters and random names in this game: nothing to choose.
     await waitFor(() => expect(joinGameSession).toHaveBeenCalledWith({ code: "7KQ9MP" }));
     await waitFor(() => expect(replace).toHaveBeenCalledWith("/games/play/s-1"));
   });
@@ -105,6 +105,40 @@ describe("JoinForm", () => {
     await waitFor(() =>
       expect(joinGameSession).toHaveBeenCalledWith({ code: "7KQ9MP", avatar: saved, saveAvatar: false }),
     );
+  });
+
+  it("lets me choose a name, and keeps my choices when it is taken", async () => {
+    checkGameCode.mockResolvedValue(open());
+    joinGameSession.mockResolvedValue({ ok: false, error: "Someone already uses that name. Choose another one." });
+    render(<JoinForm initialCode="7KQ9MP" />);
+    const field = await screen.findByLabelText("Your name in this game");
+    expect(field).toHaveAccessibleDescription(/The host can always see who you are/);
+    fireEvent.change(field, { target: { value: "Captain" } });
+    await press("Save & join");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Someone already uses that name.");
+    expect(joinGameSession.mock.calls[0][0]).toMatchObject({ code: "7KQ9MP", name: "Captain" });
+    expect(screen.getByLabelText("Your name in this game")).toHaveValue("Captain");
+  });
+
+  it("asks for a name even without characters, but not with random names", async () => {
+    checkGameCode.mockResolvedValue(open({ avatarsEnabled: false }));
+    joinGameSession.mockResolvedValue({ ok: true, data: { sessionId: "s-1", role: "PARTICIPANT", reconnected: false } });
+    const { unmount } = render(<JoinForm initialCode="7KQ9MP" />);
+    expect(await screen.findByRole("heading", { name: "Choose your name" })).toBeInTheDocument();
+    await press("Join game");
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/games/play/s-1"));
+    unmount();
+    checkGameCode.mockResolvedValue(open({ nameMode: "RANDOM" }));
+    render(<JoinForm initialCode="7KQ9MP" />);
+    expect(await screen.findByRole("heading", { name: "Create your character" })).toBeInTheDocument();
+    expect(screen.queryByLabelText("Your name in this game")).not.toBeInTheDocument();
+  });
+
+  it("explains a block without saying anything about the game", async () => {
+    checkGameCode.mockResolvedValue({ ok: true, data: { status: "blocked", game: null } });
+    render(<JoinForm initialCode="7KQ9MP" />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("This host has blocked you from their games.");
+    expect(joinGameSession).not.toHaveBeenCalled();
   });
 
   it("never loads or saves the saved character in random-name games", async () => {

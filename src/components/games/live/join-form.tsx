@@ -10,6 +10,7 @@ import { JOIN_CODE_LENGTH, sanitizeJoinCodeInput } from "@/lib/games/codes";
 import { cn } from "@/lib/utils";
 import { checkGameCode, getMyAvatar, joinGameSession, type CodeCheck } from "@/server/actions/game-session";
 import { AvatarEditor } from "@/components/games/avatar/avatar-editor";
+import { NameField } from "@/components/games/players/name";
 import { LobbyLockedCard } from "@/components/games/live/lobby-locked";
 import { QuizAvatar } from "@/components/games/avatar/quiz-avatar";
 import { randomAvatar, type AvatarConfig } from "@/lib/games/avatar";
@@ -113,6 +114,8 @@ const STATUS_ERRORS: Partial<Record<CodeCheck["status"], string>> = {
   started: "This game has already started.",
   finished: "This game has already finished.",
   full: "This game is full.",
+  removed: "The host took you out of this game.",
+  blocked: "This host has blocked you from their games.",
 };
 
 /**
@@ -126,15 +129,17 @@ export function JoinForm({ initialCode = "" }: { initialCode?: string }) {
   const [code, setCode] = useState(() => sanitizeJoinCodeInput(initialCode));
   const [error, setError] = useState<string | null>(null);
   const [step, setStep] = useState<Step>({ kind: "code" });
+  const [name, setName] = useState("");
   const [pending, start] = useTransition();
   const autoTried = useRef(false);
 
   const enter = async (value: string, avatar?: AvatarConfig, saveAvatar?: boolean) => {
-    const result = await joinGameSession({ code: value, ...(avatar ? { avatar, saveAvatar } : {}) });
+    const result = await joinGameSession({ code: value, ...(name ? { name } : {}), ...(avatar ? { avatar, saveAvatar } : {}) });
     if (!result.ok) {
       if (result.reason === "LOCKED") setStep({ kind: "locked" });
       else {
-        setStep({ kind: "code" });
+        // A name to correct: stay here, with the character as it is.
+        if (result.reason || !name) setStep({ kind: "code" });
         setError(t(result.error));
       }
       return;
@@ -154,16 +159,17 @@ export function JoinForm({ initialCode = "" }: { initialCode?: string }) {
       if (status === "locked") return void setStep({ kind: "locked" });
       const message = STATUS_ERRORS[status];
       if (message || !game) return void setError(t(message ?? STATUS_ERRORS.not_found!));
-      // Already in (or hosting), or no characters in this game: go in now.
-      if (status !== "open" || !game.avatarsEnabled) return enter(value);
+      // Already in (or hosting), or nothing to choose in this game: go in now.
+      if (status !== "open" || (!game.avatarsEnabled && game.nameMode === "RANDOM")) return enter(value);
       const mine = game.savedAvatarAllowed ? await getMyAvatar() : null;
       const saved = mine?.ok ? mine.data.avatar : null;
       setStep({ kind: "avatar", game, saved, start: saved ?? randomAvatar() });
     });
   };
 
-  const join = (avatar: AvatarConfig, save: boolean) => {
+  const join = (avatar?: AvatarConfig, save?: boolean) => {
     if (pending) return;
+    setError(null);
     start(() => enter(code, avatar, save));
   };
 
@@ -193,7 +199,7 @@ export function JoinForm({ initialCode = "" }: { initialCode?: string }) {
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0 space-y-1">
             <p className="text-[12.5px] font-medium text-[var(--play-teal)]">{t("Step 2 of 2")}</p>
-            <h1 className="text-[24px] font-semibold tracking-[-0.01em] sm:text-[26px]">{t("Create your character")}</h1>
+            <h1 className="text-[24px] font-semibold tracking-[-0.01em] sm:text-[26px]">{game.avatarsEnabled ? t("Create your character") : t("Choose your name")}</h1>
             <p className="text-[14px] text-muted-foreground">
               {t("{quiz} · hosted by {host}", { quiz: game.quizTitle, host: game.hostName })}
             </p>
@@ -203,6 +209,14 @@ export function JoinForm({ initialCode = "" }: { initialCode?: string }) {
             {t("{count} / {max} players", { count: game.playerCount, max: game.maxPlayers })}
           </span>
         </div>
+        {game.nameMode === "FAMILY" ? (
+          <div className="w-full max-w-md">
+            <NameField value={name} onChange={setName} />
+          </div>
+        ) : null}
+        {error ? (
+          <p role="alert" className="text-[13.5px] text-[var(--play-coral)]">{error}</p>
+        ) : null}
         {saved ? (
           <div className="flex flex-wrap items-center gap-3 rounded-2xl bg-[var(--play-teal-soft)] p-3">
             <span className="flex size-12 items-end justify-center overflow-hidden rounded-full bg-card">
@@ -214,27 +228,33 @@ export function JoinForm({ initialCode = "" }: { initialCode?: string }) {
             </Button>
           </div>
         ) : null}
-        {error ? (
-          <p role="alert" className="text-[13.5px] text-[var(--play-coral)]">{error}</p>
-        ) : null}
-        <AvatarEditor
-          initial={step.start}
-          allowSave={game.savedAvatarAllowed}
-          defaultSave={!saved}
-          note={
-            game.nameMode === "RANDOM"
-              ? t("Names are random in this game, so this character is only used here and isn't saved.")
-              : undefined
-          }
-          submitLabel={t("Save & join")}
-          pending={pending}
-          onSubmit={join}
-          secondary={
+        {game.avatarsEnabled ? (
+          <AvatarEditor
+            initial={step.start}
+            allowSave={game.savedAvatarAllowed}
+            defaultSave={!saved}
+            note={
+              game.nameMode === "RANDOM"
+                ? t("Names are random in this game, so this character is only used here and isn't saved.")
+                : undefined
+            }
+            submitLabel={t("Save & join")}
+            pending={pending}
+            onSubmit={join}
+            secondary={
+              <Button type="button" variant="ghost" size="lg" onClick={() => setStep({ kind: "code" })}>
+                <ArrowLeft aria-hidden /> {t("Back")}
+              </Button>
+            }
+          />
+        ) : (
+          <div className="flex gap-2">
             <Button type="button" variant="ghost" size="lg" onClick={() => setStep({ kind: "code" })}>
               <ArrowLeft aria-hidden /> {t("Back")}
             </Button>
-          }
-        />
+            <Button type="button" size="lg" loading={pending} onClick={() => join()}>{t("Join game")}</Button>
+          </div>
+        )}
       </div>
     );
   }
