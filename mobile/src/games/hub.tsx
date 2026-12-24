@@ -10,6 +10,7 @@ import type { Route } from '../types';
 import { notifyError } from '../ui';
 import { ChessArt, QuizoraArt, UnoArt } from './HubArt';
 import { gameName } from './names';
+import { BlockedPlayersSheet } from './players';
 import { usePlay } from './theme';
 
 type Navigate = (route: Route) => void;
@@ -118,6 +119,7 @@ export function PlayroomHub({ navigate }: { navigate: Navigate }) {
   const [hub, setHub] = useState<HubView | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [blocked, setBlocked] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -296,8 +298,17 @@ export function PlayroomHub({ navigate }: { navigate: Navigate }) {
             leading={<Icon name="clock" color={c.muted} />}
             onPress={() => navigate({ name: 'game-history' })}
           />
+          {hub.canHost ? (
+            <ListRow
+              testID="games-blocked"
+              title={t('Blocked players')}
+              leading={<Icon name="shield" color={c.muted} />}
+              onPress={() => setBlocked(true)}
+            />
+          ) : null}
         </ListGroup>
       ) : null}
+      {blocked ? <BlockedPlayersSheet onClose={() => setBlocked(false)} /> : null}
     </Page>
   );
 }

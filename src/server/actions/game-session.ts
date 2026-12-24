@@ -23,6 +23,7 @@ import {
   HOST_IDLE_TAKEOVER_MS,
   QUIZ_LANGUAGE_CODES,
 } from "@/lib/games/constants";
+import { tKey } from "@/lib/games/table";
 import { hostDefaultsPatch } from "@/lib/games/host-defaults";
 import { assertQuizCan } from "@/server/games/quiz-access";
 import { rankParticipants } from "@/lib/games/leaderboard";
@@ -57,6 +58,9 @@ import {
   hostActionSchema,
   joinSessionSchema,
   lobbyLockSchema,
+  removePlayerSchema,
+  renameInGameSchema,
+  restorePlayerSchema,
   saveAvatarSchema,
   sessionIdSchema,
   slideActionSchema,
@@ -75,7 +79,9 @@ import {
 } from "@/server/games/access";
 import { dbNow, lockSession, publishQuizEvent, type Tx } from "@/server/games/db";
 import { loadQuestion, loadSession } from "@/server/games/load";
-import { buildSessionView, type LoadedSession } from "@/server/games/views";
+import { isBlockedBy } from "@/server/games/host-blocks";
+import { BLOCKED, TAKEN_OUT, blockPlayer, chosenName, notInGame } from "@/server/games/players";
+import { buildSessionView, playerName, type LoadedSession } from "@/server/games/views";
 import { notifyFamily } from "@/server/notifications";
 import { viewerFor } from "@/server/queries/games";
 import { getT } from "@/lib/i18n/server";
@@ -122,7 +128,7 @@ async function currentView(tx: Tx, access: GameAccess, sessionId: string, now?: 
   const session = await requireSession(tx, access, sessionId);
   const question = await loadQuestion(tx, sessionId, session.currentIndex);
   const view = buildSessionView(session, question, viewerFor(access), now ?? (await dbNow(tx)));
-  if (!view) throw new GameError("Join this game with its code first.");
+  if (!view) throw notInGame(session, access.memberId);
   return view;
 }
 
@@ -148,6 +154,11 @@ async function memberIdentity(tx: Tx, access: GameAccess) {
   return member.user;
 }
 
+/** Names the other players go by. */
+function otherNames(session: LoadedSession, memberId: string): string[] {
+  return activeParticipants(session).filter((p) => p.memberId !== memberId).map(playerName);
+}
+
 /** The member's saved avatar, or null. */
 async function savedAvatarOf(tx: Pick<Tx, "playerAvatar">, memberId: string): Promise<AvatarConfig | null> {
   const row = await tx.playerAvatar.findUnique({ where: { memberId }, select: { config: true } });
@@ -163,18 +174,19 @@ async function saveAvatarFor(tx: Pick<Tx, "playerAvatar">, memberId: string, ava
 }
 
 /**
- * The character a joining player gets. Random-name games never fall back to
- * the saved avatar: a familiar look would reveal who is behind the name.
+ * The character a joining player gets. Someone under a random or chosen name
+ * never gets the saved avatar: a familiar look would reveal who they are.
  */
 async function joiningAvatar(
   tx: Pick<Tx, "playerAvatar">,
   memberId: string,
   settings: GameSettings,
   chosen: AvatarConfig | undefined,
+  gameName: string | null,
 ): Promise<AvatarConfig | null> {
   if (!settings.avatarsEnabled) return null;
   if (chosen) return chosen;
-  if (settings.nameMode === "FAMILY" && settings.useSavedAvatars) {
+  if (settings.nameMode === "FAMILY" && !gameName && settings.useSavedAvatars) {
     const saved = await savedAvatarOf(tx, memberId);
     if (saved) return saved;
   }
@@ -465,10 +477,12 @@ export async function createGameSession(
 
     const host = await memberIdentity(prisma, access);
     const t = await getT();
+    const blocked = await prisma.gameBlock.findMany({ where: { hostMemberId: access.memberId }, select: { memberId: true } });
     await prisma.$transaction((tx) =>
       notifyFamily(tx, {
         familyId: access.familyId,
         actorUserId: access.user.id,
+        exceptMemberIds: blocked.map((block) => block.memberId),
         category: "games",
         type: NOTIFICATION_TYPES.GAME_SESSION_INVITATION,
         title: t("{host} is hosting \"{title}\"", { host: host.displayName, title: quiz.title }),
@@ -483,7 +497,7 @@ export async function createGameSession(
 }
 
 export type CodeCheck = {
-  status: "open" | "joined" | "host" | "locked" | "full" | "started" | "finished" | "not_found";
+  status: "open" | "joined" | "host" | "locked" | "full" | "started" | "finished" | "not_found" | "removed" | "blocked";
   /** Only for a game this member may enter (open, already joined, or theirs). */
   game: {
     sessionId: string;
@@ -534,6 +548,8 @@ export async function checkGameCode(rawInput: unknown): Promise<GameResult<CodeC
     };
     if (isTerminal(session.state)) return { status: "finished" as const, game: null };
     if (session.hostMemberId === access.memberId) return { status: "host" as const, game };
+    if (isBlockedBy(session.host, access.memberId)) return { status: "blocked" as const, game: null };
+    if (mine?.removedAt) return { status: "removed" as const, game: null };
     // Someone already in the game is always let back in (lock or not).
     if (mine && (mine.status !== "LEFT" || session.state === "LOBBY" || settings.allowReconnect))
       return { status: "joined" as const, game };
@@ -574,6 +590,11 @@ export async function joinGameSession(
       const settings = parseGameSettings(session.settings);
       const now = await dbNow(tx);
       const existing = session.participants.find((p) => p.memberId === access.memberId);
+      if (isBlockedBy(session.host, access.memberId)) throw new GameError(BLOCKED, undefined, "BLOCKED");
+      if (existing?.removedAt) throw new GameError(TAKEN_OUT, undefined, "REMOVED");
+      // Names are fixed once the game starts, like characters.
+      const mayName = settings.nameMode === "FAMILY" && session.state === "LOBBY";
+      const chosen = mayName ? await chosenName(tx, access, input.name, otherNames(session, access.memberId)) : null;
       const active = activeParticipants(session);
       // A player may re-pick their character while the lobby is open.
       const restyle = session.state === "LOBBY" && settings.avatarsEnabled && input.avatar;
@@ -583,9 +604,9 @@ export async function joinGameSession(
         const wasAway = now.getTime() - existing.lastSeenAt.getTime() > DISCONNECTED_AFTER_MS;
         await tx.quizParticipant.update({
           where: { id: existing.id },
-          data: { lastSeenAt: now, ...(restyle ? { avatarConfig: input.avatar } : {}) },
+          data: { lastSeenAt: now, ...(restyle ? { avatarConfig: input.avatar } : {}), ...(chosen ? { gameName: chosen } : {}) },
         });
-        if (restyle)
+        if (restyle || chosen)
           await publishQuizEvent(tx, session.id, QUIZ_EVENTS.PARTICIPANT_AVATAR_UPDATED, session.stateVersion);
         if (wasAway)
           await publishQuizEvent(tx, session.id, QUIZ_EVENTS.PARTICIPANT_RECONNECTED, session.stateVersion);
@@ -601,11 +622,11 @@ export async function joinGameSession(
         const gameName =
           settings.nameMode === "RANDOM"
             ? (existing.gameName ?? drawGameName(active.flatMap((p) => p.gameName ?? []), secureRandomSource()))
-            : existing.gameName;
+            : (chosen ?? existing.gameName);
         const avatarConfig = restyle
           ? input.avatar
           : (parseAvatar(existing.avatarConfig) ??
-            (await joiningAvatar(tx, access.memberId, settings, undefined)));
+            (await joiningAvatar(tx, access.memberId, settings, undefined, gameName)));
         await tx.quizParticipant.update({
           where: { id: existing.id },
           data: { status: "ACTIVE", leftAt: null, lastSeenAt: now, gameName, avatarConfig: avatarConfig ?? undefined },
@@ -624,18 +645,18 @@ export async function joinGameSession(
       if (active.length >= settings.maxPlayers) throw new GameError("This game is full.", undefined, "FULL");
       const me = await memberIdentity(tx, access);
       const random = secureRandomSource();
-      const avatarConfig = await joiningAvatar(tx, access.memberId, settings, input.avatar);
+      const gameName =
+        settings.nameMode === "RANDOM" ? drawGameName(session.participants.flatMap((p) => p.gameName ?? []), random) : chosen;
+      const avatarConfig = await joiningAvatar(tx, access.memberId, settings, input.avatar, gameName);
       await tx.quizParticipant.create({
         data: {
           sessionId: session.id,
           memberId: access.memberId,
+          // Never shown to other players when there is a gameName.
           // Public projection only: display name and avatar, never a role.
           displayNameSnapshot: me.displayName,
           avatarPathSnapshot: me.avatarUrl,
-          gameName:
-            settings.nameMode === "RANDOM"
-              ? drawGameName(session.participants.flatMap((p) => p.gameName ?? []), random)
-              : null,
+          gameName,
           avatarToken: drawAvatarToken(session.participants.map((p) => p.avatarToken), random),
           avatarConfig: avatarConfig ?? undefined,
           lastSeenAt: now,
@@ -693,6 +714,26 @@ export async function updateMyGameAvatar(rawInput: unknown): Promise<GameResult<
   }, "Couldn't update your character.");
 }
 
+/** Another name for this game, or none for the family name. Lobby only. */
+export async function renameInGame(rawInput: unknown): Promise<GameResult<SessionView>> {
+  return runGameAction(async () => {
+    const access = await requireGameAccess("games.play");
+    const input = renameInGameSchema.parse(rawInput);
+    return prisma.$transaction(async (tx) => {
+      const session = await lockedSession(tx, access, input.sessionId);
+      const me = myParticipant(session, access);
+      if (!me) throw notInGame(session, access.memberId);
+      if (session.state !== "LOBBY") throw new GameError("Names are locked once the game starts.");
+      if (parseGameSettings(session.settings).nameMode === "RANDOM")
+        throw new GameError(tKey("The host turned on random names for this game."));
+      const gameName = await chosenName(tx, access, input.name, otherNames(session, access.memberId));
+      await tx.quizParticipant.update({ where: { id: me.id }, data: { gameName } });
+      await publishQuizEvent(tx, session.id, QUIZ_EVENTS.PARTICIPANT_AVATAR_UPDATED, session.stateVersion);
+      return currentView(tx, access, session.id);
+    });
+  }, "Couldn't change your name. Please try again.");
+}
+
 export async function leaveGameSession(rawInput: unknown): Promise<GameResult<{ sessionId: string }>> {
   return runGameAction(async () => {
     const access = await requireGameAccess("games.play");
@@ -727,8 +768,7 @@ export async function syncGameSession(rawInput: unknown): Promise<GameResult<Ses
       let now = await dbNow(tx);
       const isHost = session.hostMemberId === access.memberId;
       const me = myParticipant(session, access);
-      if (!isHost && !me && !canModerateGames(access))
-        throw new GameError("Join this game with its code first.");
+      if (!isHost && !me && !canModerateGames(access)) throw notInGame(session, access.memberId);
 
       if (pendingSystemEvent(snapshotOf(session), parseGameSettings(session.settings), now, currentType(session))) {
         await lockSession(tx, sessionId);
@@ -759,6 +799,50 @@ async function requireHost(tx: Tx, access: GameAccess, sessionId: string) {
   if (session.hostMemberId !== access.memberId || !hasPermission(access.membership, "games.host"))
     throw new GameError("Only the host can change this game.");
   return session;
+}
+
+/**
+ * The host takes a player out, in the lobby or mid-game. They can't come back
+ * to this game unless the host lets them, and when blocked, to none of the
+ * host's games.
+ */
+export async function removeGamePlayer(rawInput: unknown): Promise<GameResult<SessionView>> {
+  return runGameAction(async () => {
+    const access = await requireGameAccess("games.host");
+    const input = removePlayerSchema.parse(rawInput);
+    return prisma.$transaction(async (tx) => {
+      const session = await requireHost(tx, access, input.sessionId);
+      const player = session.participants.find((p) => p.id === input.participantId);
+      if (!player || player.memberId === access.memberId) return currentView(tx, access, session.id);
+      if (input.block) await blockPlayer(tx, access, player.memberId);
+      if (!player.removedAt && !isTerminal(session.state)) {
+        const now = await dbNow(tx);
+        await tx.quizParticipant.update({
+          where: { id: player.id },
+          data: { status: "LEFT", leftAt: now, removedAt: now, ...(session.state === "LOBBY" ? { gameName: null } : {}) },
+        });
+        await publishQuizEvent(tx, session.id, QUIZ_EVENTS.PARTICIPANT_LEFT, session.stateVersion);
+      }
+      return currentView(tx, access, session.id);
+    });
+  }, "Couldn't take this player out. Please try again.");
+}
+
+/** Someone who was taken out may enter the code again. */
+export async function restoreGamePlayer(rawInput: unknown): Promise<GameResult<SessionView>> {
+  return runGameAction(async () => {
+    const access = await requireGameAccess("games.host");
+    const input = restorePlayerSchema.parse(rawInput);
+    return prisma.$transaction(async (tx) => {
+      const session = await requireHost(tx, access, input.sessionId);
+      await tx.quizParticipant.updateMany({
+        where: { id: input.participantId, sessionId: session.id },
+        data: { removedAt: null },
+      });
+      await publishQuizEvent(tx, session.id, QUIZ_EVENTS.SETTINGS_UPDATED, session.stateVersion);
+      return currentView(tx, access, session.id);
+    });
+  }, "Couldn't let this player back in. Please try again.");
 }
 
 export async function updateGameSettings(rawInput: unknown): Promise<GameResult<SessionView>> {
@@ -919,7 +1003,7 @@ export async function hostSlideAction(rawInput: unknown): Promise<GameResult<Ses
       if (session.pausedAt) throw new GameError("Resume the game first.");
       const now = await dbNow(tx);
       const ranks = board
-        ? rankParticipants(session.participants.filter((p) => p.status !== "LEFT" || p.answeredCount > 0)).map((r) => r.rank)
+        ? rankParticipants(session.participants.filter((p) => !p.removedAt && (p.status !== "LEFT" || p.answeredCount > 0))).map((r) => r.rank)
         : [];
       const result = applySlideAction(slide, readSlideState(session.slideState), input.action, now, ranks);
       if (!result.ok) throw new GameError(result.error);

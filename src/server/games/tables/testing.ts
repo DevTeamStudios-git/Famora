@@ -26,7 +26,7 @@ function matches(row: Row, where: Where = {}): boolean {
 export function createTestDb(options: { now: () => Date }) {
   const data: Record<string, Row[]> = {
     gameTable: [], gameSeat: [], gameInvitation: [], gameMove: [], gameState: [],
-    familyMember: [], quizSession: [], familyFeature: [], notification: [], auditLog: [],
+    gameBlock: [], familyMember: [], quizSession: [], familyFeature: [], notification: [], auditLog: [],
   };
   const published: { tableId: unknown; stateVersion: unknown }[] = [];
   const locks = new Map<string, Promise<void>>();
@@ -36,15 +36,17 @@ export function createTestDb(options: { now: () => Date }) {
     gameTable: [["code"], ["rematchOfId"]],
     gameSeat: [["tableId", "memberId"], ["tableId", "seat"]],
     gameInvitation: [["tableId", "memberId"]],
+    gameBlock: [["hostMemberId", "memberId"]],
     gameMove: [["tableId", "sequence"], ["tableId", "moveId"]],
   };
   const defaults: Record<string, () => Row> = {
     gameTable: () => ({
+      randomNames: false,
       status: "LOBBY", stateVersion: 0, moveCount: 0, turnSeats: [], deadlineAt: null, result: null,
       rematchOfId: null, startedAt: null, finishedAt: null, updatedAt: options.now(),
     }),
     gameSeat: () => ({
-      status: "SEATED", ready: false, avatarPath: null, avatarConfig: null, score: 0, outcome: null,
+      status: "SEATED", ready: false, disguised: false, avatarPath: null, avatarConfig: null, score: 0, outcome: null,
       missedTurns: 0, lastReaction: null, lastReactionAt: null,
     }),
     notification: () => ({ readAt: null }),
@@ -52,12 +54,14 @@ export function createTestDb(options: { now: () => Date }) {
   };
 
   function withRelations(model: string, row: Row): Row {
-    if (model !== "gameTable") return { ...row };
     const names = (memberId: unknown) => data.familyMember.find((member) => member.id === memberId);
+    if (model === "gameBlock") return { ...row, member: names(row.memberId) };
+    if (model !== "gameTable") return { ...row };
     const rematch = data.gameTable.find((table) => table.rematchOfId === row.id);
     return {
       ...row,
-      seats: data.gameSeat.filter((seat) => seat.tableId === row.id).map((seat) => ({ ...seat })),
+      seats: data.gameSeat.filter((seat) => seat.tableId === row.id).map((seat) => ({ ...seat, member: names(seat.memberId) })),
+      host: { blockedPlayers: data.gameBlock.filter((block) => block.hostMemberId === row.hostMemberId).map((block) => ({ ...block })) },
       invitations: data.gameInvitation
         .filter((invitation) => invitation.tableId === row.id)
         .map((invitation) => ({ ...invitation, member: names(invitation.memberId) })),

@@ -12,6 +12,7 @@ import {
   type TableView,
 } from "@/lib/games/table";
 import { parseAvatar } from "@/lib/games/avatar";
+import { isBlockedBy } from "@/server/games/host-blocks";
 import type { GameEngine } from "@/server/games/tables/engine";
 import { seated, type LoadedTable, type TakenSeat } from "@/server/games/tables/store";
 
@@ -27,12 +28,19 @@ export type TableViewer = {
 export function roleAt(table: LoadedTable, viewer: TableViewer): TableRole | null {
   const mine = table.seats.find((seat) => seat.memberId === viewer.memberId);
   if (mine?.status === "SEATED") return "PLAYER";
-  const invited = isInvited(table, viewer.memberId);
+  if (table.status !== "FINISHED" && keptOut(table, viewer.memberId)) return viewer.canModerate ? "MODERATOR" : null;
   if (table.status === "LOBBY" || table.status === "CANCELLED") {
-    if (viewer.canPlay && (mine?.status !== "REMOVED" || invited)) return "VISITOR";
+    if (viewer.canPlay) return "VISITOR";
   } else if (viewer.canRead && (table.allowSpectators || (table.status === "FINISHED" && mine && mine.seat !== null)))
     return "SPECTATOR";
   return viewer.canModerate ? "MODERATOR" : null;
+}
+
+/** Whether the host blocked this member, or took them off this table for now. */
+export function keptOut(table: LoadedTable, memberId: string): "BLOCKED" | "REMOVED" | null {
+  if (isBlockedBy(table.host, memberId)) return "BLOCKED";
+  const removed = table.seats.some((seat) => seat.memberId === memberId && seat.status === "REMOVED");
+  return removed && !isInvited(table, memberId) ? "REMOVED" : null;
 }
 
 export function isInvited(table: LoadedTable, memberId: string): boolean {
@@ -82,6 +90,7 @@ export function buildTableView(input: {
     invited: isInvited(table, viewer.memberId),
     maxSeats: table.maxSeats,
     allowSpectators: table.allowSpectators,
+    randomNames: table.randomNames,
     settings: table.settings,
     seats: places.map((seat) => {
       const reaction = reactionOf(seat.lastReaction);
@@ -105,6 +114,7 @@ export function buildTableView(input: {
             : null,
       };
     }),
+    identities: isHost ? places.map((seat) => ({ seatId: seat.id, memberName: seat.member.user.displayName })) : null,
     invitations: isHost
       ? table.invitations.flatMap((invitation) =>
           invitation.status === "ACCEPTED"

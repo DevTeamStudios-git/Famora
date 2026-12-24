@@ -53,8 +53,12 @@ export type TableView = {
   invited: boolean;
   maxSeats: number;
   allowSpectators: boolean;
+  /** Everyone has a made-up name; otherwise players may choose their own. */
+  randomNames: boolean;
   settings: unknown;
   seats: TableSeat[];
+  /** Who is behind each name. Host only; null for everyone else. */
+  identities: { seatId: string; memberName: string }[] | null;
   /** Who was asked to come and has not sat down. Host only. */
   invitations: { name: string; status: "PENDING" | "DECLINED" }[];
   startBlock: StartBlock;
@@ -160,5 +164,8 @@ export type Invitee = {
   imageUrl: string | null;
   state: "FREE" | "INVITED" | "SEATED";
 };
+
+/** Someone who can't come into this host's games. */
+export type BlockedPlayer = { memberId: string; name: string };
 
 export type EnterTarget = { kind: "QUIZ"; code: string } | { kind: "TABLE"; tableId: string };

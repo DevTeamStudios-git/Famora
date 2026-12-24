@@ -20,7 +20,7 @@ const participant = (id: string, memberId: string, patch: Partial<LoadedParticip
   memberId,
   displayNameSnapshot: memberId === ALICE ? "Alice Real" : "Bob Real",
   avatarPathSnapshot: `avatars/${memberId}.png`,
-  gameName: memberId === ALICE ? "Curious Panda" : "Cosmic Fox",
+  gameName: null,
   avatarToken: "star-teal",
   avatarConfig: null,
   score: 0,
@@ -161,7 +161,12 @@ describe("session views", () => {
   });
 
   it("hides real identities behind randomized names except from the host", () => {
-    const random = session({ settings: { ...DEFAULT_GAME_SETTINGS, nameMode: "RANDOM" }, state: "LOBBY", currentIndex: -1 });
+    const random = session({
+      settings: { ...DEFAULT_GAME_SETTINGS, nameMode: "RANDOM" },
+      state: "LOBBY",
+      currentIndex: -1,
+      participants: [participant("pa", ALICE, { gameName: "Curious Panda" }), participant("pb", BOB, { gameName: "Cosmic Fox" })],
+    });
     const asBob = buildSessionView(random, null, viewer(BOB), now)!;
     const json = JSON.stringify(asBob);
     expect(asBob.players.map((p) => p.name)).toEqual(["Curious Panda", "Cosmic Fox"]);
@@ -173,6 +178,41 @@ describe("session views", () => {
     expect(asHost.role).toBe("HOST");
     if (asHost.role === "HOST")
       expect(asHost.identities).toContainEqual({ participantId: "pa", memberName: "Alice Real", gameName: "Curious Panda" });
+  });
+
+  it("hides who is behind a chosen name from everyone but the host, during and after the game", () => {
+    const participants = [
+      participant("pa", ALICE, { gameName: "Captain", score: 500, answeredCount: 1 }),
+      participant("pb", BOB, { answeredCount: 1 }),
+    ];
+    const playing = session({ participants });
+    const asBob = buildSessionView(playing, null, viewer(BOB), now)!;
+    expect(asBob.players.map((p) => [p.name, p.avatarPath])).toEqual([["Captain", null], ["Bob Real", "avatars/bob-member.png"]]);
+    expect(JSON.stringify(asBob)).not.toMatch(/Alice Real|alice-member/);
+    const asHost = buildSessionView(playing, null, viewer(HOST), now)!;
+    if (asHost.role === "HOST") expect(asHost.identities[0]).toMatchObject({ participantId: "pa", memberName: "Alice Real" });
+
+    const over = { ...session({ participants, completedAt: now }), state: "COMPLETED" as const };
+    const results = (who: string) => buildResultsView(over, [], viewer(who), now);
+    expect(JSON.stringify(results(BOB))).not.toMatch(/Alice Real|alice-member/);
+    expect(results(BOB).identities).toBeNull();
+    expect(results(HOST).identities).toContainEqual({ participantId: "pa", memberName: "Alice Real" });
+  });
+
+  it("leaves out players the host took out, and tells only the host", () => {
+    const out = session({
+      state: "LEADERBOARD",
+      participants: [
+        participant("pa", ALICE, { score: 900, answeredCount: 1, status: "LEFT", removedAt: now }),
+        participant("pb", BOB, { score: 100, answeredCount: 1 }),
+      ],
+    });
+    expect(buildSessionView(out, null, viewer(ALICE), now)).toBeNull();
+    const asBob = buildSessionView(out, null, viewer(BOB), now)!;
+    expect(asBob.standings?.map((row) => [row.name, row.rank])).toEqual([["Bob Real", 1]]);
+    expect(JSON.stringify(asBob)).not.toContain("Alice Real");
+    const asHost = buildSessionView(out, null, viewer(HOST), now)!;
+    if (asHost.role === "HOST") expect(asHost.removed).toEqual([{ participantId: "pa", memberName: "Alice Real" }]);
   });
 
   it("uses Famora display names and avatars when randomized names are off", () => {
@@ -274,7 +314,11 @@ describe("what each viewer sees of a slide", () => {
   it("keeps an anonymous poll anonymous, and a named one between the host and the voters", () => {
     const poll = (anonymous: boolean) =>
       question({ type: "POLL", content: { anonymous }, revealedAt: now, options: [option("a", 0), option("b", 1)], answers: [vote("pa", "a"), vote("pb", "a")] });
-    const at = session({ state: "ANSWER_REVEAL", settings: { ...DEFAULT_GAME_SETTINGS, nameMode: "RANDOM" } });
+    const at = session({
+      state: "ANSWER_REVEAL",
+      settings: { ...DEFAULT_GAME_SETTINGS, nameMode: "RANDOM" },
+      participants: [participant("pa", ALICE, { gameName: "Curious Panda" }), participant("pb", BOB, { gameName: "Cosmic Fox" })],
+    });
     expect(buildSessionView(at, poll(true), host, now)!.reveal).toMatchObject({ voters: null, distribution: { a: 2, b: 0 } });
     expect(buildSessionView(at, poll(false), alice, now)!.reveal!.voters).toBeNull();
     // Even the host's screen shows game names in a random-name game.

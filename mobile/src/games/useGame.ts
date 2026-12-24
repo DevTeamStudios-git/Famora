@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useClient } from '../client';
+import { ApiError, useClient } from '../client';
+import { isKeptOut } from './players';
 import type { SessionView } from './types';
 
 const HEARTBEAT_MS = 15_000;
@@ -14,6 +15,7 @@ export function useGame(sessionId: string) {
   const { games, gameAction, subscribeGameSession } = useClient();
   const [view, setView] = useState<SessionView | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [keptOut, setKeptOut] = useState<string | null>(null);
   const viewRef = useRef<SessionView | null>(null);
   const offset = useRef(0);
   const inFlight = useRef(false);
@@ -38,9 +40,11 @@ export function useGame(sessionId: string) {
         queued.current = false;
         accept((await games.session(sessionId)) as unknown as SessionView);
         setError(null);
+        setKeptOut(null);
       } while (queued.current);
     } catch (problem) {
-      setError(problem instanceof Error ? problem.message : String(problem));
+      if (problem instanceof ApiError && isKeptOut(problem.reason)) setKeptOut(problem.message);
+      else setError(problem instanceof Error ? problem.message : String(problem));
     } finally {
       inFlight.current = false;
     }
@@ -92,7 +96,7 @@ export function useGame(sessionId: string) {
 
   /** The server's clock, so countdowns agree across devices. */
   const now = useCallback(() => Date.now() + offset.current, []);
-  return { view, error, refresh, act, now };
+  return { view, error, keptOut, refresh, act, now };
 }
 
 /** Whole seconds left until `endsAt` on the server clock; null if none. */

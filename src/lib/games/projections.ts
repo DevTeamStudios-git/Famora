@@ -11,12 +11,12 @@ import type { AvatarConfig } from "@/lib/games/avatar";
 
 export type PlayerCard = {
   participantId: string;
-  /** Game name in RANDOM mode, otherwise the public Famora display name. */
+  /** A random or chosen game name, otherwise the public Famora display name. */
   name: string;
   avatarToken: string;
   /** The player's custom character for this game (a frozen snapshot). */
   avatar: AvatarConfig | null;
-  /** Real avatar only in FAMILY name mode. */
+  /** Real avatar only for someone playing under their family name. */
   avatarPath: string | null;
   /** DISCONNECTED is derived from inactivity; the player keeps their place. */
   status: ParticipantStatus;
@@ -114,6 +114,8 @@ export type ParticipantView = SessionBase & {
     avatar: AvatarConfig | null;
     /** True while the player may still change their character (lobby only). */
     avatarEditable: boolean;
+    /** The name they chose instead of their family name, if any. */
+    chosenName: string | null;
     score: number;
     streak: number;
     rank: number | null;
@@ -135,8 +137,10 @@ export type HostView = SessionBase & {
   leaderboardNext: boolean;
   /** Votes so far, while a poll with live results is open. */
   liveVotes: Record<string, number> | null;
-  /** Host/moderator-only identity mapping for randomized names. */
+  /** Host/moderator-only: who is behind each random or chosen name. */
   identities: { participantId: string; memberName: string; gameName: string | null }[];
+  /** People the host took out, who may be let back in. */
+  removed: { participantId: string; memberName: string }[];
 };
 
 export type SessionView = ParticipantView | HostView;
@@ -162,6 +166,8 @@ export type ResultsView = {
   questionCount: number;
   standings: (StandingRow & { stats: PlayerStats })[];
   winners: string[];
+  /** Who was behind each random or chosen name. Host only. */
+  identities: { participantId: string; memberName: string }[] | null;
   me: (StandingRow & { stats: PlayerStats }) | null;
   questions: {
     index: number;

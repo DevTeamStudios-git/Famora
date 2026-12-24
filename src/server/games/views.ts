@@ -48,6 +48,8 @@ export type LoadedParticipant = {
   previousRank: number | null;
   status: ParticipantStatus;
   lastSeenAt: Date;
+  /** Set when the host took them out. */
+  removedAt?: Date | null;
 };
 
 export type LoadedAnswer = {
@@ -98,6 +100,8 @@ export type LoadedSession = {
   slides?: { type: SlideType; content?: unknown; timeLimitSeconds?: number }[];
   hostMemberId: string | null;
   hostName: string;
+  /** Who this host keeps out of their games. */
+  host?: { blockedPlayers: { memberId: string }[] };
   hostLastSeenAt: Date;
   questionStartedAt: Date | null;
   questionEndsAt: Date | null;
@@ -116,10 +120,9 @@ export type Viewer = {
 
 const iso = (date: Date | null) => (date ? date.toISOString() : null);
 
-export function playerName(
-  p: Pick<LoadedParticipant, "gameName" | "displayNameSnapshot">,
-  settings: Pick<GameSettings, "nameMode">): string {
-  return settings.nameMode === "RANDOM" && p.gameName ? p.gameName : p.displayNameSnapshot;
+/** The name in this game: random, chosen by the player, or their own. */
+export function playerName(p: Pick<LoadedParticipant, "gameName" | "displayNameSnapshot">): string {
+  return p.gameName ?? p.displayNameSnapshot;
 }
 
 function playerStatus(p: LoadedParticipant, now: Date): ParticipantStatus {
@@ -127,13 +130,13 @@ function playerStatus(p: LoadedParticipant, now: Date): ParticipantStatus {
   return now.getTime() - p.lastSeenAt.getTime() > DISCONNECTED_AFTER_MS ? "DISCONNECTED" : "ACTIVE";
 }
 
-function card(p: LoadedParticipant, settings: GameSettings, viewer: Viewer, now: Date): PlayerCard {
+function card(p: LoadedParticipant, viewer: Viewer, now: Date): PlayerCard {
   return {
     participantId: p.id,
-    name: playerName(p, settings),
+    name: playerName(p),
     avatarToken: p.avatarToken,
     avatar: parseAvatar(p.avatarConfig),
-    avatarPath: settings.nameMode === "RANDOM" ? null : p.avatarPathSnapshot,
+    avatarPath: p.gameName ? null : p.avatarPathSnapshot,
     status: playerStatus(p, now),
     isYou: p.memberId === viewer.memberId,
   };
@@ -141,14 +144,14 @@ function card(p: LoadedParticipant, settings: GameSettings, viewer: Viewer, now:
 
 export function buildStandings(
   participants: readonly LoadedParticipant[],
-  settings: GameSettings,
   viewer: Viewer,
   now: Date,
 ): StandingRow[] {
-  // Players who left before scoring anything are not ranked.
+  // Players who left before scoring anything are not ranked, nor is anyone
+  // the host took out.
   const ranked = rankParticipants(
     participants
-      .filter((p) => p.status !== "LEFT" || p.answeredCount > 0)
+      .filter((p) => !p.removedAt && (p.status !== "LEFT" || p.answeredCount > 0))
       .map((p) => ({
         id: p.id,
         score: p.score,
@@ -159,7 +162,7 @@ export function buildStandings(
       })),
   );
   return ranked.map((r) => ({
-    ...card(r.p, settings, viewer, now),
+    ...card(r.p, viewer, now),
     rank: r.rank,
     tied: r.tied,
     change: r.change,
@@ -273,13 +276,15 @@ export function buildSessionView(
   const board = live && session.state === "LEADERBOARD" && question!.type === "LEADERBOARD";
   const step = board ? (slideState.podiumStep ?? PODIUM_DONE) : PODIUM_DONE;
   const shownRank = (rank: number) => step >= PODIUM_DONE || (rank <= 3 && rank >= 4 - step);
-  const everyone = buildStandings(session.participants, settings, viewer, now);
+  const everyone = buildStandings(session.participants, viewer, now);
   const standings = everyone.filter((row) => shownRank(row.rank));
   const name = (id: string) => {
     const p = session.participants.find((x) => x.id === id);
-    return p ? playerName(p, settings) : "";
+    return p ? playerName(p) : "";
   };
   const seesVotes = isHost || !me;
+
+  const out = new Set(session.participants.filter((p) => p.removedAt).map((p) => p.id));
 
   const base = {
     sessionId: session.id,
@@ -292,10 +297,10 @@ export function buildSessionView(
     questionCount: scoredCount,
     slideCount: session.questionCount,
     playerCount: session.participants.filter((p) => p.status !== "LEFT").length,
-    answeredCount: live ? question!.answers.length : 0,
+    answeredCount: live ? question!.answers.filter((a) => !out.has(a.participantId)).length : 0,
     players: session.participants
       .filter((p) => p.status !== "LEFT")
-      .map((p) => card(p, settings, viewer, now)),
+      .map((p) => card(p, viewer, now)),
     timing: {
       serverNow: now.toISOString(),
       questionStartedAt: live ? iso(session.questionStartedAt) : null,
@@ -354,8 +359,11 @@ export function buildSessionView(
         .map((p) => ({
           participantId: p.id,
           memberName: p.displayNameSnapshot,
-          gameName: settings.nameMode === "RANDOM" ? p.gameName : null,
+          gameName: p.gameName,
         })),
+      removed: session.participants
+        .filter((p) => p.removedAt)
+        .map((p) => ({ participantId: p.id, memberName: p.displayNameSnapshot })),
     };
     return view;
   }
@@ -371,10 +379,11 @@ export function buildSessionView(
       now.getTime() - session.hostLastSeenAt.getTime() > HOST_IDLE_TAKEOVER_MS,
     me: {
       participantId: me.id,
-      name: playerName(me, settings),
+      name: playerName(me),
       avatarToken: me.avatarToken,
       avatar: parseAvatar(me.avatarConfig),
       avatarEditable: session.state === "LOBBY" && settings.avatarsEnabled,
+      chosenName: settings.nameMode === "RANDOM" ? null : me.gameName,
       // Own totals only ever include revealed questions.
       score: me.score,
       streak: me.streak,
@@ -393,11 +402,10 @@ export function buildResultsView(
   viewer: Viewer,
   now: Date,
 ): ResultsView {
-  const settings = parseGameSettings(session.settings);
   // Only questions that were revealed count (an early end skips the open one).
   const shown = questions.filter((q) => q.revealedAt !== null).sort((a, b) => a.position - b.position);
   const scored = shown.filter((q) => isScored(q.type));
-  const standings = buildStandings(session.participants, settings, viewer, now).map((row) => {
+  const standings = buildStandings(session.participants, viewer, now).map((row) => {
     const p = session.participants.find((x) => x.id === row.participantId)!;
     return { ...row, status: "ACTIVE" as const, stats: personalStats(p, scored.length) };
   });
@@ -413,6 +421,10 @@ export function buildResultsView(
     questionCount: scored.length,
     standings,
     winners: session.state === "COMPLETED" && scored.length ? standings.filter((s) => s.rank === 1).map((w) => w.name) : [],
+    identities:
+      session.hostMemberId === viewer.memberId
+        ? session.participants.map((p) => ({ participantId: p.id, memberName: p.displayNameSnapshot }))
+        : null,
     me: me ? (standings.find((s) => s.participantId === me.id) ?? null) : null,
     questions: scored.map((q) => {
       const options = q.type === "PUZZLE" ? inRightOrder(q) : [...q.options].sort((a, b) => a.position - b.position);

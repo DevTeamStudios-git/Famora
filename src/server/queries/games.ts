@@ -19,7 +19,6 @@ import {
 import { rankParticipants } from "@/lib/games/leaderboard";
 import { readContent, takesAnswers, type SlideContent, type SlideType } from "@/lib/games/builder/slides";
 import type { ResultsView, SessionView } from "@/lib/games/projections";
-import { parseGameSettings } from "@/lib/games/settings";
 import {
   GameError,
   canModerateGames,
@@ -28,6 +27,7 @@ import {
   type GameAccess,
   type GameResult,
 } from "@/server/games/access";
+import { notInGame } from "@/server/games/players";
 import { loadAllQuestions, loadQuestion, loadSession } from "@/server/games/load";
 import { buildResultsView, buildSessionView, playerName, type Viewer } from "@/server/games/views";
 import { loadQuizRules, quizAbilities, quizViewer, subjectOf } from "@/server/games/quiz-access";
@@ -286,9 +286,8 @@ export async function listRecentGames(limit = 10, before?: Date): Promise<Recent
       id: true,
       quizTitle: true,
       completedAt: true,
-      settings: true,
       participants: {
-        where: { OR: [{ status: { not: "LEFT" } }, { answeredCount: { gt: 0 } }] },
+        where: { removedAt: null, OR: [{ status: { not: "LEFT" } }, { answeredCount: { gt: 0 } }] },
         select: {
           id: true,
           displayNameSnapshot: true,
@@ -302,9 +301,8 @@ export async function listRecentGames(limit = 10, before?: Date): Promise<Recent
     },
   });
   return sessions.map((session) => {
-    const settings = parseGameSettings(session.settings);
     const ranked = rankParticipants(
-      session.participants.map((p) => ({ ...p, name: playerName(p, settings) })),
+      session.participants.map((p) => ({ ...p, name: playerName(p) })),
     );
     return {
       sessionId: session.id,
@@ -358,7 +356,7 @@ export async function getSessionView(sessionId: string): Promise<GameResult<Sess
     if (!session) throw new GameError("This game could not be found.");
     const question = await loadQuestion(prisma, sessionId, session.currentIndex);
     const view = buildSessionView(session, question, viewerFor(access), new Date());
-    if (!view) throw new GameError("Join this game with its code first.");
+    if (!view) throw notInGame(session, access.memberId);
     return view;
   });
 }

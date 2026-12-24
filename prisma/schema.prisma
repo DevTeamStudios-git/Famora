@@ -452,6 +452,8 @@ model FamilyMember {
   sharedDrafts            SharedDraft[]
   gameTablesHosted        GameTable[]             @relation("GameTableHost")
   gameSeats               GameSeat[]              @relation("GameSeatMember")
+  blockedPlayers          GameBlock[]             @relation("GameBlockHost")
+  blockedByHosts          GameBlock[]             @relation("GameBlockMember")
   gameInvitations         GameInvitation[]        @relation("GameInvitationMember")
   gameInvitationsSent     GameInvitation[]        @relation("GameInvitationSender")
 
@@ -1777,7 +1779,8 @@ model QuizParticipant {
   // Public-projection snapshot (never the internal role).
   displayNameSnapshot String                @db.VarChar(120)
   avatarPathSnapshot  String?
-  // Randomized game identity; null when family display names are used.
+  // The name this player goes by here: random, or one they chose. Null when
+  // they play under their family name.
   gameName            String?               @db.VarChar(40)
   avatarToken         String                @db.VarChar(32)
   // Session avatar snapshot (src/lib/games/avatar): option IDs only, never
@@ -1797,6 +1800,9 @@ model QuizParticipant {
   joinedAt            DateTime              @default(now()) @db.Timestamptz(6)
   lastSeenAt          DateTime              @default(now()) @db.Timestamptz(6)
   leftAt              DateTime?             @db.Timestamptz(6)
+  // Set when the host took them out; they stay out until the host lets them
+  // back in. Their status is LEFT as well.
+  removedAt           DateTime?             @db.Timestamptz(6)
 
   session QuizSession  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
   member  FamilyMember @relation("QuizParticipantMember", fields: [memberId], references: [id], onDelete: Cascade)
@@ -2058,6 +2064,8 @@ model GameTable {
   // The game's own options, validated by its engine.
   settings        Json
   allowSpectators Boolean         @default(true)
+  // Everyone gets a made-up name instead of choosing one.
+  randomNames     Boolean         @default(false)
   // Goes up with every change to the game; a move names the one it was made on.
   stateVersion    Int             @default(0)
   moveCount       Int             @default(0)
@@ -2099,6 +2107,8 @@ model GameSeat {
   ready          Boolean          @default(false)
   // Name and looks at the time of joining (never the internal role).
   displayName    String           @db.VarChar(120)
+  // displayName is a made-up or chosen name. Only the host may learn whose.
+  disguised      Boolean          @default(false)
   avatarPath     String?
   avatarConfig   Json?
   score          Int              @default(0)
@@ -2170,4 +2180,19 @@ model GameState {
   table GameTable @relation(fields: [tableId], references: [id], onDelete: Cascade)
 
   @@map("game_states")
+}
+
+/// Someone a host doesn't want in their games, of any kind.
+model GameBlock {
+  id           String   @id @default(uuid()) @db.Uuid
+  hostMemberId String   @db.Uuid
+  memberId     String   @db.Uuid
+  createdAt    DateTime @default(now()) @db.Timestamptz(6)
+
+  host   FamilyMember @relation("GameBlockHost", fields: [hostMemberId], references: [id], onDelete: Cascade)
+  member FamilyMember @relation("GameBlockMember", fields: [memberId], references: [id], onDelete: Cascade)
+
+  @@unique([hostMemberId, memberId])
+  @@index([memberId])
+  @@map("game_blocks")
 }

@@ -8,6 +8,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
+import { isKeptOut } from "@/components/games/players/kept-out";
 import type { GameClock } from "@/components/games/live/use-countdown";
 import type { ConnectionState } from "@/components/games/live/use-game-session";
 import { HEARTBEAT_MS, isNewerView, newMoveId, type TableView } from "@/lib/games/table";
@@ -28,6 +29,7 @@ export function useTable(initial: TableView) {
   const [view, setView] = useState(initial);
   const [connection, setConnection] = useState<ConnectionState>("connecting");
   const [lastError, setLastError] = useState<string | null>(null);
+  const [keptOut, setKeptOut] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const viewRef = useRef(initial);
   const offset = useRef(0);
@@ -58,7 +60,9 @@ export function useTable(initial: TableView) {
         queued.current = false;
         const result = await syncTable({ tableId });
         if (result.ok) accept(result.data);
-        setLastError(result.ok ? null : result.error);
+        const out = !result.ok && isKeptOut(result.reason);
+        setKeptOut(out ? result.error : null);
+        setLastError(result.ok || out ? null : result.error);
       } while (queued.current);
     } catch {
       setConnection("reconnecting");
@@ -165,7 +169,7 @@ export function useTable(initial: TableView) {
   );
 
   const clock = useMemo<GameClock>(() => ({ now: () => Date.now() + offset.current }), []);
-  return { view, act, play, busy, refresh, clock, connection, lastError };
+  return { view, act, play, busy, refresh, clock, connection, lastError, keptOut };
 }
 
 export type TableControls = ReturnType<typeof useTable>;

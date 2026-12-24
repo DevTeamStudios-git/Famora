@@ -149,7 +149,7 @@ export function SettingsPanel({
             <p className="text-[12.5px] text-muted-foreground">
               {draft.nameMode === "RANDOM"
                 ? t("Players get a fun name like “Curious Panda” for this game. Only you see who is who.")
-                : t("Players appear with their Famora name and photo.")}
+                : t("Players use their Famora name and photo, or choose another name. Only you see who is who.")}
             </p>
             {view.settings.nameMode === "RANDOM" && draft.nameMode === "RANDOM" ? (
               <div className="flex flex-wrap items-center gap-3">
