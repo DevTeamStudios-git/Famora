@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { HOSTILE } from "../../../e2e-auth/hostile-page";
 import { buildHtmlPreview } from "@/lib/shared/html-preview";
-import { parseMarkdown, safeUrl } from "@/lib/shared/markdown";
+import { markdownPreview, parseMarkdown, safeUrl } from "@/lib/shared/markdown";
 import { decodeSharedText, formatSize } from "@/lib/shared/text";
 
 
@@ -38,6 +38,17 @@ describe("the rendered HTML preview", () => {
 
 describe("the Markdown reader", () => {
   const text = (value: string) => ({ type: "text", text: value });
+
+  it("gives a card the first lines as they read", () => {
+    const lines = markdownPreview("# Plan\n\nBring *water* and [maps](https://a.example)\n\n- [x] tent\n- food\n  - bread\n\n2. go\n\n> soon\n\n---\n\n| A | B |\n|---|---|\n| 1 | 2 |");
+    expect(lines[0]).toEqual({ text: "Plan", heading: true });
+    expect(lines.slice(1).map((line) => line.text)).toEqual([
+      "Bring water and maps", "☑ tent", "• food", "   • bread", "2. go", "soon", "A · B",
+    ]);
+    expect(markdownPreview("---")).toEqual([]);
+    expect(markdownPreview("<b>x</b>")).toEqual([{ text: "<b>x</b>", heading: false }]);
+    expect(markdownPreview("```\n" + "x\n".repeat(20))).toHaveLength(8);
+  });
 
   it("reads the usual blocks", () => {
     const blocks = parseMarkdown(

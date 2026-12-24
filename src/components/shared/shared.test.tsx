@@ -55,6 +55,15 @@ describe("previews", () => {
     expect([...container.querySelectorAll("a")].map((a) => [a.href, a.rel])).toEqual([["https://a.example/", "noopener noreferrer"]]);
   });
 
+  it("shows a note without its marks, or a tile when nothing is left", () => {
+    const note = (excerpt: string) => post({ type: "DOCUMENT", file: { name: "a.md", ext: "md", size: 10 }, preview: { excerpt } });
+    const { container, rerender } = render(<PostPreview post={note("# Plan\n\nBring *water*")} />);
+    expect(container.querySelector("pre")!.textContent).toBe("PlanBring water");
+    rerender(<PostPreview post={note("---")} />);
+    expect(container.querySelector("pre")).toBeNull();
+    expect(container.textContent).toContain("MD");
+  });
+
   it("shows long files bit by bit, even when they are one line", () => {
     const { container } = render(<Source text={"var a=1;".repeat(20_000)} />);
     const length = () => container.querySelector("table")!.textContent!.length;

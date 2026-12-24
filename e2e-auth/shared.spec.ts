@@ -184,6 +184,9 @@ test.describe.serial("Shared section", () => {
       page.getByRole("button", { name: "Download notes.md" }).click(),
     ]);
     expect(download.suggestedFilename()).toBe("notes.md");
+    // Its card shows the new file as it reads, not as it is typed.
+    await page.goto("/shared");
+    await expect(card(page, titles.note).locator("pre")).toHaveText("Second list", LIVE);
     await page.context().close();
   });
 
