@@ -18,6 +18,7 @@
  *   danger       --destructive
  *   onDanger     --destructive-foreground
  *   success      --success
+ *   warning      --warning
  *
  * `scrim` (behind sheets) is native only.
  */
@@ -38,6 +39,7 @@ const light = {
   danger: '#a7443d',
   onDanger: '#ffffff',
   success: '#3f684f',
+  warning: '#8a5a14',
   scrim: '#141813aa',
   fontScale: 1,
   reducedMotion: false,
@@ -61,6 +63,7 @@ const dark: Palette = {
   danger: '#e58c83',
   onDanger: '#2a1210',
   success: '#a7c4aa',
+  warning: '#e2b46a',
   scrim: '#141813aa',
   fontScale: 1,
   reducedMotion: false,

@@ -15,6 +15,7 @@ import {
   SmilePlus,
 } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage, initialsOf } from "@/components/ui/avatar";
+import { MemberStatus } from "@/components/status/status-dot";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { EmojiPicker, QUICK_REACTIONS } from "@/components/chat/emoji-picker";
@@ -116,12 +117,14 @@ export function MessageItem({
       onTouchEnd={cancelLongPress}
       onTouchMove={cancelLongPress}
     >
-      <Avatar className="mt-0.5 h-8 w-8 shrink-0">
-        <AvatarImage src={message.sender?.avatarUrl ?? undefined} alt="" />
-        <AvatarFallback>
-          {initialsOf(message.sender?.displayName ?? "?")}
-        </AvatarFallback>
-      </Avatar>
+      <MemberStatus memberId={message.sender?.memberId} className="mt-0.5 self-start">
+        <Avatar className="h-8 w-8 shrink-0">
+          <AvatarImage src={message.sender?.avatarUrl ?? undefined} alt="" />
+          <AvatarFallback>
+            {initialsOf(message.sender?.displayName ?? "?")}
+          </AvatarFallback>
+        </Avatar>
+      </MemberStatus>
 
       <div className="min-w-0 flex-1">
         <div className="flex items-baseline gap-2">

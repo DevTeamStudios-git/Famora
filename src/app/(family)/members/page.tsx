@@ -1,6 +1,7 @@
 import { DISPLAY_ROLE_LABELS } from "@/lib/authorization/roles";
 import { listFamilyMembers } from "@/server/queries/members";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { MemberStatus, MemberStatusText } from "@/components/status/status-dot";
 import { initialsOf } from "@/lib/initials";
 import { getT } from "@/lib/i18n/server";
 export default async function Page() {
@@ -34,14 +35,16 @@ export default async function Page() {
             key={m.id}
           >
             <div className="flex items-center gap-3">
-              <Avatar>
-                {m.user.avatarUrl ? (
-                  <AvatarImage src={m.user.avatarUrl} alt="" />
-                ) : null}
-                <AvatarFallback>
-                  {initialsOf(m.user.displayName)}
-                </AvatarFallback>
-              </Avatar>
+              <MemberStatus memberId={m.invited ? null : m.id}>
+                <Avatar>
+                  {m.user.avatarUrl ? (
+                    <AvatarImage src={m.user.avatarUrl} alt="" />
+                  ) : null}
+                  <AvatarFallback>
+                    {initialsOf(m.user.displayName)}
+                  </AvatarFallback>
+                </Avatar>
+              </MemberStatus>
               <div className="min-w-0">
                 <h2 className="truncate font-semibold">
                   {m.user.displayName}
@@ -50,6 +53,11 @@ export default async function Page() {
                   {t(DISPLAY_ROLE_LABELS[m.displayRole])}
                   {m.invited ? t("· Invited, not signed in yet") : null}
                 </p>
+                {m.invited ? null : (
+                  <p className="break-words text-xs text-muted-foreground">
+                    <MemberStatusText memberId={m.id} />
+                  </p>
+                )}
               </div>
             </div>
             {m.user.bio ? <p className="text-sm">{m.user.bio}</p> : null}

@@ -12,6 +12,7 @@ import {
 import { PageHeader } from "@/components/core/page-header";
 import { EmptyState } from "@/components/core/empty-state";
 import { ChatRoom } from "@/components/chat/chat-room";
+import { mayShareTyping } from "@/server/status";
 import { preferencesForUser } from "@/server/queries/preferences";
 import { getT } from "@/lib/i18n/server";
 
@@ -74,7 +75,7 @@ export default async function ChatPage() {
       />
       <ChatRoom
         enterToSend={preferences.chat?.enterToSend !== false}
-        shareTyping={preferences.privacy?.showPresence !== false}
+        shareTyping={mayShareTyping(access, preferences)}
         familyId={familyId}
         conversationId={conversationId}
         viewer={{

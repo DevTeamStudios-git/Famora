@@ -7,6 +7,8 @@ import { AppShell } from "@/components/layout/app-shell";
 import { prisma } from "@/lib/prisma/client";
 import { PreferencesEffects } from "@/components/core/preferences-effects";
 import { RealtimeSync } from "@/components/core/realtime-sync";
+import { StatusProvider } from "@/components/status/status-provider";
+import { readStatuses } from "@/server/status";
 import { LocaleSync } from "@/components/i18n/locale-sync";
 import { getT } from "@/lib/i18n/server";
 
@@ -31,12 +33,17 @@ export default async function FamilyLayout({
 
   const t = await getT();
   const { user, membership } = access;
-  const [profile, family] = await Promise.all([
+  const [profile, family, statuses] = await Promise.all([
     prisma.user.findUnique({
       where: { id: user.id },
       include: { settings: true },
     }),
     getFamilyWithFeatures(membership.familyId),
+    // Never worth losing the page for; the browser asks again right away.
+    readStatuses(access).catch(() => {
+      console.error("[status] could not be read");
+      return null;
+    }),
   ]);
   if (!family) {
     redirect("/access-denied");
@@ -49,35 +56,37 @@ export default async function FamilyLayout({
     internalRole === "CO_FAMILY_CHIEF";
 
   return (
-    <AppShell
-      user={{
-        name: profile?.displayName ?? user.email ?? t("Family member"),
-        email: user.email ?? "",
-        avatarUrl:
-          profile?.avatarUrl ??
-          (typeof user.user_metadata?.avatar_url === "string"
-            ? user.user_metadata.avatar_url
-            : null),
-        displayRoleLabel:
-          DISPLAY_ROLE_LABELS[getDisplayRole(membership.internalRole)],
-      }}
-      familyName={family.name}
-      isAdmin={isAdmin}
-      enabledFeatures={[...family.features]}
-    >
-      <RealtimeSync familyId={membership.familyId} />
-      <LocaleSync language={profile?.language} />
-      <PreferencesEffects
-        theme={profile?.settings?.theme ?? "system"}
-        density={profile?.settings?.density ?? "comfortable"}
-        accessibility={
-          (profile?.settings?.accessibilityJson ?? {}) as Record<
-            string,
-            unknown
-          >
-        }
-      />
-      {children}
-    </AppShell>
+    <StatusProvider initial={statuses}>
+      <AppShell
+        user={{
+          name: profile?.displayName ?? user.email ?? t("Family member"),
+          email: user.email ?? "",
+          avatarUrl:
+            profile?.avatarUrl ??
+            (typeof user.user_metadata?.avatar_url === "string"
+              ? user.user_metadata.avatar_url
+              : null),
+          displayRoleLabel:
+            DISPLAY_ROLE_LABELS[getDisplayRole(membership.internalRole)],
+        }}
+        familyName={family.name}
+        isAdmin={isAdmin}
+        enabledFeatures={[...family.features]}
+      >
+        <RealtimeSync familyId={membership.familyId} />
+        <LocaleSync language={profile?.language} />
+        <PreferencesEffects
+          theme={profile?.settings?.theme ?? "system"}
+          density={profile?.settings?.density ?? "comfortable"}
+          accessibility={
+            (profile?.settings?.accessibilityJson ?? {}) as Record<
+              string,
+              unknown
+            >
+          }
+        />
+        {children}
+      </AppShell>
+    </StatusProvider>
   );
 }

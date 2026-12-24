@@ -8,6 +8,7 @@
 //   src/lib/games/table   -> mobile/src/table    (lobby rules and table views)
 //   src/lib/games/chess   -> mobile/src/chess    (options, board and piece art)
 //   src/lib/games/uno     -> mobile/src/uno      (options, card codes and card art)
+//   src/lib/status        -> mobile/src/status/common (what a status means)
 // Both apps then validate and edit with exactly the same code.
 //   node scripts/shared-mobile.mjs          write the copies
 //   node scripts/shared-mobile.mjs --check  fail if a copy is out of date
@@ -23,6 +24,7 @@ const FOLDERS = [
   { name: "table", source: "src/lib/games/table", files: ["cues.ts", "limits.ts", "views.ts", "rules.ts", "index.ts"] },
   { name: "chess", source: "src/lib/games/chess", files: ["options.ts", "board.ts", "pieces.ts", "index.ts"] },
   { name: "uno", source: "src/lib/games/uno", files: ["art.ts", "cards.ts", "options.ts", "index.ts"] },
+  { name: "status/common", source: "src/lib/status", files: ["status.ts"] },
 ];
 const check = process.argv.includes("--check");
 

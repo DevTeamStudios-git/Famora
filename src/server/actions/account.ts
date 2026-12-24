@@ -10,6 +10,7 @@ import { profileSchema } from "@/lib/validation/schemas";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
 import type { FormResult } from "@/components/core/action-form";
 import { preferenceSections } from "@/lib/preferences";
+import { forgetDevice, sharingChanged } from "@/server/status";
 import { fileTypeFromBuffer } from "file-type";
 
 export async function saveProfile(data: FormData): Promise<FormResult> {
@@ -149,6 +150,7 @@ export async function savePreferences(
         update: { enabled: enabled === true },
       });
   }
+  if (section === "privacy") await sharingChanged(access);
   if (section === "agenda")
     await prisma.familyMemberSettings.upsert({
       where: { memberId: access.memberId },
@@ -179,8 +181,10 @@ export async function markNotificationsRead(id?: string): Promise<FormResult> {
 }
 
 export async function signOutEverywhere(): Promise<FormResult> {
+  const access = await requireAccess();
   const client = await getSupabaseServerClient();
   const { error } = await client.auth.signOut({ scope: "global" });
   if (error) return { error: "Could not sign out. Please try again." };
+  await forgetDevice(access);
   redirect("/login");
 }

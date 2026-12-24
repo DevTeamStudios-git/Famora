@@ -34,12 +34,17 @@ export const preferenceSections: Record<
         type: "checkbox",
       },
       {
+        name: "shareStatus",
+        label: "Share my status and when I'm online",
+        type: "checkbox",
+      },
+      {
         name: "readReceipts",
         label: "Send read receipts in direct messages",
         type: "checkbox",
       },
     ],
-    defaults: { showPresence: true, readReceipts: true },
+    defaults: { showPresence: true, shareStatus: true, readReceipts: true },
   },
   notifications: {
     title: "Notifications",
