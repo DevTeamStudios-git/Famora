@@ -23,6 +23,8 @@ import {
   useAttachmentUpload,
   type SentAttachment,
 } from "@/components/chat/use-attachment-upload";
+import { useDictation } from "@/components/chat/use-dictation";
+import { useDraft } from "@/components/chat/use-draft";
 import { extensionForVoiceMime } from "@/lib/validation/attachments";
 import { cn } from "@/lib/utils";
 import type { ChatMessage } from "@/server/queries/chat";
@@ -39,29 +41,14 @@ export type ComposerSendPayload = {
 type MessageComposerProps = {
   enterToSend?: boolean;
   placeholder?: string;
+  /** Keeps unsent text on this device under this key; see draftKey(). */
+  draftStorageKey?: string;
   disabled?: boolean;
   disabledReason?: string;
   replyingTo: ChatMessage | null;
   onCancelReply: () => void;
   onSend: (payload: ComposerSendPayload) => Promise<void> | void;
   onTypingChange?: (isTyping: boolean) => void;
-};
-
-type SpeechRecognitionLike = {
-  continuous: boolean;
-  interimResults: boolean;
-  lang: string;
-  start: () => void;
-  stop: () => void;
-  abort: () => void;
-  onresult:
-    | ((event: {
-        resultIndex: number;
-        results: ArrayLike<{ isFinal: boolean; 0: { transcript: string } }>;
-      }) => void)
-    | null;
-  onend: (() => void) | null;
-  onerror: ((event: { error: string }) => void) | null;
 };
 
 function dictationErrorMessage(code: string, t: Translator): string {
@@ -91,21 +78,10 @@ function dictationErrorMessage(code: string, t: Translator): string {
   }
 }
 
-const MAX_RECOGNITION_RESTARTS = 1;
-
-function getSpeechRecognition(): SpeechRecognitionLike | null {
-  if (typeof window === "undefined") return null;
-  const w = window as unknown as {
-    SpeechRecognition?: new () => SpeechRecognitionLike;
-    webkitSpeechRecognition?: new () => SpeechRecognitionLike;
-  };
-  const ctor = w.SpeechRecognition ?? w.webkitSpeechRecognition;
-  return ctor ? new ctor() : null;
-}
-
 export function MessageComposer({
   enterToSend = true,
   placeholder,
+  draftStorageKey,
   disabled,
   disabledReason,
   replyingTo,
@@ -115,38 +91,34 @@ export function MessageComposer({
 }: MessageComposerProps) {
   const t = useT();
   const resolvedPlaceholder = placeholder ?? t("Message the family…");
-  const [value, setValue] = React.useState("");
+  const { value, setValue, clearSent } = useDraft(draftStorageKey);
   const [sending, setSending] = React.useState(false);
-  const [dictating, setDictating] = React.useState(false);
-  const [dictationSupported, setDictationSupported] = React.useState(false);
   const [dictationError, setDictationError] = React.useState<string | null>(
     null,
   );
   const [showDictationPrivacy, setShowDictationPrivacy] = React.useState(false);
   const [dictationLang, setDictationLang] = React.useState<string>("en-US");
-  const [recognitionRestarts, setRecognitionRestarts] = React.useState(0);
-  const [userStoppedDictation, setUserStoppedDictation] = React.useState(false);
   const [voiceRecorderState, setVoiceRecorderState] =
     React.useState<VoiceRecorderState>("idle");
   const [dragActive, setDragActive] = React.useState(false);
   const [hasShownPrivacyNotice, setHasShownPrivacyNotice] =
     React.useState(false);
   const textareaRef = React.useRef<HTMLTextAreaElement>(null);
-  const recognitionRef = React.useRef<SpeechRecognitionLike | null>(null);
-  const transcriptRef = React.useRef("");
-  const baseRef = React.useRef("");
+  /** Set at once, unlike `sending`, so two quick presses can't both send. */
+  const sendLock = React.useRef(false);
   const fileInputRef = React.useRef<HTMLInputElement>(null);
   const dragCounter = React.useRef(0);
 
   const upload = useAttachmentUpload();
+  const dictation = useDictation({
+    onText: setValue,
+    onError: (code) => setDictationError(dictationErrorMessage(code, t)),
+    // Once the field is enabled again.
+    onEnd: () => requestAnimationFrame(() => textareaRef.current?.focus()),
+  });
+  const { dictating, stop: stopDictation } = dictation;
 
   const isTyping = value.trim().length > 0 && !sending && !disabled;
-
-  React.useEffect(() => {
-    queueMicrotask(() => {
-      setDictationSupported(getSpeechRecognition() !== null);
-    });
-  }, []);
 
   // Initialize dictation language on client side (SSR-safe)
   React.useEffect(() => {
@@ -165,15 +137,9 @@ export function MessageComposer({
     onTypingChange?.(isTyping);
   }, [isTyping, onTypingChange]);
 
-  React.useEffect(() => {
-    return () => {
-      recognitionRef.current?.abort();
-    };
-  }, []);
-
   async function handleSend() {
     const trimmed = value.trim();
-    if (sending || disabled) return;
+    if (sendLock.current || disabled) return;
     if (upload.isUploading) {
       toast.error(t("Wait for attachments to finish uploading."));
       return;
@@ -184,6 +150,7 @@ export function MessageComposer({
     }
     if (!trimmed && upload.readyToSend.length === 0) return;
     stopDictation();
+    sendLock.current = true;
     setSending(true);
     try {
       await onSend({
@@ -191,11 +158,12 @@ export function MessageComposer({
         attachments: upload.readyToSend,
         voice: null,
       });
-      setValue("");
+      clearSent(trimmed);
       upload.reset();
     } catch {
       // onSend throws on failure — keep attachments/voice for retry
     } finally {
+      sendLock.current = false;
       setSending(false);
       textareaRef.current?.focus();
     }
@@ -257,85 +225,17 @@ export function MessageComposer({
   }
 
   function startDictation() {
-    const recognition = getSpeechRecognition();
-    if (!recognition) return;
-    recognitionRef.current = recognition;
-    baseRef.current = value;
-    transcriptRef.current = "";
-    recognition.continuous = true;
-    recognition.interimResults = true;
-    // "auto" means use the browser's current locale
-    recognition.lang =
-      dictationLang === "auto"
-        ? (navigator?.language ?? "en-US")
-        : dictationLang;
-    recognition.onresult = (event) => {
-      let interim = "";
-      let finalDelta = "";
-      for (let i = event.resultIndex; i < event.results.length; i++) {
-        const transcript = event.results[i][0].transcript;
-        if (event.results[i].isFinal) finalDelta += transcript + " ";
-        else interim = transcript;
-      }
-      transcriptRef.current += finalDelta;
-      const committed = transcriptRef.current.trim();
-      let next = baseRef.current.trimEnd();
-      if (committed) next += " " + committed;
-      if (interim) next = next.trimEnd() + " " + interim.trimEnd();
-      setValue(next);
-    };
-    recognition.onerror = (event) => {
-      const errorMsg = dictationErrorMessage(event.error, t);
-      setDictationError(errorMsg);
-      recognition.abort();
-      setDictating(false);
-      setUserStoppedDictation(false);
-      setRecognitionRestarts(0);
-    };
-    recognition.onend = () => {
-      if (userStoppedDictation) {
-        // User explicitly stopped — clean shutdown
-        setDictating(false);
-        setUserStoppedDictation(false);
-        setRecognitionRestarts(0);
-        textareaRef.current?.focus();
-        return;
-      }
-      // Browser ended recognition unexpectedly — restart once if under limit
-      if (recognitionRestarts < MAX_RECOGNITION_RESTARTS) {
-        setRecognitionRestarts((r) => r + 1);
-        try {
-          recognition.start();
-        } catch {
-          setDictating(false);
-          setRecognitionRestarts(0);
-          textareaRef.current?.focus();
-        }
-      } else {
-        setDictating(false);
-        setRecognitionRestarts(0);
-        textareaRef.current?.focus();
-      }
-    };
-    setDictating(true);
     setDictationError(null);
-    setUserStoppedDictation(false);
     // First-use privacy notice
     if (!hasShownPrivacyNotice) {
       setShowDictationPrivacy(true);
       setHasShownPrivacyNotice(true);
     }
-    try {
-      recognition.start();
-    } catch {
-      // Already started or unsupported in this browser/context.
-      setDictating(false);
-    }
-  }
-
-  function stopDictation() {
-    setUserStoppedDictation(true);
-    recognitionRef.current?.stop();
+    // "auto" means use the browser's current locale
+    dictation.start(
+      value,
+      dictationLang === "auto" ? (navigator.language ?? "en-US") : dictationLang,
+    );
   }
 
   function handlePaste(e: React.ClipboardEvent<HTMLTextAreaElement>) {
@@ -488,7 +388,7 @@ export function MessageComposer({
           )}
         />
         <div className="flex shrink-0 items-end gap-0.5">
-          {dictationSupported ? (
+          {dictation.supported ? (
             <div className="flex items-center gap-1">
               <select
                 value={dictationLang}
