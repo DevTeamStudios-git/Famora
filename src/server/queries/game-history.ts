@@ -3,7 +3,7 @@ import "server-only";
 // Finished games of every kind, and the family leaderboard drawn from them.
 
 import { prisma } from "@/lib/prisma/client";
-import { visibleMemberFilter } from "@/lib/authorization/roles";
+import { isHiddenAdmin, visibleMemberFilter } from "@/lib/authorization/roles";
 import { parseAvatar } from "@/lib/games/avatar";
 import { GAME_KEYS, type GameKey } from "@/lib/games/game-catalog";
 import { rankParticipants } from "@/lib/games/leaderboard";
@@ -75,7 +75,12 @@ async function leaderboardOf(access: GameAccess, games: GameKey[]): Promise<Lead
       where: {
         familyId: access.familyId,
         status: "ACTIVE",
-        OR: [{ id: access.memberId }, visibleMemberFilter(access.internalRole)],
+        // A hidden admin sees everyone, so there is no condition to add. Their
+        // empty filter must stay out of the OR: Prisma drops `{}` there, which
+        // would leave only the viewer.
+        ...(isHiddenAdmin(access.internalRole)
+          ? {}
+          : { OR: [{ id: access.memberId }, visibleMemberFilter(access.internalRole)] }),
       },
       select: {
         id: true,
