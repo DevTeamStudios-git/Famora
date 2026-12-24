@@ -101,6 +101,7 @@ const RELATIONS: Record<string, Record<string, [string, (row: Row, other: Row) =
 const DEFAULTS: Record<string, Row> = {
   sharedPost: { deletedAt: null, pinnedAt: null, moderated: false, url: null, blobId: null, imageBlobId: null, deletedByMemberId: null },
   sharedPostVersion: { replacedAt: new Date() },
+  notification: { groupKey: null, readAt: null },
   sharedDraft: { checkedAt: null, storagePath: null, finalPath: null, imagePath: null, url: null, fileName: null },
 };
 const rank = (value: any) => (value instanceof Date ? value.getTime() : value);
@@ -193,6 +194,7 @@ for (const table of [
     findUnique: first,
     count: async (args: Row) => rows(args).length,
     create: async ({ data, select }: Row) => pick(table, insert(table, data), select),
+    createMany: async ({ data }: Row) => ({ count: data.map((row: Row) => insert(table, row)).length }),
     update: async ({ where, data }: Row) => {
       const [row] = rows({ where });
       if (!row) throw new Error("Record not found");
@@ -245,7 +247,7 @@ beforeEach(() => {
     status: "ACTIVE",
     internalRole: ROLES[who],
     grants: [],
-    user: { displayName: `Name of ${who}`, avatarUrl: null },
+    user: { displayName: `Name of ${who}`, avatarUrl: null, language: "en", settings: null },
   }));
   vi.spyOn(console, "error").mockImplementation(() => {});
 });

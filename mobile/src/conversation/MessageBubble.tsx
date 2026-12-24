@@ -1,5 +1,5 @@
 import React from 'react';
-import { Pressable, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import { AppText, Avatar } from '../components';
 import { STATUS_LABELS } from '../status/common/status';
 import { useStatusOf } from '../status/context';
@@ -9,6 +9,7 @@ import { timeLabel } from '../labels';
 import type { ThreadRow } from '../model';
 import { radius, space, TARGET, usePalette } from '../theme';
 import type { ChatMessage } from '../types';
+import { splitMentions } from './common/mentions';
 import { FileViews } from './FileViews';
 
 const AVATAR = 32;
@@ -66,12 +67,15 @@ function Reactions({
 export function MessageBubble({
   row: { message, first, last },
   showSender,
+  marked = false,
   onOptions,
   onReact,
 }: {
   row: ThreadRow;
   /** Name and avatar, which a conversation between two people does not need. */
   showSender: boolean;
+  /** Stands out for a moment: a notification led here. */
+  marked?: boolean;
   onOptions?: (message: ChatMessage) => void;
   onReact?: (message: ChatMessage, emoji: string) => void;
 }) {
@@ -124,7 +128,7 @@ export function MessageBubble({
             backgroundColor: mine ? c.tint : c.surface,
             borderRadius: radius.card,
             borderWidth: 1,
-            borderColor: mine ? c.tint : c.line,
+            borderColor: marked ? c.primary : mine ? c.tint : c.line,
             paddingHorizontal: space.md,
             paddingVertical: space.sm,
             gap: space.xs,
@@ -174,7 +178,17 @@ export function MessageBubble({
             ) : null}
             {text ? (
               <AppText tone={removed ? 'muted' : 'text'} style={removed ? { fontStyle: 'italic' } : undefined}>
-                {text}
+                {message.mentions?.length && !removed
+                  ? splitMentions(text, message.mentions).map((part, index) =>
+                      part.mention ? (
+                        <Text key={index} style={{ fontWeight: '600', color: mine ? c.onTint : c.primary }}>
+                          {part.text}
+                        </Text>
+                      ) : (
+                        part.text
+                      ),
+                    )
+                  : text}
               </AppText>
             ) : null}
           </View>

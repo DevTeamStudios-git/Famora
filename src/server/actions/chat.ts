@@ -22,6 +22,7 @@ import {
   type ChatMessage,
 } from "@/server/queries/chat";
 import { z } from "zod";
+import { messageDeleted, messageEdited, notifyReaction, reactionRemoved } from "@/server/chat-notifications";
 import {
   conversationAccess,
   conversationPath,
@@ -59,19 +60,20 @@ export async function editFamilyMessage(
     return { ok: false, error: "You can only edit your own messages." };
   }
 
-  await prisma.$transaction([
-    prisma.messageEdit.create({
+  await prisma.$transaction(async (tx) => {
+    await tx.messageEdit.create({
       data: {
         messageId,
         editorMemberId: access.memberId,
         body: message.body,
       },
-    }),
-    prisma.message.update({
+    });
+    const edited = await tx.message.update({
       where: { id: messageId },
       data: { body: parsed.data, editedAt: new Date() },
-    }),
-  ]);
+    });
+    await messageEdited(tx, conversation, access, edited);
+  });
 
   revalidatePath(conversationPath(conversation.type));
   return { ok: true, data: undefined };
@@ -101,13 +103,16 @@ export async function deleteFamilyMessage(
     };
   }
 
-  await prisma.message.update({
-    where: { id: messageId },
-    data: {
-      deletedAt: new Date(),
-      deletedByMemberId: access.memberId,
-      body: "",
-    },
+  await prisma.$transaction(async (tx) => {
+    await tx.message.update({
+      where: { id: messageId },
+      data: {
+        deletedAt: new Date(),
+        deletedByMemberId: access.memberId,
+        body: "",
+      },
+    });
+    await messageDeleted(tx, conversation, messageId);
   });
 
   // Administrative deletions of someone else's message are audit-worthy.
@@ -153,13 +158,17 @@ export async function toggleMessageReaction(
     select: { id: true },
   });
 
-  if (existing) {
-    await prisma.messageReaction.delete({ where: { id: existing.id } });
-  } else {
-    await prisma.messageReaction.create({
-      data: { messageId, memberId: access.memberId, emoji: cleanEmoji },
-    });
-  }
+  await prisma.$transaction(async (tx) => {
+    if (existing) {
+      await tx.messageReaction.delete({ where: { id: existing.id } });
+      await reactionRemoved(tx, conversation, access, messageId);
+    } else {
+      await tx.messageReaction.create({
+        data: { messageId, memberId: access.memberId, emoji: cleanEmoji },
+      });
+      await notifyReaction(tx, conversation, access, messageId, cleanEmoji);
+    }
+  });
 
   revalidatePath(conversationPath(conversation.type));
   return { ok: true, data: undefined };
@@ -232,11 +241,13 @@ export async function fetchMessageBySideEffect(
  */
 export async function fetchRecentMessages(
   conversationId: string,
+  /** Goes back at least to this message, which a notification led to. */
+  reach?: string | null,
 ): Promise<ChatMessage[]> {
   const resolved = await conversationAccess(conversationId);
   if (!resolved) return [];
   const { access } = resolved;
-  return listFamilyMessages(conversationId, access.memberId);
+  return listFamilyMessages(conversationId, access.memberId, { reach: z.string().uuid().safeParse(reach).data });
 }
 
 /**

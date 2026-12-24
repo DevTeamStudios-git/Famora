@@ -32,6 +32,8 @@ import {
 import { finalizeChatMessage } from "@/server/actions/attachments";
 import type { ComposerSendPayload } from "@/components/chat/message-composer";
 import { toast } from "sonner";
+import { useNotifications } from "@/components/notifications/notification-provider";
+import type { Mentionable } from "@/lib/chat/mentions";
 import { useT } from "@/lib/i18n/client";
 
 type ChatRoomProps = {
@@ -44,6 +46,10 @@ type ChatRoomProps = {
   /** Overrides the room's outer size classes (e.g. inside the DM split view). */
   className?: string;
   viewer: { memberId: string; displayName: string };
+  /** Who can be named with @. */
+  people: Mentionable[];
+  /** The message a notification led to. */
+  focus?: string | null;
   initialMessages: ChatMessage[];
   permissions: {
     canSend: boolean;
@@ -65,10 +71,14 @@ export function ChatRoom({
   kind = "family",
   className,
   viewer,
+  people,
+  focus = null,
   initialMessages,
   permissions,
 }: ChatRoomProps) {
   const t = useT();
+  const { view } = useNotifications();
+  React.useEffect(() => view(conversationId), [view, conversationId]);
   const [messages, setMessages] =
     React.useState<ChatMessage[]>(initialMessages);
   const [replyingTo, setReplyingTo] = React.useState<ChatMessage | null>(null);
@@ -85,6 +95,7 @@ export function ChatRoom({
   const typingTimersRef = React.useRef(new Map<string, number>());
   const typingHeartbeatRef = React.useRef<number | null>(null);
   const amTypingRef = React.useRef(false);
+  const focusRef = React.useRef(focus);
 
   React.useEffect(() => {
     messagesRef.current = messages;
@@ -242,7 +253,7 @@ export function ChatRoom({
         refreshPinned();
         return;
       }
-      void fetchRecentMessages(conversationId).then((fresh) => {
+      void fetchRecentMessages(conversationId, focusRef.current).then((fresh) => {
         if (fresh && active) setMessages(fresh);
       });
       refreshPinned();
@@ -316,7 +327,7 @@ export function ChatRoom({
           if (status === "SUBSCRIBED") {
             // Resync the full page on (re)connect so anything missed while the
             // channel was reconnecting is reconciled without a manual refresh.
-            void fetchRecentMessages(conversationId).then((fresh) => {
+            void fetchRecentMessages(conversationId, focusRef.current).then((fresh) => {
               if (fresh && active) setMessages(fresh);
             });
             refreshPinned();
@@ -339,6 +350,25 @@ export function ChatRoom({
       channelRef.current = null;
     };
   }, [familyId, conversationId, kind, viewer.memberId]);
+
+  // Opened from a notification: go to its message, once it is there.
+  const arrived = React.useRef<string | null>(null);
+  const [marked, setMarked] = React.useState<string | null>(null);
+  React.useEffect(() => {
+    focusRef.current = focus;
+    if (!focus || arrived.current === focus) return;
+    if (!messages.some((message) => message.id === focus)) {
+      // Asked for while the room was already open.
+      if (initialMessages.some((message) => message.id === focus)) queueMicrotask(() => setMessages(initialMessages));
+      return;
+    }
+    arrived.current = focus;
+    isNearBottomRef.current = false;
+    document.getElementById(`message-${focus}`)?.scrollIntoView({ block: "center" });
+    queueMicrotask(() => setMarked(focus));
+    const timer = window.setTimeout(() => setMarked(null), 4000);
+    return () => window.clearTimeout(timer);
+  }, [focus, messages, initialMessages]);
 
   React.useEffect(() => {
     if (isNearBottomRef.current) {
@@ -517,6 +547,7 @@ export function ChatRoom({
               <MessageItem
                 key={message.id}
                 message={message}
+                marked={marked === message.id}
                 canEditOwn={permissions.canEditOwn}
                 canReact={permissions.canReact}
                 canDeleteAny={permissions.canDeleteAny}
@@ -543,6 +574,7 @@ export function ChatRoom({
       <MessageComposer
         enterToSend={enterToSend}
         disabled={!permissions.canSend}
+        people={people}
         placeholder={kind === "dm" ? t("Write a message…") : undefined}
         disabledReason={
           kind === "dm"

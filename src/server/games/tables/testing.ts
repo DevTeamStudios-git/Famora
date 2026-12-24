@@ -47,7 +47,7 @@ export function createTestDb(options: { now: () => Date }) {
       status: "SEATED", ready: false, avatarPath: null, avatarConfig: null, score: 0, outcome: null,
       missedTurns: 0, lastReaction: null, lastReactionAt: null,
     }),
-    notification: () => ({ readAt: null }),
+    notification: () => ({ readAt: null, groupKey: null }),
     gameInvitation: () => ({ status: "PENDING", createdAt: options.now(), answeredAt: null }),
   };
 
@@ -134,7 +134,7 @@ export function createTestDb(options: { now: () => Date }) {
     const sent: typeof published = [];
     const tx = {
       ...client(undo),
-      userNotificationPreference: { findFirst: async () => null },
+      userNotificationPreference: { findMany: async () => [] },
       $queryRaw: async (strings: TemplateStringsArray, ...values: unknown[]) => {
         const sql = strings.join("?");
         if (sql.includes("clock_timestamp")) return [{ now: options.now() }];

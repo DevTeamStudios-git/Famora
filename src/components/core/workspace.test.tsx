@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: mocks.refresh }),
+  useSearchParams: () => new URLSearchParams(),
 }));
 vi.mock("@/server/actions/workspace", () => ({
   saveWorkspaceItem: mocks.save,

@@ -152,7 +152,9 @@ export function threadRows(messages: ChatMessage[]): ThreadRow[] {
     last: at === messages.length - 1 || opensRun(at + 1),
   }));
 }
-export function routeForPath(path: string): { name: string; kind?: string; id?: string } | null {
+export function routeForPath(
+  path: string,
+): { name: string; kind?: string; id?: string; message?: string } | null {
   const url = new URL(path, 'https://famora.invalid');
   const kinds: Record<string, string> = {
     '/tasks': 'tasks',
@@ -165,7 +167,15 @@ export function routeForPath(path: string): { name: string; kind?: string; id?: 
     '/memories': 'memories',
     '/tools/polls': 'polls',
   };
-  if (kinds[url.pathname]) return { name: 'workspace', kind: kinds[url.pathname] };
+  const wanted = (key: string) => {
+    const value = url.searchParams.get(key);
+    return value ? { [key === 'message' ? 'message' : 'id']: value } : {};
+  };
+  if (kinds[url.pathname])
+    return { name: 'workspace', kind: kinds[url.pathname], ...wanted('item') };
+  if (url.pathname === '/agenda' && url.searchParams.get('event'))
+    return { name: 'event', ...wanted('event') };
+  if (url.pathname === '/chat') return { name: 'chat', ...wanted('message') };
   const shared = /^\/shared(?:\/([\w-]+))?$/.exec(url.pathname);
   if (shared)
     return !shared[1]
@@ -184,9 +194,10 @@ export function routeForPath(path: string): { name: string; kind?: string; id?: 
     return {
       name: 'dms',
       id: url.searchParams.get('conversation') ?? undefined,
+      ...wanted('message'),
     };
   if (
-    ['/agenda', '/chat', '/notifications', '/members', '/search', '/settings'].includes(
+    ['/agenda', '/notifications', '/members', '/search', '/settings'].includes(
       url.pathname,
     )
   )

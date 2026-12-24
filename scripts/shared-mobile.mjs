@@ -4,11 +4,12 @@
 //   src/lib/games/builder -> mobile/src/builder  (quiz rules and editing model)
 //   src/lib/shared        -> mobile/src/shared/common (the Shared section's limits
 //                            and Markdown reader)
-//   src/lib/chat          -> mobile/src/conversation/common (files in messages)
+//   src/lib/chat          -> mobile/src/conversation/common (files in messages, mentions)
 //   src/lib/games/table   -> mobile/src/table    (lobby rules and table views)
 //   src/lib/games/chess   -> mobile/src/chess    (options, board and piece art)
 //   src/lib/games/uno     -> mobile/src/uno      (options, card codes and card art)
 //   src/lib/status        -> mobile/src/status/common (what a status means)
+//   src/lib/notifications -> mobile/src/notifications/common (settings and quiet hours)
 // Both apps then validate and edit with exactly the same code.
 //   node scripts/shared-mobile.mjs          write the copies
 //   node scripts/shared-mobile.mjs --check  fail if a copy is out of date
@@ -20,11 +21,12 @@ const FOLDERS = [
   { name: "avatar", source: "src/lib/games/avatar", files: ["catalog.ts", "config.ts", "render.ts", "index.ts"] },
   { name: "builder", source: "src/lib/games/builder", files: ["limits.ts", "slides.ts", "rules.ts", "model.ts", "index.ts"] },
   { name: "shared/common", source: "src/lib/shared", files: ["config.ts", "markdown.ts"] },
-  { name: "conversation/common", source: "src/lib/chat", files: ["files.ts"] },
+  { name: "conversation/common", source: "src/lib/chat", files: ["files.ts", "mentions.ts"] },
   { name: "table", source: "src/lib/games/table", files: ["cues.ts", "limits.ts", "views.ts", "rules.ts", "index.ts"] },
   { name: "chess", source: "src/lib/games/chess", files: ["options.ts", "board.ts", "pieces.ts", "index.ts"] },
   { name: "uno", source: "src/lib/games/uno", files: ["art.ts", "cards.ts", "options.ts", "index.ts"] },
   { name: "status/common", source: "src/lib/status", files: ["status.ts"] },
+  { name: "notifications/common", source: "src/lib/notifications", files: ["settings.ts"] },
 ];
 const check = process.argv.includes("--check");
 

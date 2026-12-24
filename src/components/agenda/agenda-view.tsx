@@ -92,6 +92,7 @@ export function AgendaView({
   initialMembers,
   permissions,
   defaultView = "month",
+  openEvent = null,
 }: {
   familyId: string;
   memberId: string;
@@ -107,17 +108,17 @@ export function AgendaView({
     canManage: boolean;
   };
   defaultView?: ViewMode;
+  /** The event a notification led to. */
+  openEvent?: AgendaEvent | null;
 }) {
   const t = useT();
   const router = useRouter();
   const [view, setView] = React.useState<ViewMode>(defaultView);
-  const [currentDate, setCurrentDate] = React.useState(new Date());
+  const [currentDate, setCurrentDate] = React.useState(() => (openEvent ? new Date(openEvent.startAt) : new Date()));
   const [events, setEvents] = React.useState<AgendaEvent[]>(initialEvents);
   const categories = initialCategories;
   const members = initialMembers;
-  const [selectedEvent, setSelectedEvent] = React.useState<AgendaEvent | null>(
-    null,
-  );
+  const [selectedEvent, setSelectedEvent] = React.useState<AgendaEvent | null>(openEvent);
   const [editingEvent, setEditingEvent] = React.useState<AgendaEvent | null>(
     null,
   );

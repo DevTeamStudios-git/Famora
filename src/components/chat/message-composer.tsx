@@ -24,6 +24,7 @@ import {
   type SentAttachment,
 } from "@/components/chat/use-attachment-upload";
 import { extensionForVoiceMime } from "@/lib/validation/attachments";
+import { insertMention, mentionMatches, mentionQuery, type Mentionable } from "@/lib/chat/mentions";
 import { cn } from "@/lib/utils";
 import type { ChatMessage } from "@/server/queries/chat";
 import { toast } from "sonner";
@@ -41,6 +42,8 @@ type MessageComposerProps = {
   placeholder?: string;
   disabled?: boolean;
   disabledReason?: string;
+  /** Who can be named with @. */
+  people?: Mentionable[];
   replyingTo: ChatMessage | null;
   onCancelReply: () => void;
   onSend: (payload: ComposerSendPayload) => Promise<void> | void;
@@ -108,6 +111,7 @@ export function MessageComposer({
   placeholder,
   disabled,
   disabledReason,
+  people = [],
   replyingTo,
   onCancelReply,
   onSend,
@@ -232,7 +236,43 @@ export function MessageComposer({
     }
   }
 
+  // The names offered while someone types after an "@".
+  const [cursor, setCursor] = React.useState(0);
+  const [picked, setPicked] = React.useState(0);
+  const [closedAt, setClosedAt] = React.useState<number | null>(null);
+  const listId = React.useId();
+  const asked = dictating || disabled ? null : mentionQuery(value, cursor);
+  const offered = asked && asked.start !== closedAt ? mentionMatches(asked.query, people) : [];
+  const current = Math.min(picked, offered.length - 1);
+
+  function mention(name: string) {
+    if (!asked) return;
+    const next = insertMention(value, cursor, asked.start, name);
+    setValue(next.text);
+    setCursor(next.cursor);
+    setPicked(0);
+    requestAnimationFrame(() => {
+      textareaRef.current?.focus();
+      textareaRef.current?.setSelectionRange(next.cursor, next.cursor);
+    });
+  }
+
   function handleKeyDown(e: React.KeyboardEvent<HTMLTextAreaElement>) {
+    if (offered.length && !e.nativeEvent.isComposing) {
+      const step = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
+      if (step) {
+        e.preventDefault();
+        return setPicked((current + step + offered.length) % offered.length);
+      }
+      if ((e.key === "Enter" && !e.shiftKey) || e.key === "Tab") {
+        e.preventDefault();
+        return mention(offered[current].name);
+      }
+      if (e.key === "Escape") {
+        e.preventDefault();
+        return setClosedAt(asked!.start);
+      }
+    }
     if (
       enterToSend &&
       e.key === "Enter" &&
@@ -450,6 +490,30 @@ export function MessageComposer({
         onCaptionChange={upload.updateCaption}
       />
 
+      {offered.length ? (
+        <ul
+          id={listId}
+          role="listbox"
+          aria-label={t("Mention someone")}
+          className="absolute bottom-full left-3 z-20 mb-1 w-64 max-w-[calc(100%-1.5rem)] overflow-hidden rounded-xl border bg-popover p-1 text-popover-foreground shadow-md"
+        >
+          {offered.map((person, index) => (
+            <li
+              key={person.memberId}
+              id={`${listId}-${index}`}
+              role="option"
+              aria-selected={index === current}
+              // Keeps the cursor in the message.
+              onPointerDown={(e) => e.preventDefault()}
+              onClick={() => mention(person.name)}
+              className={cn("cursor-pointer truncate rounded-lg px-3 py-2 text-sm hover:bg-accent", index === current && "bg-accent")}
+            >
+              {person.name}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+
       <div className="flex items-end gap-2">
         <input
           ref={fileInputRef}
@@ -475,8 +539,18 @@ export function MessageComposer({
         <Textarea
           ref={textareaRef}
           value={value}
-          onChange={(e) => setValue(e.target.value)}
+          onChange={(e) => {
+            setValue(e.target.value);
+            setCursor(e.target.selectionStart);
+            setPicked(0);
+            if (!e.target.value.includes("@")) setClosedAt(null);
+          }}
+          onSelect={(e) => setCursor(e.currentTarget.selectionStart)}
           onKeyDown={handleKeyDown}
+          aria-autocomplete="list"
+          aria-expanded={offered.length > 0}
+          aria-controls={offered.length ? listId : undefined}
+          aria-activedescendant={offered.length ? `${listId}-${current}` : undefined}
           onPaste={handlePaste}
           onBlur={() => onTypingChange?.(false)}
           placeholder={resolvedPlaceholder}

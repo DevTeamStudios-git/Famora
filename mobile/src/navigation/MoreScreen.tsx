@@ -3,6 +3,7 @@ import { ScrollView, View } from 'react-native';
 import { ListGroup, ListRow, SectionHeader } from '../components';
 import { Icon, toolIcons, type IconName } from '../icons';
 import { t } from '../i18n';
+import { useNotifications } from '../notifications/context';
 import { CONTENT_WIDTH, space, usePalette } from '../theme';
 import type { AppSession as Session, Route } from '../types';
 import type { Permitted } from './routes';
@@ -25,6 +26,7 @@ export function MoreScreen({
   navigate: (route: Route) => void;
 }) {
   const c = usePalette();
+  const { unread } = useNotifications();
   const groups: { title: string; entries: (Entry | false)[] }[] = [
     {
       title: t('Family tools'),
@@ -73,6 +75,7 @@ export function MoreScreen({
       entries: [
         permitted('notifications.read') && {
           title: t('Notifications'),
+          detail: unread ? t('{count} unread', { count: unread }) : undefined,
           icon: 'bell',
           route: { name: 'notifications' },
         },

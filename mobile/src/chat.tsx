@@ -12,6 +12,7 @@ import {
   ListRow,
   Page,
   SearchField,
+  SectionHeader,
   Skeleton,
   type BarAction,
 } from './components';
@@ -32,10 +33,12 @@ import { Icon, type IconName } from './icons';
 import { STATUS_LABELS, statusLine } from './status/common/status';
 import { useStatusOf } from './status/context';
 import { CONTENT_WIDTH, radius, space, TARGET, usePalette } from './theme';
-import type { ChatMessage, DMData, PickedFile, Route } from './types';
+import { MuteSheet, muteText } from './notifications/MuteSheet';
+import { useNotifications } from './notifications/context';
+import type { ChatMessage, ConversationExtras, DMData, PickedFile, Route } from './types';
 import { confirmDelete, ErrorBanner, FormModal, notifyError } from './ui';
 
-type ChatData = {
+type ChatData = ConversationExtras & {
   conversationId: string;
   messages: ChatMessage[];
   pinnedMessages?: ChatMessage[];
@@ -65,13 +68,17 @@ function pendingMessage(
   };
 }
 export function ChatScreen({
+  focus,
   onActions,
 }: {
+  /** The message a notification led to. */
+  focus?: string;
   /** Puts this screen's own buttons in the app bar. */
   onActions?: (actions: BarAction[]) => void;
 }) {
+  const path = focus ? `chat?message=${encodeURIComponent(focus)}` : 'chat';
   const { data, error, refresh } = useResource<ChatData>(
-    'chat',
+    path,
     10000,
   );
   const { session, supabase } = useClient();
@@ -95,17 +102,21 @@ export function ChatScreen({
     NonNullable<typeof supabase>['channel']
   > | null>(null);
   const can = (key: string) => session?.permissions.includes(key) || false;
-  const filterLabel = t('Filter messages');
+  const optionsLabel = t('Conversation options');
+  const [muting, setMuting] = useState(false);
+  const { view } = useNotifications();
+  const conversationId = data?.conversationId;
+  useEffect(() => (conversationId ? view(conversationId) : undefined), [conversationId, view]);
   useEffect(() => {
     onActions?.([
       {
-        icon: 'filter',
-        label: filterLabel,
+        icon: 'sliders',
+        label: optionsLabel,
         testID: 'chat-filter',
         onPress: () => setChoosing(true),
       },
     ]);
-  }, [onActions, filterLabel]);
+  }, [onActions, optionsLabel]);
   useEffect(() => {
     if (!supabase || !session || !data?.conversationId) return;
     let subscribed = true;
@@ -207,7 +218,7 @@ export function ChatScreen({
     const text = clip ? '' : body.trim();
     const files = clip ? [] : outgoing.files;
     if ((!text && !clip && !files.length) || !data || busy) return false;
-    const previous = getCached<ChatData>('chat');
+    const previous = getCached<ChatData>(path);
     const pending = pendingMessage(
       text || (clip ? t('Voice message') : files.map(file => file.name).join(', ')),
       session!,
@@ -215,7 +226,7 @@ export function ChatScreen({
     );
     setFilter('all');
     if (previous)
-      setCached('chat', {
+      setCached(path, {
         ...previous,
         messages: [...previous.messages, pending],
       });
@@ -234,7 +245,7 @@ export function ChatScreen({
       await refresh();
       return true;
     } catch (problem) {
-      if (previous) setCached('chat', previous);
+      if (previous) setCached(path, previous);
       if (!clip) {
         setBody(text);
         outgoing.setFiles(files);
@@ -352,6 +363,7 @@ export function ChatScreen({
       <MessageList
         messages={messages}
         live={filter === 'all'}
+        focus={focus}
         loading={!data && !error}
         onRefresh={refresh}
         emptyTitle={
@@ -373,6 +385,7 @@ export function ChatScreen({
       {can('chat.send') ? (
         <Composer
           placeholder={t('Message your family')}
+          people={data?.people}
           value={body}
           onChangeText={type}
           busy={busy}
@@ -406,10 +419,11 @@ export function ChatScreen({
       ) : null}
       {choosing ? (
         <BottomSheet
-          title={t('Filter messages')}
+          title={optionsLabel}
           closeLabel={t('Close')}
           onClose={() => setChoosing(false)}
         >
+          <SectionHeader title={t('Filter messages')} />
           <SheetRows>
             {filters.map(entry => (
               <ListRow
@@ -425,7 +439,29 @@ export function ChatScreen({
               />
             ))}
           </SheetRows>
+          <SectionHeader title={t('Notifications')} />
+          <SheetRows>
+            <ListRow
+              title={data?.mute ? t('Unmute') : t('Mute conversation')}
+              detail={data?.mute ? muteText(data.mute) : undefined}
+              leading={<Icon name={data?.mute ? 'bell-off' : 'bell'} color={ink.muted} />}
+              disabled={!conversationId}
+              testID="chat-mute"
+              onPress={() => {
+                setChoosing(false);
+                setMuting(true);
+              }}
+            />
+          </SheetRows>
         </BottomSheet>
+      ) : null}
+      {muting && conversationId ? (
+        <MuteSheet
+          conversationId={conversationId}
+          mute={data?.mute ?? null}
+          onClose={() => setMuting(false)}
+          onChanged={() => void refresh()}
+        />
       ) : null}
       {selected ? (
         <BottomSheet
@@ -550,15 +586,25 @@ function Status({ children }: { children: string }) {
 
 export function DMScreen({
   id,
+  focus,
   navigate,
   onTitle,
+  onActions,
 }: {
   id?: string;
+  /** The message a notification led to. */
+  focus?: string;
+  /** Puts this screen's own buttons in the app bar. */
+  onActions?: (actions: BarAction[]) => void;
   navigate: (route: Route) => void;
   /** Names the app bar after the other people in the conversation. */
   onTitle: (title: string, subtitle?: string) => void;
 }) {
-  const path = id ? `dms/${id}` : 'dms';
+  const path = !id
+    ? 'dms'
+    : focus
+    ? `dms/${id}?message=${encodeURIComponent(focus)}`
+    : `dms/${id}`;
   const { data, error, refresh } = useResource<DMData>(
     path,
     id ? 8000 : 0,
@@ -571,6 +617,23 @@ export function DMScreen({
   const [search, setSearch] = useState('');
   const [busy, setBusy] = useState(false);
   const me = session?.memberId;
+  const [muting, setMuting] = useState(false);
+  const { view } = useNotifications();
+  useEffect(() => (id ? view(id) : undefined), [id, view]);
+  const muted = Boolean(data?.mute);
+  const muteLabel = muted ? t('Conversation muted. Change notifications') : t('Mute conversation');
+  const loaded = Boolean(data);
+  useEffect(() => {
+    if (id && loaded)
+      onActions?.([
+        {
+          icon: muted ? 'bell-off' : 'bell',
+          label: muteLabel,
+          testID: 'dm-mute',
+          onPress: () => setMuting(true),
+        },
+      ]);
+  }, [id, loaded, muted, muteLabel, onActions]);
   const statusOf = useStatusOf();
   const others = (conversation?: DMData['conversations'][number]) =>
     (conversation?.members ?? []).filter(member => member.memberId !== me);
@@ -771,12 +834,14 @@ export function DMScreen({
         onRefresh={refresh}
         // The app bar already says who the other person is.
         showSenders={company.length > 1}
+        focus={focus}
         emptyTitle={t('Say hello')}
         emptyBody={t('Only the participants can read this conversation.')}
       />
       {session?.permissions.includes('dms.send') ? (
         <Composer
           placeholder={t('Write a private message')}
+          people={data?.people}
           value={body}
           onChangeText={setBody}
           busy={busy}
@@ -794,6 +859,14 @@ export function DMScreen({
         >
           <OutgoingTray {...outgoing} />
         </Composer>
+      ) : null}
+      {muting ? (
+        <MuteSheet
+          conversationId={id}
+          mute={data?.mute ?? null}
+          onClose={() => setMuting(false)}
+          onChanged={() => void refresh()}
+        />
       ) : null}
     </View>
   );

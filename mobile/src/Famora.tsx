@@ -24,10 +24,13 @@ import {
 import { useClient } from './client';
 import { WorkspaceScreen } from './workspace';
 import { HomeScreen } from './home';
-import { AgendaScreen, EventScreen } from './agenda';
+import { AgendaScreen, EventScreen, LinkedEvent } from './agenda';
 import { ChatScreen, DMScreen } from './chat';
 import { AdminScreen } from './admin';
-import { MembersScreen, NotificationsScreen, SearchScreen } from './resources';
+import { MembersScreen, navigatePath, SearchScreen } from './resources';
+import { useNotifications } from './notifications/context';
+import { NotificationBanner } from './notifications/NotificationBanner';
+import { NotificationsScreen } from './notifications/NotificationsScreen';
 import { SettingsScreen } from './settings';
 import type { Route } from './types';
 import { ChessHome } from './games/chess/ChessHome';
@@ -70,6 +73,7 @@ export default function Famora() {
     [route],
   );
   const myState = useStatuses().statuses?.me.state;
+  const { unread } = useNotifications();
   // Buttons that belong to the open screen, like the chat filter.
   const [own, setOwn] = useState<{ route: Route; actions: BarAction[] } | null>(null);
   const onActions = useCallback(
@@ -86,7 +90,8 @@ export default function Famora() {
         previous.name === next.name &&
         previous.id === next.id &&
         previous.kind === next.kind &&
-        previous.section === next.section
+        previous.section === next.section &&
+        previous.message === next.message
       )
         return current;
       return [...current, next];
@@ -159,7 +164,12 @@ export default function Famora() {
         ) : null;
       case 'workspace':
         return route.kind && session?.modules[route.kind] ? (
-          <WorkspaceScreen key={route.kind} kind={route.kind} query={query ?? ''} />
+          <WorkspaceScreen
+            key={`${route.kind}:${route.id ?? ''}`}
+            kind={route.kind}
+            open={route.id}
+            query={query ?? ''}
+          />
         ) : (
           <Unavailable />
         );
@@ -198,20 +208,24 @@ export default function Famora() {
       case 'event':
         return route.item ? (
           <EventScreen event={route.item} navigate={navigate} back={back} />
+        ) : route.id && permitted('agenda.read', 'agenda') ? (
+          <LinkedEvent key={route.id} id={route.id} navigate={navigate} back={back} />
         ) : (
           <Unavailable />
         );
       case 'chat':
         return permitted('chat.read', 'chat') ? (
-          <ChatScreen onActions={onActions} />
+          <ChatScreen key={route.message || 'chat'} focus={route.message} onActions={onActions} />
         ) : (
           <Unavailable />
         );
       case 'dms':
         return permitted('dms.read', 'dms') ? (
           <DMScreen
-            key={route.id || 'list'}
+            key={`${route.id || 'list'}:${route.message || ''}`}
             id={route.id}
+            focus={route.message}
+            onActions={onActions}
             navigate={navigate}
             onTitle={onTitle}
           />
@@ -455,6 +469,20 @@ export default function Famora() {
                           label: t('Search'),
                           onPress: () => navigate({ name: 'search' }),
                         },
+                        // Elsewhere the More tab carries the number.
+                        ...(route.name === 'home' && permitted('notifications.read')
+                          ? [
+                              {
+                                icon: 'bell' as const,
+                                label: unread
+                                  ? t('Notifications, {count} unread', { count: unread })
+                                  : t('Notifications'),
+                                badge: unread,
+                                testID: 'notifications-bell',
+                                onPress: () => navigate({ name: 'notifications' }),
+                              },
+                            ]
+                          : []),
                       ]),
                 ]}
               >
@@ -494,11 +522,15 @@ export default function Famora() {
               }}
             >
               {content()}
+              <NotificationBanner
+                onOpen={link => guarded(() => navigatePath(link, navigate))}
+              />
             </View>
             {fullScreen || typing || hidesTabs(route) ? null : (
               <TabBar
                 tabs={tabsFor(session, permitted)}
                 active={tabOf(stack[0])}
+                unread={permitted('notifications.read') ? unread : 0}
                 onSelect={next => tab(next.route)}
               />
             )}

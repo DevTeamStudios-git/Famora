@@ -250,7 +250,15 @@ export function NewConversationButton({ people }: { people: DmPerson[] }) {
   );
 }
 
-export function DmHeader({ conversation, people }: { conversation: DmConversation; people: DmPerson[] }) {
+export function DmHeader({
+  conversation,
+  people,
+  actions,
+}: {
+  conversation: DmConversation;
+  people: DmPerson[];
+  actions?: React.ReactNode;
+}) {
   const t = useT();
   const router = useRouter();
   const [dialog, setDialog] = React.useState<"rename" | "add" | "leave" | null>(null);
@@ -286,6 +294,7 @@ export function DmHeader({ conversation, people }: { conversation: DmConversatio
             : <MemberStatusText memberId={conversation.memberIds[0] ?? ""} fallback={t("Private conversation")} />}
         </p>
       </div>
+      {actions}
       {conversation.isGroup ? (
         <DropdownMenu>
           <DropdownMenuTrigger asChild>

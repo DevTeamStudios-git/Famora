@@ -1,17 +1,22 @@
 import React from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { AppText } from '../components';
+import { t } from '../i18n';
 import { Icon } from '../icons';
+import { Badge } from '../notifications/Badge';
 import { radius, space, usePalette } from '../theme';
 import type { Tab } from './routes';
 
 export function TabBar({
   tabs,
   active,
+  unread = 0,
   onSelect,
 }: {
   tabs: readonly Tab[];
   active: string;
+  /** Unread notifications, which are found under More. */
+  unread?: number;
   onSelect: (tab: Tab) => void;
 }) {
   const c = usePalette();
@@ -28,11 +33,14 @@ export function TabBar({
     >
       {tabs.map(tab => {
         const selected = tab.key === active;
+        const count = tab.key === 'more' ? unread : 0;
         return (
           <Pressable
             key={tab.key}
             accessibilityRole="tab"
-            accessibilityLabel={tab.label}
+            accessibilityLabel={
+              count ? `${tab.label}. ${t('Notifications, {count} unread', { count })}` : tab.label
+            }
             accessibilityState={{ selected }}
             testID={`tab-${tab.key}`}
             onPress={() => onSelect(tab)}
@@ -64,6 +72,8 @@ export function TabBar({
                 />
               ) : null}
               <Icon name={tab.icon} color={selected ? c.onTint : c.muted} />
+              {/* Clear of the three dots of More. */}
+              <Badge count={count} right={-6} />
             </View>
             <AppText
               role="caption"

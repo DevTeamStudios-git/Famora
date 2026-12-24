@@ -19,6 +19,7 @@ import type { GameResult as Result } from "@/server/games/access";
 // Who is around, and what they chose to show. Everything leaves through
 // `publicStatus`, so a Hidden Admin, someone who turned sharing off and someone
 // who is offline are all simply missing: the reader cannot tell which it is.
+// Only Hidden Admins see each other.
 
 type Access = Extract<AccessState, { status: "authorized" }>;
 
@@ -51,25 +52,28 @@ const chosen = (row: Row, now: number) =>
     ? row.chosenStatus
     : AUTOMATIC;
 
-function shares(row: Row) {
-  if (row.internalRole === "HIDDEN_ADMIN") return false;
+const isHidden = (row?: Row) => row?.internalRole === "HIDDEN_ADMIN";
+
+function shares(row: Row, viewer?: Row) {
+  if (isHidden(row) && !isHidden(viewer)) return false;
   const saved = row.user.settings?.appearanceJson as { privacy?: { shareStatus?: unknown } } | null | undefined;
   return saved?.privacy?.shareStatus !== false;
 }
 
-function publicStatus(row: Row, now: number): PublicStatus | null {
+/** Without a viewer: what the whole family may see. */
+function publicStatus(row: Row, now: number, viewer?: Row): PublicStatus | null {
   const { mode, emoji, message } = chosen(row, now);
-  const state = shownState({ mode, devices: row.user.devices, sharing: shares(row) }, now);
+  const state = shownState({ mode, devices: row.user.devices, sharing: shares(row, viewer) }, now);
   return state === "OFFLINE" ? null : { state, emoji, message };
 }
 
 function snapshot(rows: Row[], memberId: string, now: number): StatusSnapshot {
+  const mine = rows.find((row) => row.id === memberId);
   const members: StatusSnapshot["members"] = {};
   for (const row of rows) {
-    const status = publicStatus(row, now);
+    const status = publicStatus(row, now, mine);
     if (status) members[row.id] = status;
   }
-  const mine = rows.find((row) => row.id === memberId);
   const own = mine ? chosen(mine, now) : AUTOMATIC;
   const me: MyStatus = {
     mode: own.mode,
@@ -78,7 +82,12 @@ function snapshot(rows: Row[], memberId: string, now: number): StatusSnapshot {
     clearsAt: own.clearsAt?.toISOString() ?? null,
     state: shownState({ mode: own.mode, devices: mine?.user.devices ?? [], sharing: true }, now),
     shared: mine ? shares(mine) : false,
+    ...(mine && isHidden(mine) && shares(mine, mine) ? { hiddenAdmins: true as const } : {}),
   };
+  // On their own card people see how they really are, like on their avatar.
+  // Nobody else gets this answer.
+  if (me.state === "OFFLINE") delete members[memberId];
+  else members[memberId] = { state: me.state, emoji: me.emoji, message: me.message };
   return { me, members };
 }
 

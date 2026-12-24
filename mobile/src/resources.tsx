@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { Pressable, RefreshControl, ScrollView, View } from 'react-native';
-import { useAction, useResource } from './client';
-import type { Notification, Route } from './types';
+import { View } from 'react-native';
+import { useResource } from './client';
+import type { Route } from './types';
 import { routeForPath } from './model';
 import {
   Avatar,
@@ -14,20 +14,10 @@ import {
   SectionHeader,
   Skeleton,
 } from './components';
-import {
-  Busy,
-  Button,
-  Card,
-  Empty,
-  ErrorBanner,
-  Label,
-  notifyError,
-  styles,
-  usePalette,
-} from './ui';
+import { ErrorBanner, usePalette } from './ui';
 import { Icon, toolIcons, type IconName } from './icons';
 import { space } from './theme';
-import { getLocale, t } from './i18n';
+import { t } from './i18n';
 import { STATUS_LABELS, statusLine } from './status/common/status';
 import { useStatusOf } from './status/context';
 import { optionLabel } from './labels';
@@ -126,71 +116,6 @@ export function SearchScreen({ query, navigate }: { query: string; navigate: Nav
         />
       )}
     </Page>
-  );
-}
-export function NotificationsScreen({ navigate }: { navigate: Navigate }) {
-  const { data, loading, error, refresh } = useResource<Notification[]>('notifications', 30000);
-  const action = useAction();
-  const c = usePalette();
-  const read = async (id?: string) => {
-    try {
-      await action('notifications-read', id);
-      await refresh();
-    } catch (problem) {
-      notifyError(problem);
-    }
-  };
-  return (
-    <ScrollView
-      contentContainerStyle={styles.content}
-      refreshControl={
-        <RefreshControl
-          refreshing={loading && !!data}
-          onRefresh={() => {
-            void refresh();
-          }}
-          tintColor={c.primary}
-        />
-      }
-    >
-      {data?.length ? (
-        <Button
-          quiet
-          style={{ alignSelf: 'flex-end' }}
-          onPress={() => {
-            void read();
-          }}
-        >
-          {t('Read all')}
-        </Button>
-      ) : null}
-      <ErrorBanner message={error} />
-      {loading && !data ? <Busy /> : null}
-      {data?.map(item => (
-        <Pressable
-          key={item.id}
-          accessibilityRole="button"
-          onPress={() => {
-            void read(item.id);
-            if (item.link) navigatePath(item.link, navigate);
-          }}
-        >
-          <Card
-            style={{
-              borderLeftWidth: item.readAt ? 1 : 4,
-              borderLeftColor: item.readAt ? c.line : c.primary,
-            }}
-          >
-            <Label style={{ fontWeight: item.readAt ? '400' : '600' }}>{item.title}</Label>
-            {item.body ? <Label muted>{item.body}</Label> : null}
-            <Label muted>{new Date(item.createdAt).toLocaleString(getLocale())}</Label>
-          </Card>
-        </Pressable>
-      ))}
-      {!loading && !data?.length ? (
-        <Empty title={t('You’re all caught up')} body={t('Family updates will appear here.')} />
-      ) : null}
-    </ScrollView>
   );
 }
 type Member = {

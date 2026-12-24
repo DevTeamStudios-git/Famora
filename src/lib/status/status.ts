@@ -36,6 +36,8 @@ export type MyStatus = {
   state: StatusState;
   /** False when others always see this member as offline. */
   shared: boolean;
+  /** Only for a Hidden Admin who shares: the other ones see them. */
+  hiddenAdmins?: true;
 };
 export type StatusSnapshot = { me: MyStatus; members: Record<string, PublicStatus> };
 export type StatusChoice = {

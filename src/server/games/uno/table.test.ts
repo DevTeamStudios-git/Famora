@@ -15,7 +15,7 @@ const [ANA, BEN, CLEO, DAN] = [1, 2, 3, 4].map((n) => `00000000-0000-4000-8000-0
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("next/navigation", () => ({ redirect: vi.fn() }));
-vi.mock("@/lib/i18n/server", () => ({ getT: async () => (key: string) => key }));
+vi.mock("@/lib/i18n/server", () => ({ getT: async () => (key: string) => key, translatorFor: () => (key: string) => key }));
 vi.mock("@/lib/prisma/client", () => ({
   prisma: new Proxy({}, { get: (_, key) => m.db.prisma[key as string] }),
 }));
@@ -78,7 +78,7 @@ beforeEach(() => {
   for (const [id, name] of [[ANA, "Ana"], [BEN, "Ben"], [CLEO, "Cleo"], [DAN, "Dan"]])
     m.db.data.familyMember.push({
       id, userId: `user-${id}`, familyId: FAMILY, status: "ACTIVE", internalRole: "MEMBER", grants: [],
-      user: { displayName: name, avatarUrl: null }, playerAvatar: null,
+      user: { displayName: name, avatarUrl: null, language: "en", settings: null }, playerAvatar: null,
     });
 });
 

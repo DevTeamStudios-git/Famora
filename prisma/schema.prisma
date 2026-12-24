@@ -263,7 +263,8 @@ model UserSettings {
   accessibilityJson Json? // reduced motion, larger text, high contrast…
   dictionaryJson    Json? // personal spellcheck dictionary
   appearanceJson    Json? // chat/agenda/notebook personal prefs
-  quietHoursJson    Json? // notification schedules
+  quietHoursJson    Json? // when notifications stay silent (QuietHours)
+  notificationsJson Json? // other notification choices, like the family chat level
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt @default(now())
 
@@ -417,6 +418,7 @@ model FamilyMember {
   conversationMemberships ConversationMember[]
   savedMessages           SavedMessage[]
   sentMessages            Message[]
+  mentions                MessageMention[]
   pollVotes               PollVote[]
   eventAttendees          EventAttendee[]
   taskComments            TaskComment[]
@@ -566,6 +568,7 @@ model ConversationMember {
   memberId       String    @db.Uuid
   lastReadAt     DateTime?
   muted          Boolean   @default(false)
+  mutedUntil     DateTime? // when muted; null means until turned back on
   joinedAt       DateTime  @default(now())
 
   conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
@@ -599,10 +602,25 @@ model Message {
   poll          Poll?
   savedMessages SavedMessage[]
   pinnedMessage PinnedMessage?
+  mentions      MessageMention[]
 
   @@index([conversationId, createdAt])
   @@index([senderMemberId])
   @@map("messages")
+}
+
+/// Members named with @ in a message. The label is the name as it was written.
+model MessageMention {
+  messageId String @db.Uuid
+  memberId  String @db.Uuid
+  label     String
+
+  message Message      @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  member  FamilyMember @relation(fields: [memberId], references: [id], onDelete: Cascade)
+
+  @@id([messageId, memberId])
+  @@index([memberId])
+  @@map("message_mentions")
 }
 
 model MessageEdit {
@@ -1426,6 +1444,7 @@ model Notification {
   body      String?   @db.Text
   link      String?
   data      Json?
+  groupKey  String? // a new one takes the place of the unread one with this key
   readAt    DateTime?
   createdAt DateTime  @default(now())
 
@@ -1433,6 +1452,7 @@ model Notification {
   family Family @relation(fields: [familyId], references: [id], onDelete: Cascade)
 
   @@index([userId, readAt])
+  @@index([userId, groupKey])
   @@index([familyId])
   @@map("notifications")
 }

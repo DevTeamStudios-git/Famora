@@ -18,6 +18,7 @@ export type BarAction = {
   label: string;
   onPress: () => void;
   disabled?: boolean;
+  badge?: number;
   testID?: string;
 };
 

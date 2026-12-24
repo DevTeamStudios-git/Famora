@@ -42,6 +42,10 @@ export function getMessages(locale: Locale): Messages {
   return messagesByLocale[locale];
 }
 
+/** Translator for someone else's language, like the reader of a notification. */
+export const translatorFor = (locale: Locale): Translator =>
+  createTranslator(messagesByLocale[locale], messagesByLocale.en);
+
 /** Translator for Server Components and Server Actions. */
 export async function getT(): Promise<Translator> {
   const locale = await getLocale();

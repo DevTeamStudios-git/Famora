@@ -2,6 +2,7 @@ import React from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { ClientProvider } from './src/client';
 import { SnackbarProvider } from './src/components';
+import { NotificationProvider } from './src/notifications/NotificationProvider';
 import { StatusProvider } from './src/status/StatusProvider';
 import { AppTheme } from './src/theme';
 import { UpdateProvider } from './src/updater';
@@ -15,7 +16,9 @@ export default function App() {
           <SnackbarProvider>
             <UpdateProvider>
               <StatusProvider>
-                <Famora />
+                <NotificationProvider>
+                  <Famora />
+                </NotificationProvider>
               </StatusProvider>
             </UpdateProvider>
           </SnackbarProvider>

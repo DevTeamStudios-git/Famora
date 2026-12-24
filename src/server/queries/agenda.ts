@@ -68,6 +68,17 @@ export type AgendaMember = {
 /**
  * Fetches all non-deleted events for a family within a date range.
  */
+/** One event, if this member may see it. */
+export async function findFamilyEvent(familyId: string, memberId: string, id: string): Promise<AgendaEvent | null> {
+  const event = await prisma.calendarEvent.findFirst({
+    where: { id, familyId, deletedAt: null },
+    select: { startAt: true, endAt: true },
+  });
+  if (!event) return null;
+  // The list decides who sees what; asking it keeps that in one place.
+  return (await listFamilyEvents(familyId, memberId, event.startAt, event.endAt)).find((entry) => entry.id === id) ?? null;
+}
+
 export async function listFamilyEvents(
   familyId: string,
   memberId: string,

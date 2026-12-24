@@ -7,6 +7,7 @@ import { prisma } from "@/lib/prisma/client";
 import { requireAccess } from "@/server/workspace-access";
 import type { FormResult } from "@/components/core/action-form";
 import { getT } from "@/lib/i18n/server";
+import { notifyMessage } from "@/server/chat-notifications";
 
 export async function startDirectMessage(form: FormData): Promise<FormResult> {
   const result = await createDirectConversation(String(form.get("memberId") ?? ""));
@@ -90,7 +91,7 @@ export async function sendDirectMessage(
   )
     return { error: "Conversation is not available." };
   await prisma.$transaction(async (tx) => {
-    await tx.message.create({
+    const message = await tx.message.create({
       data: {
         conversationId,
         senderMemberId: access.memberId,
@@ -101,28 +102,7 @@ export async function sendDirectMessage(
       where: { id: conversationId },
       data: { updatedAt: new Date() },
     });
-    for (const recipient of conversation.members.filter(
-      (m) => m.member.userId !== access.user.id,
-    )) {
-      const pref = await tx.userNotificationPreference.findFirst({
-        where: {
-          userId: recipient.member.userId,
-          familyId: access.familyId,
-          category: "dms",
-          channel: "IN_APP",
-        },
-      });
-      if (pref?.enabled !== false)
-        await tx.notification.create({
-          data: {
-            familyId: access.familyId,
-            userId: recipient.member.userId,
-            type: "NEW_DM",
-            title: t("New direct message"),
-            link: `/dms?conversation=${conversationId}`,
-          },
-        });
-    }
+    await notifyMessage(tx, conversation, access, message);
   });
   revalidatePath("/dms");
   return { success: t("Message sent.") };

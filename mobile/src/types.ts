@@ -80,6 +80,8 @@ export type Route = {
   id?: string;
   kind?: string;
   section?: string;
+  /** The message to show, in a conversation. */
+  message?: string;
   item?: AgendaEvent;
 };
 export type AgendaEvent = {
@@ -136,24 +138,23 @@ export type ChatMessage = {
   isSavedByMe: boolean;
   pending?: boolean;
   reactions: { emoji: string; count: number; reactedByMe: boolean }[];
+  /** Names written with @ in it. */
+  mentions?: string[];
   attachments: ChatAttachment[];
   voiceDurationMs?: number | null;
 };
-export type DMData = {
+/** What a conversation also sends: who can be mentioned, and whether it is muted. */
+export type ConversationExtras = {
+  people?: { memberId: string; name: string }[];
+  mute?: { until: string | null } | null;
+};
+export type DMData = ConversationExtras & {
   conversations: {
     id: string;
     members: { memberId: string; member: { user: { displayName: string } } }[];
   }[];
   members: { id: string; user: { displayName: string } }[];
   messages: ChatMessage[];
-};
-export type Notification = {
-  id: string;
-  title: string;
-  body?: string;
-  link?: string;
-  createdAt: string;
-  readAt?: string;
 };
 
 export type GameQuestionType =

@@ -20,8 +20,11 @@ import {
 } from "@/lib/validation/attachments";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
 import type { FormResult } from "@/components/core/action-form";
-import { notifyFamily } from "@/server/notifications";
-import { getT } from "@/lib/i18n/server";
+import { NOTIFICATION_TYPES } from "@/lib/realtime/registry";
+import { forgetNotifications, notifyFamily } from "@/server/notifications";
+
+/** Opens the list at this very item. */
+const itemLink = (kind: ModuleKey, id: string) => `${modules[kind].path}?item=${id}`;
 
 const keySchema = z.enum([
   "tasks",
@@ -78,7 +81,6 @@ export async function saveWorkspaceItem(
       config.feature,
     );
     const { familyId, memberId } = access;
-    const t = await getT();
     const scope = { familyId, deletedAt: null, ...(id ? { id } : {}) };
     switch (kind) {
       case "tasks": {
@@ -127,6 +129,8 @@ export async function saveWorkspaceItem(
             : await tx.task.create({
                 data: { ...data, familyId, createdByMemberId: memberId },
               });
+          // Saving a task again is no news to whoever already had it.
+          const had = id ? await tx.taskAssignment.findMany({ where: { taskId: id }, select: { memberId: true } }) : [];
           if (hasPermission(access.membership, "tasks.assign")) {
             await tx.taskAssignment.deleteMany({ where: { taskId: task.id } });
             if (assigneeIds.length)
@@ -145,15 +149,16 @@ export async function saveWorkspaceItem(
               metadata: { status: input.status },
             },
           });
-          if (assigneeIds.length)
+          const added = assigneeIds.filter((assignee) => !had.some((row) => row.memberId === assignee));
+          if (added.length)
             await notifyFamily(tx, {
               familyId,
               actorUserId: access.user.id,
-              memberIds: assigneeIds,
+              memberIds: added,
               category: "tasks",
-              title: t("Task assigned to you"),
-              body: input.title,
-              link: "/tasks",
+              type: NOTIFICATION_TYPES.TASK_ASSIGNED,
+              text: (t) => ({ title: t("Task assigned to you"), body: input.title }),
+              link: itemLink("tasks", task.id),
             });
         });
         break;
@@ -187,7 +192,7 @@ export async function saveWorkspaceItem(
             const notebook =
               (await tx.notebook.findFirst({ where: notebookWhere })) ??
               (await tx.notebook.create({ data: notebookWhere }));
-            await tx.notebookPage.create({
+            const page = await tx.notebookPage.create({
               data: {
                 notebookId: notebook.id,
                 title,
@@ -195,6 +200,16 @@ export async function saveWorkspaceItem(
                 createdByMemberId: memberId,
               },
             });
+            if (kind === "notebook")
+              await notifyFamily(tx, {
+                familyId,
+                actorUserId: access.user.id,
+                category: "files",
+                permission: "notebook.family_read",
+                type: NOTIFICATION_TYPES.NOTEBOOK_ACTIVITY,
+                text: (t) => ({ title: t("New note in the family notebook"), body: title }),
+                link: itemLink("notebook", page.id),
+              });
           }
         });
         break;
@@ -282,19 +297,19 @@ export async function saveWorkspaceItem(
               })
             : null;
           if (id && !previous) throw new Error("Announcement not found.");
-          if (id)
-            await tx.announcement.update({ where: { id, familyId }, data });
-          else
-            await tx.announcement.create({
-              data: { ...data, familyId, createdByMemberId: memberId },
-            });
+          const saved = id
+            ? await tx.announcement.update({ where: { id, familyId }, data })
+            : await tx.announcement.create({
+                data: { ...data, familyId, createdByMemberId: memberId },
+              });
           if (status === "PUBLISHED" && previous?.status !== "PUBLISHED")
             await notifyFamily(tx, {
               familyId,
               actorUserId: access.user.id,
               category: "announcements",
-              title,
-              link: "/announcements",
+              type: NOTIFICATION_TYPES.ANNOUNCEMENT_PUBLISHED,
+              text: (t) => ({ title: t("New announcement"), body: title }),
+              link: itemLink("announcements", saved.id),
             });
         });
         break;
@@ -389,7 +404,7 @@ export async function saveWorkspaceItem(
                     },
                   })))
                 : null;
-              await tx.file.create({
+              const saved = await tx.file.create({
                 data: {
                   familyId,
                   name,
@@ -397,6 +412,14 @@ export async function saveWorkspaceItem(
                   folderId: folder?.id,
                   uploadedByMemberId: memberId,
                 },
+              });
+              await notifyFamily(tx, {
+                familyId,
+                actorUserId: access.user.id,
+                category: "files",
+                type: NOTIFICATION_TYPES.FILE_UPLOADED,
+                text: (t) => ({ title: t("New family file"), body: name }),
+                link: itemLink("files", saved.id),
               });
             } else {
               const album = group
@@ -411,7 +434,7 @@ export async function saveWorkspaceItem(
                     },
                   })))
                 : null;
-              await tx.memory.create({
+              const saved = await tx.memory.create({
                 data: {
                   familyId,
                   caption: name,
@@ -425,6 +448,15 @@ export async function saveWorkspaceItem(
                     },
                   },
                 },
+              });
+              await notifyFamily(tx, {
+                familyId,
+                actorUserId: access.user.id,
+                category: "files",
+                permission: "memories.read",
+                type: NOTIFICATION_TYPES.FILE_UPLOADED,
+                text: (t) => ({ title: t("New family memory"), body: name }),
+                link: itemLink("memories", saved.id),
               });
             }
           });
@@ -451,14 +483,24 @@ export async function saveWorkspaceItem(
         if (input.deadline && new Date(input.deadline) <= new Date())
           throw new Error("Deadline must be in the future.");
         const { options, ...data } = input;
-        await prisma.poll.create({
-          data: {
-            ...data,
-            deadline: input.deadline ? new Date(input.deadline) : null,
+        await prisma.$transaction(async (tx) => {
+          const poll = await tx.poll.create({
+            data: {
+              ...data,
+              deadline: input.deadline ? new Date(input.deadline) : null,
+              familyId,
+              createdByMemberId: memberId,
+              options: { create: options.map((label) => ({ label })) },
+            },
+          });
+          await notifyFamily(tx, {
             familyId,
-            createdByMemberId: memberId,
-            options: { create: options.map((label) => ({ label })) },
-          },
+            actorUserId: access.user.id,
+            category: "polls",
+            type: NOTIFICATION_TYPES.POLL_CREATED,
+            text: (t) => ({ title: t("New poll"), body: input.question }),
+            link: itemLink("polls", poll.id),
+          });
         });
         break;
       }
@@ -541,6 +583,7 @@ export async function deleteWorkspaceItem(
         });
         break;
     }
+    await forgetNotifications(prisma, familyId, itemLink(kind, id));
     revalidatePath(modules[kind].path);
     return { success: kind === "polls" ? "Poll closed." : "Deleted." };
   } catch (error) {

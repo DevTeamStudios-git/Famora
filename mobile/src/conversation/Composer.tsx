@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
-import { AppText, IconButton, TextField } from '../components';
+import { AppText, IconButton, ListGroup, ListRow, TextField } from '../components';
 import { t } from '../i18n';
 import { Icon } from '../icons';
 import { duration } from '../labels';
@@ -8,6 +8,12 @@ import { startRecording, stopRecording } from '../native';
 import { CONTENT_WIDTH, space, TARGET, usePalette } from '../theme';
 import type { PickedFile } from '../types';
 import { notifyError } from '../ui';
+import {
+  insertMention,
+  mentionMatches,
+  mentionQuery,
+  type Mentionable,
+} from './common/mentions';
 
 /** The phone stops by itself at two minutes; stopping first keeps the file. */
 const LONGEST = 118;
@@ -30,6 +36,7 @@ export function Composer({
   attachDisabled = false,
   onRecord,
   onVoice,
+  people = [],
   children,
 }: {
   placeholder: string;
@@ -47,6 +54,8 @@ export function Composer({
   onRecord?: () => void;
   /** Sends a recording and says whether it went through. */
   onVoice?: (clip: PickedFile) => Promise<boolean>;
+  /** Who can be named with @. */
+  people?: Mentionable[];
   /** Above the row: the message being answered, chosen files. */
   children?: React.ReactNode;
 }) {
@@ -57,6 +66,19 @@ export function Composer({
   const working = useRef(false);
   /** Whether the phone is recording right now. */
   const running = useRef(false);
+  // The names offered while someone types after an "@".
+  const [cursor, setCursor] = useState(0);
+  /** Where the cursor has to go after a name was put in. */
+  const [placed, setPlaced] = useState<number | null>(null);
+  const asked = mentionQuery(value, Math.min(cursor, value.length));
+  const offered = asked && !voice ? mentionMatches(asked.query, people) : [];
+  const mention = (name: string) => {
+    if (!asked) return;
+    const next = insertMention(value, cursor, asked.start, name);
+    onChangeText(next.text);
+    setCursor(next.cursor);
+    setPlaced(next.cursor);
+  };
   const recording = voice?.state === 'recording';
   const startedAt = voice?.state === 'recording' ? voice.startedAt : 0;
 
@@ -146,6 +168,21 @@ export function Composer({
         }}
       >
         {children}
+        {offered.length ? (
+          <View accessibilityLabel={t('Mention someone')}>
+            <ListGroup>
+              {offered.map(person => (
+                <ListRow
+                  key={person.memberId}
+                  title={`@${person.name}`}
+                  trailing={null}
+                  testID={`mention-${person.memberId}`}
+                  onPress={() => mention(person.name)}
+                />
+              ))}
+            </ListGroup>
+          </View>
+        ) : null}
         {voice ? (
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
             <IconButton
@@ -193,6 +230,11 @@ export function Composer({
                 placeholder={placeholder}
                 value={value}
                 onChangeText={onChangeText}
+                selection={placed === null ? undefined : { start: placed, end: placed }}
+                onSelectionChange={({ nativeEvent }) => {
+                  setCursor(nativeEvent.selection.end);
+                  setPlaced(null);
+                }}
                 growTo={5}
               />
             </View>

@@ -45,11 +45,14 @@ import { cn } from "@/lib/utils";
 import type { ChatMessage } from "@/server/queries/chat";
 import { toast } from "sonner";
 import { AttachmentList } from "@/components/chat/attachment-list";
+import { MentionText } from "@/components/chat/mention-text";
 import { VoiceMessagePlayer } from "@/components/chat/voice-message-player";
 import { useT } from "@/lib/i18n/client";
 
 type MessageItemProps = {
   message: ChatMessage;
+  /** Stands out for a moment: a notification led here. */
+  marked?: boolean;
   canEditOwn: boolean;
   canReact: boolean;
   canDeleteAny: boolean;
@@ -64,6 +67,7 @@ type MessageItemProps = {
 
 export function MessageItem({
   message,
+  marked = false,
   canEditOwn,
   canReact,
   canDeleteAny,
@@ -108,7 +112,12 @@ export function MessageItem({
 
   return (
     <div
-      className={`group flex gap-3 rounded-xl px-2.5 py-2 transition-colors hover:bg-muted/70 ${message.isMine ? "bg-accent/35" : ""}`}
+      id={`message-${message.id}`}
+      className={cn(
+        "group flex gap-3 rounded-xl px-2.5 py-2 transition-colors hover:bg-muted/70",
+        message.isMine && "bg-accent/35",
+        marked && "bg-primary/15 ring-2 ring-primary/40",
+      )}
       onContextMenu={(e) => {
         e.preventDefault();
         setMenuOpen(true);
@@ -193,7 +202,7 @@ export function MessageItem({
                   isDeleted && "italic text-muted-foreground",
                 )}
               >
-                {isDeleted ? t("This message was deleted.") : message.body}
+                {isDeleted ? t("This message was deleted.") : <MentionText text={message.body} names={message.mentions} />}
               </p>
             ) : null}
 

@@ -10,7 +10,6 @@ import { z } from "zod";
 import { Prisma } from "@/generated/prisma/client";
 import { hasPermission } from "@/lib/authorization/authorization";
 import { visibleMemberFilter } from "@/lib/authorization/roles";
-import { getT } from "@/lib/i18n/server";
 import { prisma } from "@/lib/prisma/client";
 import { NOTIFICATION_TYPES } from "@/lib/realtime/registry";
 import {
@@ -38,7 +37,7 @@ import {
   signSharedUpload,
   storeSharedImage,
 } from "@/lib/storage/shared-files";
-import { notifyFamily } from "@/server/notifications";
+import { forgetNotifications, notifyFamily } from "@/server/notifications";
 import { canOpenVersions } from "@/server/queries/shared";
 import {
   NOT_FOUND,
@@ -358,7 +357,6 @@ export async function publishShared(rawInput: unknown): Promise<SharedResult<{ i
     const draft = await ownDraft(access, input.draftId);
     if (!draft.checkedAt || !draft.contentHash) throw new SharedError("This file hasn't been checked yet.");
     const memberIds = await checkedAudience(access, input);
-    const t = await getT();
     const post = await prisma.$transaction(async (tx) => {
       await claimDraft(tx, access, draft.id);
       const created = await tx.sharedPost.create({
@@ -396,15 +394,13 @@ export async function publishShared(rawInput: unknown): Promise<SharedResult<{ i
         select: { id: true },
       });
       if (input.notify) {
-        const people = await readers(tx, access.familyId, input.audience === "FAMILY" ? null : memberIds);
         await notifyFamily(tx, {
           familyId: access.familyId,
           actorUserId: access.user.id,
-          memberIds: people.map((member) => member.id),
+          memberIds: input.audience === "FAMILY" ? undefined : memberIds,
           category: "shared",
           type: NOTIFICATION_TYPES.SHARED_POST_CREATED,
-          title: t("New in the shared section"),
-          body: input.title,
+          text: (t) => ({ title: t("New in the shared section"), body: input.title }),
           link: linkTo(created.id),
         });
       }
@@ -537,7 +533,7 @@ export async function deleteShared(rawId: string): Promise<SharedResult> {
         data: { deletedAt: new Date(), deletedByMemberId: access.memberId, moderated: !mine },
       });
       if (!removed.count) throw new SharedError(NOT_FOUND);
-      await tx.notification.deleteMany({ where: { familyId: access.familyId, link: linkTo(id) } });
+      await forgetNotifications(tx, access.familyId, linkTo(id));
       if (!mine) await tx.auditLog.create({ data: audit(access, "shared.delete", id) });
     });
     tidyShared(access.familyId);

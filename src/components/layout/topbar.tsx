@@ -3,7 +3,7 @@ import { useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useTheme } from "next-themes";
-import { Bell, Menu, Search, Sun, Moon, ShieldCheck } from "lucide-react";
+import { Menu, Search, Sun, Moon, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Sheet,
@@ -17,6 +17,7 @@ import {
   SidebarNavItem,
 } from "@/components/layout/sidebar-nav-item";
 import { FamoraMark } from "@/components/layout/famora-mark";
+import { NotificationBell } from "@/components/notifications/notification-provider";
 import { UserMenu, type ShellUser } from "@/components/layout/user-menu";
 import { mainNavItems, toolsNavItems, systemNavItems } from "@/lib/navigation";
 import { LanguageSwitcher } from "@/components/i18n/language-switcher";
@@ -153,11 +154,8 @@ export function Topbar({
           size="icon"
           className="text-muted-foreground hover:text-foreground"
           asChild
-          aria-label={t("Notifications")}
         >
-          <Link href="/notifications">
-            <Bell />
-          </Link>
+          <NotificationBell />
         </Button>
         <span aria-hidden className="mx-1.5 h-5 w-px bg-border" />
         <UserMenu user={user} />

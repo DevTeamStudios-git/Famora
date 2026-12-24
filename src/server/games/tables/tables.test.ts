@@ -21,9 +21,10 @@ const [ANA, BEN, CLEO, DEV, MOD, STRANGER] = [1, 2, 3, 4, 5, 6].map(member);
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("next/navigation", () => ({ redirect: vi.fn() }));
-vi.mock("@/lib/i18n/server", () => ({
-  getT: async () => (key: string, values: Record<string, string> = {}) => key.replace(/\{(\w+)\}/g, (_, name) => values[name] ?? ""),
-}));
+vi.mock("@/lib/i18n/server", () => {
+  const t = (key: string, values: Record<string, string> = {}) => key.replace(/\{(\w+)\}/g, (_, name) => values[name] ?? "");
+  return { getT: async () => t, translatorFor: () => t };
+});
 vi.mock("@/lib/prisma/client", () => ({
   prisma: new Proxy({}, { get: (_, key) => m.db.prisma[key as string] }),
 }));
@@ -94,7 +95,7 @@ beforeEach(() => {
       status: "ACTIVE",
       internalRole: m.roles[id] ?? "MEMBER",
       grants: [],
-      user: { displayName: name, avatarUrl: null },
+      user: { displayName: name, avatarUrl: null, language: "en", settings: null },
       playerAvatar: null,
     });
 });

@@ -1,0 +1,258 @@
+import React from 'react';
+import { AppState, FlatList, Text } from 'react-native';
+import ReactTestRenderer, { act } from 'react-test-renderer';
+import { Composer } from '../src/conversation/Composer';
+import { MessageList } from '../src/conversation/MessageList';
+import { setLocale } from '../src/i18n';
+import { DEFAULT_QUIET, type NotificationItem } from '../src/notifications/common/settings';
+import { useNotifications } from '../src/notifications/context';
+import { MuteSheet } from '../src/notifications/MuteSheet';
+import { NotificationBanner } from '../src/notifications/NotificationBanner';
+import { NotificationProvider } from '../src/notifications/NotificationProvider';
+import { NotificationSettingsScreen } from '../src/notifications/NotificationSettings';
+import { NotificationsScreen } from '../src/notifications/NotificationsScreen';
+
+const mockAction = jest.fn();
+const mockApi = jest.fn();
+let mockSignal: () => void = () => {};
+const mockChannel: { on: jest.Mock; subscribe: jest.Mock } = {
+  on: jest.fn((_type: string, _filter: object, handler: () => void) => {
+    mockSignal = handler;
+    return mockChannel;
+  }),
+  subscribe: jest.fn(() => mockChannel),
+};
+const mockClient = {
+  api: mockApi,
+  session: { user: { id: 'u1' }, permissions: ['notifications.read'] },
+  supabase: { channel: jest.fn(() => mockChannel), removeChannel: jest.fn() },
+};
+const mockData: Record<string, unknown> = {};
+const mockRefresh = jest.fn(async () => {});
+jest.mock('../src/client', () => ({
+  useClient: () => mockClient,
+  useAction: () => mockAction,
+  useResource: (path: string) => ({ data: mockData[path], error: '', loading: false, refresh: mockRefresh }),
+}));
+jest.mock('../src/native', () => ({ startRecording: jest.fn(), stopRecording: jest.fn() }));
+jest.mock('react-native-safe-area-context', () => ({
+  ...jest.requireActual('react-native-safe-area-context/jest/mock').default,
+  SafeAreaView: jest.requireActual('react-native').View,
+}));
+
+const item = (id: string, patch: Partial<NotificationItem> = {}): NotificationItem => ({
+  id,
+  type: 'NEW_DM',
+  title: `From ${id}`,
+  body: 'Hello',
+  link: `/dms?conversation=c-${id}&message=m1`,
+  createdAt: '2026-12-24T12:00:00Z',
+  readAt: null,
+  count: 1,
+  conversationId: `c-${id}`,
+  ...patch,
+});
+const live = (...latest: (NotificationItem & { banner: boolean })[]) =>
+  mockApi.mockResolvedValue({ unread: latest.length, latest });
+
+let view: ReactTestRenderer.ReactTestRenderer;
+const settle = (ms = 0) =>
+  act(async () => {
+    await jest.advanceTimersByTimeAsync(ms);
+  });
+const render = async (element: React.ReactElement) => {
+  await act(async () => {
+    view = ReactTestRenderer.create(element);
+  });
+  await settle(300);
+};
+const byId = (testID: string) => view.root.findAll(node => node.props.testID === testID && node.props.onPress)[0];
+const press = (testID: string) => act(async () => byId(testID).props.onPress());
+const signal = async () => {
+  await act(async () => mockSignal());
+  await settle(300);
+};
+let open: ReturnType<typeof useNotifications>;
+const Probe = () => {
+  open = useNotifications();
+  return <Text testID="unread">{open.unread}</Text>;
+};
+const unread = () => view.root.findAllByProps({ testID: 'unread' })[0].props.children;
+const onOpen = jest.fn();
+const app = (
+  <NotificationProvider>
+    <Probe />
+    <NotificationBanner onOpen={onOpen} />
+  </NotificationProvider>
+);
+
+beforeEach(() => {
+  jest.useFakeTimers();
+  setLocale('en');
+  jest.clearAllMocks();
+  mockAction.mockReset().mockResolvedValue({});
+  AppState.currentState = 'active';
+  for (const key of Object.keys(mockData)) delete mockData[key];
+});
+afterEach(async () => {
+  await act(async () => view.unmount());
+  jest.useRealTimers();
+});
+
+test('only news from now on shows a banner, which opens the exact message', async () => {
+  live({ ...item('old'), banner: true });
+  await render(app);
+  expect(mockClient.supabase.channel).toHaveBeenCalledWith('user:u1:notifications', { config: { private: true } });
+  expect(unread()).toBe(1);
+  expect(byId('notification-banner')).toBeUndefined();
+
+  live({ ...item('new'), banner: true }, { ...item('old'), banner: true });
+  await signal();
+  expect(unread()).toBe(2);
+  expect(byId('notification-banner').props.accessibilityLabel).toBe('From new, Hello');
+  await press('notification-banner');
+  expect(onOpen).toHaveBeenCalledWith('/dms?conversation=c-new&message=m1');
+  expect(mockAction).toHaveBeenCalledWith('notifications-read', 'new', undefined, undefined);
+  expect(byId('notification-banner')).toBeUndefined();
+});
+
+test('a banner leaves by itself, and quiet news never makes one', async () => {
+  live();
+  await render(app);
+  live({ ...item('quiet'), banner: false });
+  await signal();
+  expect(unread()).toBe(1);
+  expect(byId('notification-banner')).toBeUndefined();
+  live({ ...item('loud'), banner: true });
+  await signal();
+  expect(byId('notification-banner')).toBeDefined();
+  await settle(7000);
+  expect(byId('notification-banner')).toBeUndefined();
+});
+
+test('the open conversation is read at once, without a banner', async () => {
+  live();
+  await render(app);
+  await act(async () => void open.view('c-a'));
+  await settle(300);
+  mockAction.mockClear();
+  live({ ...item('a'), banner: true });
+  await signal();
+  expect(byId('notification-banner')).toBeUndefined();
+  expect(mockAction).toHaveBeenCalledWith('notifications-read', undefined, undefined, { conversationId: 'c-a' });
+});
+
+test('an older server leaves everything as it was', async () => {
+  mockApi.mockRejectedValue(new Error('Not found'));
+  await render(app);
+  expect(unread()).toBe(0);
+});
+
+test('the list says what is unread, and opens what it is about', async () => {
+  mockData.notifications = [
+    item('a', { count: 3 }),
+    item('b', { type: 'TASK_ASSIGNED', title: 'Dishes', body: null, link: '/tasks?item=t1', readAt: '2026-12-24T12:00:00Z' }),
+  ];
+  const navigate = jest.fn();
+  await render(<NotificationsScreen navigate={navigate} />);
+  expect(byId('notification-a').props.accessibilityLabel).toMatch(/^Unread, From a, 3 messages · Hello/);
+  expect(byId('notification-b').props.accessibilityLabel).toMatch(/^Dishes/);
+  await press('notification-b');
+  expect(navigate).toHaveBeenCalledWith({ name: 'workspace', kind: 'tasks', id: 't1' });
+  await press('notification-a');
+  expect(navigate).toHaveBeenCalledWith({ name: 'dms', id: 'c-a', message: 'm1' });
+});
+
+test('settings send one change at a time', async () => {
+  const on = { dms: true, reactions: true, events: true, tasks: true, announcements: true, polls: true, shared: true, files: true, games: true };
+  mockData['notification-settings'] = {
+    chat: 'mentions',
+    categories: on,
+    quiet: { ...DEFAULT_QUIET, enabled: true },
+    muted: [{ id: 'c1', name: 'Ana', until: null }],
+  };
+  await render(<NotificationSettingsScreen />);
+  const sent = (at = -1) => mockAction.mock.calls.at(at);
+  await press('notify-tasks');
+  expect(sent()).toEqual(['notification-settings', undefined, undefined, { category: 'tasks', enabled: false }]);
+  await press('quiet-day-0');
+  expect(sent()![3].quiet).toMatchObject({ enabled: true, days: [1, 2, 3, 4, 5, 6], timeZone: expect.any(String) });
+  await press('unmute-c1');
+  expect(sent()).toEqual(['notification-mute', 'c1']);
+});
+
+test('a conversation can be muted for a while', async () => {
+  const onChanged = jest.fn();
+  await render(<MuteSheet conversationId="c1" mute={null} onClose={jest.fn()} onChanged={onChanged} />);
+  await press('mute-8h');
+  expect(mockAction).toHaveBeenCalledWith('notification-mute', 'c1', '8h');
+  expect(onChanged).toHaveBeenCalled();
+});
+
+test('typing @ offers names and puts the chosen one in', async () => {
+  const change = jest.fn();
+  await render(
+    <Composer
+      placeholder="Message"
+      value="Hi @an"
+      onChangeText={change}
+      onSend={jest.fn()}
+      busy={false}
+      people={[{ memberId: 'ana', name: 'Ana Lopez' }, { memberId: 'ben', name: 'Ben' }]}
+    />,
+  );
+  expect(byId('mention-ana')).toBeUndefined();
+  const field = view.root.findAll(node => node.props.onSelectionChange)[0];
+  await act(async () => field.props.onSelectionChange({ nativeEvent: { selection: { start: 6, end: 6 } } }));
+  expect(byId('mention-ben')).toBeUndefined();
+  await press('mention-ana');
+  expect(change).toHaveBeenCalledWith('Hi @Ana Lopez ');
+});
+
+test('a linked message far down stays in view while the list is still drawing', async () => {
+  const messages = Array.from({ length: 60 }, (_, i) => ({
+    id: `m${i}`,
+    body: `Message ${i}`,
+    createdAt: new Date(Date.parse('2026-12-24T12:00:00Z') + i * 1000).toISOString(),
+    sender: { memberId: 'ben', displayName: 'Ben' },
+    isMine: false,
+    reactions: [],
+    mentions: [],
+    attachments: [],
+  }));
+  await act(async () => {
+    view = ReactTestRenderer.create(
+      <MessageList messages={messages as never} focus="m50" loading={false} onRefresh={jest.fn()} emptyTitle="" emptyBody="" />,
+    );
+  });
+  const list = view.root.findByType(FlatList);
+  const scrollToEnd = jest.fn();
+  jest.spyOn(list.instance, 'getScrollResponder').mockReturnValue({ scrollToEnd } as never);
+  jest.spyOn(list.instance, 'scrollToOffset').mockImplementation(() => {});
+  let drawn = 40;
+  const jump = jest.spyOn(list.instance, 'scrollToIndex').mockImplementation((params: unknown) => {
+    const { index } = params as { index: number };
+    if (index >= drawn) list.props.onScrollToIndexFailed({ index, averageItemLength: 50, highestMeasuredFrameIndex: drawn });
+  });
+  const atEnd = (height: number) => {
+    list.props.onScroll({
+      nativeEvent: {
+        contentOffset: { x: 0, y: height - 500 },
+        contentSize: { width: 400, height },
+        layoutMeasurement: { width: 400, height: 500 },
+      },
+    });
+    list.props.onContentSizeChange(400, height);
+  };
+  await settle(100);
+  atEnd(2000); // as far as it is drawn, which is not the end
+  await settle(100);
+  drawn = 60;
+  atEnd(2500);
+  await settle(1000);
+  expect(jump.mock.lastCall![0]).toMatchObject({ index: 50 });
+  expect(scrollToEnd).not.toHaveBeenCalled();
+  // Found: reading on to the real end follows new messages again.
+  atEnd(3000);
+  expect(scrollToEnd).toHaveBeenCalled();
+});

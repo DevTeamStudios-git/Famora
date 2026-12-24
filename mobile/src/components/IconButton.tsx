@@ -2,6 +2,7 @@ import React from 'react';
 import { Pressable } from 'react-native';
 import { radius, TARGET, usePalette } from '../theme';
 import { Icon, type IconName } from '../icons';
+import { Badge } from '../notifications/Badge';
 
 /** Square, icon-only control with a full touch target and an accessible name. */
 export function IconButton({
@@ -10,6 +11,7 @@ export function IconButton({
   onPress,
   disabled = false,
   filled = false,
+  badge = 0,
   testID,
 }: {
   icon: IconName;
@@ -18,6 +20,8 @@ export function IconButton({
   disabled?: boolean;
   /** The main action next to a field, such as send. */
   filled?: boolean;
+  /** A number on its corner. The label has to say it too. */
+  badge?: number;
   testID?: string;
 }) {
   const c = usePalette();
@@ -40,6 +44,7 @@ export function IconButton({
       })}
     >
       <Icon name={icon} color={filled ? c.onPrimary : c.muted} />
+      <Badge count={badge} />
     </Pressable>
   );
 }

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
+import { z } from "zod";
 import { MessageSquareOff } from "lucide-react";
 import { getAccessState } from "@/lib/auth/session";
 import { hasPermission } from "@/lib/authorization/authorization";
@@ -14,6 +15,10 @@ import { EmptyState } from "@/components/core/empty-state";
 import { ChatRoom } from "@/components/chat/chat-room";
 import { mayShareTyping } from "@/server/status";
 import { preferencesForUser } from "@/server/queries/preferences";
+import { MuteMenu } from "@/components/notifications/mute-menu";
+import { prisma } from "@/lib/prisma/client";
+import { mentionable } from "@/server/chat-notifications";
+import { muteOf } from "@/server/notification-settings";
 import { getT } from "@/lib/i18n/server";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -21,7 +26,7 @@ export async function generateMetadata(): Promise<Metadata> {
   return { title: t("Family Chat") };
 }
 
-export default async function ChatPage() {
+export default async function ChatPage({ searchParams }: { searchParams: Promise<{ message?: string }> }) {
   const t = await getT();
   const access = await getAccessState();
   if (access.status !== "authorized") {
@@ -63,15 +68,21 @@ export default async function ChatPage() {
     familyId,
     memberId,
   );
-  const messages = await listFamilyMessages(conversationId, memberId);
-  const viewer = await getMemberProfile(memberId);
-  const preferences = await preferencesForUser(access.user.id);
+  const focus = z.string().uuid().safeParse((await searchParams).message).data ?? null;
+  const [messages, viewer, preferences, people, mute] = await Promise.all([
+    listFamilyMessages(conversationId, memberId, { reach: focus }),
+    getMemberProfile(memberId),
+    preferencesForUser(access.user.id),
+    mentionable(prisma, { id: conversationId, type: "FAMILY_CHAT", familyId }),
+    muteOf(access, conversationId),
+  ]);
 
   return (
     <div className="flex h-full flex-col gap-4">
       <PageHeader
         title={t("Family Chat")}
         description={t("Realtime family messaging.")}
+        actions={<MuteMenu conversationId={conversationId} initial={mute} />}
       />
       <ChatRoom
         enterToSend={preferences.chat?.enterToSend !== false}
@@ -82,6 +93,8 @@ export default async function ChatPage() {
           memberId,
           displayName: viewer?.displayName ?? t("You"),
         }}
+        people={people.filter((person) => person.memberId !== memberId)}
+        focus={focus}
         initialMessages={messages}
         permissions={{
           canSend: hasPermission(membership, "chat.send"),

@@ -375,6 +375,24 @@ type Details = {
 };
 const ANSWERS = ['YES', 'MAYBE', 'NO'] as const;
 
+/** An event known only by its id, as in a notification. */
+export function LinkedEvent({
+  id,
+  ...rest
+}: {
+  id: string;
+  navigate: (route: Route) => void;
+  back: () => void;
+}) {
+  const { data, error, refresh } = useResource<AgendaEvent>(`event/${id}/summary`);
+  if (data) return <EventScreen event={data} {...rest} />;
+  return (
+    <Page>
+      {error ? <ErrorState message={error} onRetry={() => void refresh()} /> : <Skeleton rows={4} />}
+    </Page>
+  );
+}
+
 export function EventScreen({
   event,
   navigate,

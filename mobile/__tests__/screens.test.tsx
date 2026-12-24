@@ -144,9 +144,9 @@ test('chat filters sit behind one button and leave a chip while active', async (
   await render(<ChatScreen onActions={onActions} />);
   expect(texts()).not.toContain('Épinglé');
   const [action] = onActions.mock.lastCall![0];
-  expect(action.label).toBe('Filtrer les messages');
+  expect(action.label).toBe('Options de la conversation');
   await act(async () => action.onPress());
-  for (const label of ['Tous les messages', 'Épinglé', 'Enregistré'])
+  for (const label of ['Filtrer les messages', 'Mettre la conversation en sourdine', 'Tous les messages', 'Épinglé', 'Enregistré'])
     expect(texts()).toContain(label);
   await press(byId('chat-filter-pinned'));
   expect(texts()).toContain('Aucun message épinglé');

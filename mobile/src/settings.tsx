@@ -15,6 +15,7 @@ import { LOCALES, LOCALE_LABELS, t } from './i18n';
 import { Icon } from './icons';
 import { optionLabel, permissionLabel, preferenceLabel } from './labels';
 import { initialValues, toMultipart } from './model';
+import { NotificationSettingsScreen } from './notifications/NotificationSettings';
 import type { Navigate } from './resources';
 import { MyStatusRow } from './status/StatusSheet';
 import { space, usePalette } from './theme';
@@ -135,6 +136,7 @@ export function SettingsScreen({ section, navigate }: { section?: string; naviga
   const [serverEditor, setServerEditor] = useState(false);
   const [access, setAccess] = useState(false);
   if (!session) return null;
+  if (section === 'notifications') return <NotificationSettingsScreen />;
   if (section && session.preferenceSections[section])
     return <PreferenceSection section={section} />;
 

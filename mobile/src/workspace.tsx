@@ -65,7 +65,16 @@ type Entry =
   | { key: string; title: string; opens: boolean }
   | { key: string; item: WorkspaceItem; first: boolean; last: boolean };
 
-export function WorkspaceScreen({ kind, query = '' }: { kind: string; query?: string }) {
+export function WorkspaceScreen({
+  kind,
+  query = '',
+  open,
+}: {
+  kind: string;
+  query?: string;
+  /** The item a notification led to. */
+  open?: string;
+}) {
   const path = `workspace/${kind}`;
   const { api, session } = useClient();
   const action = useAction();
@@ -75,7 +84,12 @@ export function WorkspaceScreen({ kind, query = '' }: { kind: string; query?: st
   const typing = useKeyboardOpen();
   const { width: windowWidth } = useWindowDimensions();
   const [chosen, setFilter] = useState<string | null>(null);
-  const [openId, setOpenId] = useState<string | null>(null);
+  const [openId, setOpenId] = useState<string | null>(
+    // A poll shows everything in the list itself.
+    kind === 'polls' ? null : open ?? null,
+  );
+  // The list may still be an old one that does not have it yet.
+  const awaited = useRef(open);
   const [editor, setEditor] = useState<WorkspaceItem | 'new' | null>(null);
   const [draft, setDraft] = useState<{
     values: Values;
@@ -102,7 +116,9 @@ export function WorkspaceScreen({ kind, query = '' }: { kind: string; query?: st
 
   // A deleted or removed item closes its own sheet for good.
   useEffect(() => {
-    if (openId && data && !data.items.some(item => item.id === openId)) setOpenId(null);
+    if (!openId || !data) return;
+    if (data.items.some(item => item.id === openId)) awaited.current = undefined;
+    else if (openId !== awaited.current) setOpenId(null);
   }, [openId, data]);
 
   const editable = (item: WorkspaceItem) =>

@@ -27,6 +27,11 @@ test('calendar grid is stable across leap years and month boundaries',()=>{
 test('notification links map to native routes without opening a web view',()=>{
  expect(routeForPath('/notebook/personal')).toEqual({name:'workspace',kind:'personal'});
  expect(routeForPath('/dms?conversation=abc')).toEqual({name:'dms',id:'abc'});
+ expect(routeForPath('/dms?conversation=abc&message=m1')).toEqual({name:'dms',id:'abc',message:'m1'});
+ expect(routeForPath('/chat?message=m1')).toEqual({name:'chat',message:'m1'});
+ expect(routeForPath('/tasks?item=t1')).toEqual({name:'workspace',kind:'tasks',id:'t1'});
+ expect(routeForPath('/agenda?event=e1')).toEqual({name:'event',id:'e1'});
+ expect(routeForPath('/agenda')).toEqual({name:'agenda'});
  expect(routeForPath('/shared')).toEqual({name:'shared'});
  expect(routeForPath('/shared/deleted')).toEqual({name:'shared-deleted'});
  expect(routeForPath('/shared/abc-1')).toEqual({name:'shared-post',id:'abc-1'});

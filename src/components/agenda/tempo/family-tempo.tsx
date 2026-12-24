@@ -13,12 +13,10 @@ import {
   type MouseEvent,
   type PointerEvent,
 } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
 import { addDays, startOfDay } from "date-fns";
 import {
-  Bell,
   BookOpen,
   CalendarDays,
   CalendarRange,
@@ -58,6 +56,7 @@ import type {
   AgendaMember,
 } from "@/server/queries/agenda";
 import { useFamilyChange } from "@/components/core/realtime-sync";
+import { NotificationBell } from "@/components/notifications/notification-provider";
 import { scheduleMatches } from "@/lib/agenda/tempo-family";
 import {
   TEMPO_VIEWS,
@@ -684,9 +683,7 @@ function Shell({
           </h1>
           <div className="top-spacer" style={{ flex: 1 }} />
           <GlobalSearch value={query} revision={revision} onChange={setQuery} onPick={(event) => { setAnchor(startOfDay(new Date(event.startAt))); openEvent(event); }} />
-          <Link href="/notifications" className="icon notification-trigger" aria-label={t("Notifications")} title={t("Notifications")}>
-            <Bell size={19} />
-          </Link>
+          <NotificationBell size={19} className="icon notification-trigger" />
           <button type="button" className="icon command-trigger" aria-label={t("Command palette")} title={`${t("Command palette")} (Ctrl+K)`} onClick={() => setPanel({ kind: "commands" })}>
             <CommandIcon size={18} />
           </button>

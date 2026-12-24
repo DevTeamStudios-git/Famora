@@ -5,13 +5,12 @@ import "server-only";
 
 import { GAME_NAMES } from "@/lib/games/game-catalog";
 import { isConnected } from "@/lib/games/table";
-import { getT } from "@/lib/i18n/server";
 import { NOTIFICATION_TYPES } from "@/lib/realtime/registry";
 import type { GameAccess } from "@/server/games/access";
 import type { Tx } from "@/server/games/db";
 import type { Step } from "@/server/games/tables/engine";
 import { seated, type LoadedTable } from "@/server/games/tables/store";
-import { notifyFamily } from "@/server/notifications";
+import { notifyFamily, type NotificationText } from "@/server/notifications";
 
 export const tableLink = (tableId: string) => `/games/table/${tableId}`;
 
@@ -31,16 +30,13 @@ export async function notifyStep(
       (step.result || (step.turnSeats.includes(player.seat) && !table.turnSeats.includes(player.seat))),
   );
   if (!told.length) return;
-  const t = await getT();
-  const game = t(GAME_NAMES[table.game]);
-  const send = (memberIds: string[], type: string, title: string, body: string) =>
+  const send = (memberIds: string[], type: string, text: NotificationText) =>
     notifyFamily(tx, {
       familyId: table.familyId,
       memberIds,
       category: "games",
       type,
-      title,
-      body,
+      text,
       link: tableLink(table.id),
       // A long game leaves one line in the list, not one per turn.
       replaceUnread: true,
@@ -52,8 +48,10 @@ export async function notifyStep(
     await send(
       told.map((player) => player.memberId),
       NOTIFICATION_TYPES.GAME_RESULTS_READY,
-      t("Your {game} game is over", { game }),
-      names.length ? t("{name} won", { name: names.join(", ") }) : t("It's a draw"),
+      (t) => ({
+        title: t("Your {game} game is over", { game: t(GAME_NAMES[table.game]) }),
+        body: names.length ? t("{name} won", { name: names.join(", ") }) : t("It's a draw"),
+      }),
     );
     return;
   }
@@ -61,8 +59,10 @@ export async function notifyStep(
     await send(
       [player.memberId],
       NOTIFICATION_TYPES.GAME_YOUR_TURN,
-      t("It's your turn in {game}", { game }),
-      players.filter((other) => other !== player).map((other) => other.displayName).join(", "),
+      (t) => ({
+        title: t("It's your turn in {game}", { game: t(GAME_NAMES[table.game]) }),
+        body: players.filter((other) => other !== player).map((other) => other.displayName).join(", "),
+      }),
     );
 }
 

@@ -325,7 +325,6 @@ async function applyTransition(
     });
   if (result.revealIndex !== undefined) await scoreQuestion(tx, session, result.revealIndex, now);
 
-  const t = await getT();
   const participantMemberIds = activeParticipants(session).map((p) => p.memberId);
   if (event.type === "START") {
     await tx.activityEvent.create({
@@ -349,8 +348,10 @@ async function applyTransition(
         memberIds: away,
         category: "games",
         type: NOTIFICATION_TYPES.GAME_SESSION_STARTED,
-        title: t('"{title}" has started', { title: session.quizTitle }),
-        body: t("Jump back in to play."),
+        text: (t) => ({
+          title: t('"{title}" has started', { title: session.quizTitle }),
+          body: t("Jump back in to play."),
+        }),
         link: `/games/play/${session.id}`,
       });
   }
@@ -372,7 +373,7 @@ async function applyTransition(
         memberIds: participantMemberIds,
         category: "games",
         type: NOTIFICATION_TYPES.GAME_RESULTS_READY,
-        title: t('Results for "{title}" are ready', { title: session.quizTitle }),
+        text: (t) => ({ title: t('Results for "{title}" are ready', { title: session.quizTitle }) }),
         link: `/games/results/${session.id}`,
       });
   }
@@ -464,15 +465,16 @@ export async function createGameSession(
     if (!created) throw new GameError("Couldn't create a joining code. Please try again.");
 
     const host = await memberIdentity(prisma, access);
-    const t = await getT();
     await prisma.$transaction((tx) =>
       notifyFamily(tx, {
         familyId: access.familyId,
         actorUserId: access.user.id,
         category: "games",
         type: NOTIFICATION_TYPES.GAME_SESSION_INVITATION,
-        title: t("{host} is hosting \"{title}\"", { host: host.displayName, title: quiz.title }),
-        body: t("Join with code {code}.", { code: created!.code }),
+        text: (t) => ({
+          title: t("{host} is hosting \"{title}\"", { host: host.displayName, title: quiz.title }),
+          body: t("Join with code {code}.", { code: created!.code }),
+        }),
         link: `/games/join?code=${created!.code}`,
       }),
     );

@@ -1,5 +1,4 @@
 "use server";
-import { z } from "zod";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { cookies } from "next/headers";
@@ -11,6 +10,7 @@ import { getSupabaseServerClient } from "@/lib/supabase/server";
 import type { FormResult } from "@/components/core/action-form";
 import { preferenceSections } from "@/lib/preferences";
 import { forgetDevice, sharingChanged } from "@/server/status";
+import { readNotifications } from "@/server/notification-settings";
 import { fileTypeFromBuffer } from "file-type";
 
 export async function saveProfile(data: FormData): Promise<FormResult> {
@@ -166,16 +166,7 @@ export async function savePreferences(
 
 export async function markNotificationsRead(id?: string): Promise<FormResult> {
   const access = await requireAccess("notifications.read");
-  if (id) z.string().uuid().parse(id);
-  await prisma.notification.updateMany({
-    where: {
-      userId: access.user.id,
-      familyId: access.familyId,
-      ...(id ? { id } : {}),
-      readAt: null,
-    },
-    data: { readAt: new Date() },
-  });
+  await readNotifications(access, id ? { id } : { all: true });
   revalidatePath("/notifications");
   return { success: "Marked as read." };
 }

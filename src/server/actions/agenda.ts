@@ -6,6 +6,7 @@ import { hasPermission } from "@/lib/authorization/authorization";
 import { revalidatePath } from "next/cache";
 import { requireAccess } from "@/server/workspace-access";
 import { listFamilyEvents } from "@/server/queries/agenda";
+import { eventAdded, eventCancelled, eventChanged } from "@/server/event-notifications";
 import { rrulestr } from "rrule";
 
 const createEventSchema = z.object({
@@ -123,40 +124,44 @@ export async function createAgendaEvent(
   }
 
   try {
-    const event = await prisma.calendarEvent.create({
-      data: {
-        familyId: access.familyId,
-        title: input.title,
-        description: input.description,
-        location: input.location,
-        videoCallLink: input.videoCallLink,
-        startAt: start,
-        endAt: end,
-        allDay: input.allDay,
-        visibility: input.visibility,
-        recurrenceRule: input.recurrenceRule,
-        timeZone: input.timeZone,
-        categoryId: input.categoryId,
-        createdByMemberId: access.memberId,
-        attendees:
-          input.attendeeIds.length > 0
-            ? {
-                create: input.attendeeIds.map((memberId) => ({
-                  memberId,
-                  rsvp: memberId === access.memberId ? "YES" : "NONE",
-                })),
-              }
-            : undefined,
-        reminders:
-          input.reminders.length > 0
-            ? {
-                create: input.reminders.map((r) => ({
-                  minutesBefore: r.minutesBefore,
-                })),
-              }
-            : undefined,
-      },
-      select: { id: true },
+    const event = await prisma.$transaction(async (tx) => {
+      const created = await tx.calendarEvent.create({
+        data: {
+          familyId: access.familyId,
+          title: input.title,
+          description: input.description,
+          location: input.location,
+          videoCallLink: input.videoCallLink,
+          startAt: start,
+          endAt: end,
+          allDay: input.allDay,
+          visibility: input.visibility,
+          recurrenceRule: input.recurrenceRule,
+          timeZone: input.timeZone,
+          categoryId: input.categoryId,
+          createdByMemberId: access.memberId,
+          attendees:
+            input.attendeeIds.length > 0
+              ? {
+                  create: input.attendeeIds.map((memberId) => ({
+                    memberId,
+                    rsvp: memberId === access.memberId ? "YES" : "NONE",
+                  })),
+                }
+              : undefined,
+          reminders:
+            input.reminders.length > 0
+              ? {
+                  create: input.reminders.map((r) => ({
+                    minutesBefore: r.minutesBefore,
+                  })),
+                }
+              : undefined,
+        },
+        select: { id: true },
+      });
+      await eventAdded(tx, access, created.id);
+      return created;
     });
 
     revalidatePath("/agenda");
@@ -273,6 +278,8 @@ export async function updateAgendaEvent(
           "This event changed since you opened it. Close the editor, refresh and try again.",
         );
 
+      const attending = await tx.eventAttendee.findMany({ where: { eventId }, select: { memberId: true } });
+      const invited = new Set(attending.map((row) => row.memberId));
       if (attendeeIds !== undefined) {
         await tx.eventAttendee.deleteMany({ where: { eventId } });
         if (attendeeIds.length > 0) {
@@ -297,6 +304,7 @@ export async function updateAgendaEvent(
           });
         }
       }
+      await eventChanged(tx, access, existing, invited);
     });
 
     revalidatePath("/agenda");
@@ -341,9 +349,12 @@ export async function deleteAgendaEvent(
     return { ok: false, error: "Private event." };
 
   try {
-    await prisma.calendarEvent.update({
-      where: { id: eventId },
-      data: { deletedAt: new Date(), updatedByMemberId: access.memberId },
+    await prisma.$transaction(async (tx) => {
+      await tx.calendarEvent.update({
+        where: { id: eventId },
+        data: { deletedAt: new Date(), updatedByMemberId: access.memberId },
+      });
+      await eventCancelled(tx, access, eventId);
     });
 
     revalidatePath("/agenda");

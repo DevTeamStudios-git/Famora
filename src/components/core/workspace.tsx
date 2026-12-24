@@ -1,5 +1,6 @@
 "use client";
-import { useId, useOptimistic, useState, useTransition } from "react";
+import { useSearchParams } from "next/navigation";
+import { useEffect, useId, useOptimistic, useState, useTransition } from "react";
 import Image from "next/image";
 import { toast } from "sonner";
 import {
@@ -186,6 +187,11 @@ export function Workspace({
     items,
     applyWorkspaceChange,
   );
+  // A notification leads to one item: ?item=<id>.
+  const focus = useSearchParams().get("item");
+  useEffect(() => {
+    if (focus) document.getElementById(`item-${focus}`)?.scrollIntoView({ block: "center" });
+  }, [focus]);
   const Icon = {
     tasks: ListChecks,
     notebook: BookOpen,
@@ -312,8 +318,9 @@ export function Workspace({
         {visible.map((item) => (
           <article
             key={item.id}
+            id={`item-${item.id}`}
             aria-busy={item.values.__pending === true}
-            className={`flex min-w-0 flex-col rounded-2xl border bg-card ${layout === "grid" ? "gap-3 p-5" : "gap-2 px-5 py-4"}`}
+            className={`flex min-w-0 scroll-mt-24 flex-col rounded-2xl border bg-card ${item.id === focus ? "ring-2 ring-primary" : ""} ${layout === "grid" ? "gap-3 p-5" : "gap-2 px-5 py-4"}`}
           >
             {item.url && item.mediaType?.startsWith("image/") && (
               <Image

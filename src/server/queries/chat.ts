@@ -5,6 +5,8 @@ import { getDisplayRole } from "@/lib/authorization/roles";
 import { signChatFiles } from "@/lib/storage/chat-files";
 
 const MESSAGE_PAGE_SIZE = 50;
+/** An older message than this opens the conversation at its end. */
+const MESSAGE_REACH = 300;
 
 /**
  * Returns (creating if needed) the family's single FAMILY_CHAT conversation,
@@ -85,6 +87,8 @@ export type ChatMessage = {
   isPinned: boolean;
   isSavedByMe: boolean;
   isMine: boolean;
+  /** Names written with @ in it. */
+  mentions: string[];
   attachments: ChatAttachment[];
   voiceDurationMs: number | null;
 };
@@ -203,6 +207,7 @@ type MessageRelationRow = {
   reactions: { emoji: string; memberId: string; member: SenderFlat }[];
   pinnedMessage: unknown;
   savedMessages: { id: string }[];
+  mentions: { label: string }[];
 };
 
 function buildInclude(viewerMemberId: string) {
@@ -214,6 +219,7 @@ function buildInclude(viewerMemberId: string) {
       where: { memberId: viewerMemberId },
       select: { id: true },
     },
+    mentions: { select: { label: true } },
   };
 }
 
@@ -281,6 +287,7 @@ function projectMessage(
     isPinned: Boolean(row.pinnedMessage),
     isSavedByMe: row.savedMessages.length > 0,
     isMine: row.senderMemberId === viewerMemberId,
+    mentions: row.deletedAt ? [] : row.mentions.map((mention) => mention.label),
     attachments: row.deletedAt
       ? []
       : row.attachments.map((a) => ({
@@ -331,8 +338,19 @@ export async function getMemberProfile(
 export async function listFamilyMessages(
   conversationId: string,
   viewerMemberId: string,
-  { take = MESSAGE_PAGE_SIZE, deleted = true }: { take?: number; deleted?: boolean } = {},
+  {
+    take = MESSAGE_PAGE_SIZE,
+    deleted = true,
+    reach,
+  }: { take?: number; deleted?: boolean; /** Goes back far enough to show this message. */ reach?: string | null } = {},
 ): Promise<ChatMessage[]> {
+  const target = reach
+    ? await prisma.message.findFirst({ where: { id: reach, conversationId }, select: { createdAt: true } })
+    : null;
+  if (target) {
+    const newer = await prisma.message.count({ where: { conversationId, createdAt: { gte: target.createdAt } } });
+    take = Math.max(take, Math.min(newer + 10, MESSAGE_REACH));
+  }
   const rows = await prisma.message.findMany({
     where: { conversationId, ...(deleted ? {} : { deletedAt: null }) },
     orderBy: { createdAt: "desc" },

@@ -9,7 +9,8 @@ import {
   type PermissionKey,
 } from "@/lib/authorization/permissions";
 import { getDisplayRole } from "@/lib/authorization/roles";
-import { FEATURE_KEYS_LIST } from "@/lib/realtime/registry";
+import { FEATURE_KEYS_LIST, NOTIFICATION_TYPES } from "@/lib/realtime/registry";
+import { notifyFamily } from "@/server/notifications";
 import type { FormResult } from "@/components/core/action-form";
 
 const actions = {
@@ -174,6 +175,24 @@ export async function administer(
                   update: { granted: mode === "allow" },
                 });
             }
+            // Never says who did it: that could be someone nobody knows of.
+            await notifyFamily(tx, {
+              familyId: access.familyId,
+              actorUserId: access.user.id,
+              memberIds: [id],
+              category: "security",
+              type: NOTIFICATION_TYPES.SECURITY_ALERT,
+              text: (t) => ({
+                title:
+                  action.data === "role"
+                    ? t("Your role in the family changed")
+                    : action.data === "grant"
+                      ? t("Your permissions changed")
+                      : t("Your access to the family is back"),
+                body: t("If you didn't expect this, ask a Family Chief."),
+              }),
+              link: "/members",
+            });
             break;
           }
           case "feature": {

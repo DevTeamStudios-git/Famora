@@ -16,13 +16,15 @@ const SETTLING = 600;
 export function useFollowEnd<T>(onEnd: () => void) {
   const list = useRef<FlatList<T>>(null);
   const following = useRef(true);
+  /** On while the list looks for one message: passing the end is not reading it. */
+  const seeking = useRef(false);
   const dragging = useRef(false);
   const lastOffset = useRef(0);
   const movedAt = useRef(0);
   const again = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const toEnd = useCallback(() => {
     const move = () => {
-      if (!following.current || dragging.current) return;
+      if (!following.current || seeking.current || dragging.current) return;
       movedAt.current = Date.now();
       // The scroll view knows its real end; the list only estimates it.
       list.current?.getScrollResponder()?.scrollToEnd({ animated: false });
@@ -38,7 +40,8 @@ export function useFollowEnd<T>(onEnd: () => void) {
       const { contentOffset, contentSize, layoutMeasurement } = nativeEvent;
       const left =
         contentSize.height - layoutMeasurement.height - contentOffset.y;
-      if (left < NEAR_END) {
+      if (seeking.current) following.current = false;
+      else if (left < NEAR_END) {
         following.current = true;
         onEnd();
       } else if (
@@ -52,6 +55,8 @@ export function useFollowEnd<T>(onEnd: () => void) {
   );
   const onScrollBeginDrag = useCallback(() => {
     dragging.current = true;
+    // The reader's own finger always wins.
+    seeking.current = false;
   }, []);
   const onScrollEndDrag = useCallback(() => {
     dragging.current = false;
@@ -59,10 +64,12 @@ export function useFollowEnd<T>(onEnd: () => void) {
   /** Return to the newest message, for example after sending one. */
   const follow = useCallback(() => {
     following.current = true;
+    seeking.current = false;
   }, []);
   return {
     list,
     following,
+    seeking,
     follow,
     toEnd,
     scrollProps: {

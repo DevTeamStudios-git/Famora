@@ -13,6 +13,7 @@
 
 import { z } from "zod";
 import { requireAccess } from "@/server/workspace-access";
+import { notifyMessage } from "@/server/chat-notifications";
 import { conversationAccess, conversationPath } from "@/server/conversation-access";
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
@@ -524,8 +525,7 @@ export async function finalizeChatMessage(
       }
 
       if (isDirect) {
-        // Keep the conversation list ordered by latest activity and tell the
-        // other participants (respecting their DM notification setting).
+        // Keep the conversation list ordered by latest activity.
         await tx.conversation.update({
           where: { id: conversationId },
           data: { updatedAt: new Date() },
@@ -534,28 +534,8 @@ export async function finalizeChatMessage(
           where: { conversationId, memberId: access.memberId },
           data: { lastReadAt: new Date() },
         });
-        const recipients = await tx.conversationMember.findMany({
-          where: { conversationId, memberId: { not: access.memberId }, muted: false },
-          select: { member: { select: { userId: true, status: true } } },
-        });
-        for (const { member } of recipients) {
-          if (member.status !== "ACTIVE") continue;
-          const pref = await tx.userNotificationPreference.findFirst({
-            where: { userId: member.userId, familyId: access.familyId, category: "dms", channel: "IN_APP" },
-            select: { enabled: true },
-          });
-          if (pref?.enabled === false) continue;
-          await tx.notification.create({
-            data: {
-              familyId: access.familyId,
-              userId: member.userId,
-              type: "NEW_DM",
-              title: t("New direct message"),
-              link: `/dms?conversation=${conversationId}`,
-            },
-          });
-        }
       }
+      await notifyMessage(tx, target.conversation, access, message);
 
       return message;
     });

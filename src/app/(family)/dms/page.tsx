@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { MessagesSquare } from "lucide-react";
+import { z } from "zod";
 import { visibleMemberFilter } from "@/lib/authorization/roles";
 import { requireAccess } from "@/server/workspace-access";
 import { prisma } from "@/lib/prisma/client";
@@ -12,6 +13,9 @@ import { getMemberProfile, listFamilyMessages } from "@/server/queries/chat";
 import { mayShareTyping } from "@/server/status";
 import { preferencesForUser } from "@/server/queries/preferences";
 import { cn } from "@/lib/utils";
+import { MuteMenu } from "@/components/notifications/mute-menu";
+import { mentionable } from "@/server/chat-notifications";
+import { muteOf } from "@/server/notification-settings";
 import { getT } from "@/lib/i18n/server";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -22,11 +26,12 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function Page({
   searchParams,
 }: {
-  searchParams: Promise<{ conversation?: string }>;
+  searchParams: Promise<{ conversation?: string; message?: string }>;
 }) {
   const t = await getT();
   const access = await requireAccess("dms.read", "dms");
-  const { conversation: selected } = await searchParams;
+  const { conversation: selected, message } = await searchParams;
+  const focus = z.string().uuid().safeParse(message).data ?? null;
   const preferences = await preferencesForUser(access.user.id);
 
   const [rows, members] = await Promise.all([
@@ -103,9 +108,14 @@ export default async function Page({
 
   const active = conversations.find((c) => c.id === selected) ?? (selected ? null : conversations[0] ?? null);
   const room = active ? await conversationAccess(active.id) : null;
-  const [messages, viewer] = room
-    ? await Promise.all([listFamilyMessages(room.conversation.id, access.memberId), getMemberProfile(access.memberId)])
-    : [[], null];
+  const [messages, viewer, named, mute] = room
+    ? await Promise.all([
+        listFamilyMessages(room.conversation.id, access.memberId, { reach: focus }),
+        getMemberProfile(access.memberId),
+        mentionable(prisma, room.conversation),
+        muteOf(access, room.conversation.id),
+      ])
+    : [[], null, [], null];
 
   if (
     room &&
@@ -138,7 +148,12 @@ export default async function Page({
         <section className={cn("flex min-h-0 flex-col gap-3", !roomOnPhone && "max-md:hidden")}>
           {active && room ? (
             <>
-              <DmHeader conversation={active} people={people} />
+              <DmHeader
+                key={`header-${active.id}`}
+                conversation={active}
+                people={people}
+                actions={<MuteMenu conversationId={active.id} initial={mute} />}
+              />
               <ChatRoom
                 key={room.conversation.id}
                 kind="dm"
@@ -148,6 +163,8 @@ export default async function Page({
                 familyId={access.familyId}
                 conversationId={room.conversation.id}
                 viewer={{ memberId: access.memberId, displayName: viewer?.displayName ?? t("You") }}
+                people={named.filter((person) => person.memberId !== access.memberId)}
+                focus={focus}
                 initialMessages={messages}
                 permissions={{
                   canSend: room.rights.send,

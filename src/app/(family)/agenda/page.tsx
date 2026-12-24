@@ -1,10 +1,12 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
+import { z } from "zod";
 import { CalendarDays } from "lucide-react";
 import { getAccessState } from "@/lib/auth/session";
 import { hasPermission } from "@/lib/authorization/authorization";
 import { getFamilyWithFeatures } from "@/server/queries/family";
 import {
+  findFamilyEvent,
   listFamilyEvents,
   listFamilyEventCategories,
   listFamilyMembersForAgenda,
@@ -21,7 +23,7 @@ export async function generateMetadata(): Promise<Metadata> {
   return { title: t("Family Agenda") };
 }
 
-export default async function AgendaPage() {
+export default async function AgendaPage({ searchParams }: { searchParams: Promise<{ event?: string }> }) {
   const t = await getT();
   const access = await getAccessState();
   if (access.status !== "authorized") {
@@ -58,7 +60,9 @@ export default async function AgendaPage() {
   const start = startOfWeek(startOfMonth(now));
   const end = endOfWeek(endOfMonth(now));
 
-  const [events, categories, members] = await Promise.all([
+  const wanted = z.string().uuid().safeParse((await searchParams).event).data;
+  const [openEvent, events, categories, members] = await Promise.all([
+    wanted ? findFamilyEvent(familyId, memberId, wanted) : null,
     listFamilyEvents(familyId, memberId, start, end),
     listFamilyEventCategories(familyId),
     listFamilyMembersForAgenda(familyId, access.internalRole),
@@ -72,6 +76,9 @@ export default async function AgendaPage() {
     <div className="agenda-full-bleed flex flex-1 min-h-0 flex-col">
       <AgendaTabs active="family" />
       <AgendaView
+        // A notification can lead to another event while the agenda is open.
+        key={openEvent?.id}
+        openEvent={openEvent}
         familyId={familyId}
         memberId={memberId}
         initialEvents={events}

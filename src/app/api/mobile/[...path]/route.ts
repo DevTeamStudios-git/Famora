@@ -16,6 +16,17 @@ import {
 } from "@/server/actions/workspace";
 import { beat, chooseStatus, forgetDevice, mayShareTyping } from "@/server/status";
 import { preferenceSections } from "@/lib/preferences";
+import { mentionable } from "@/server/chat-notifications";
+import {
+  changeNotificationSettings,
+  listNotifications,
+  liveNotifications,
+  muteConversation,
+  muteOf,
+  readNotifications,
+  readNotificationSettings,
+} from "@/server/notification-settings";
+import { findFamilyEvent } from "@/server/queries/agenda";
 import { preferencesForUser } from "@/server/queries/preferences";
 import {
   saveProfile,
@@ -165,6 +176,9 @@ const objectForm = (value: Record<string, unknown> = {}) => {
     if (item != null) form.set(key, String(item));
   return form;
 };
+/** The message a notification led to: the answer goes back far enough. */
+const reachOf = (request: NextRequest) =>
+  z.string().uuid().safeParse(request.nextUrl.searchParams.get("message")).data;
 class PayloadTooLarge extends Error {}
 /** Apps that can show every slide type send this header. */
 const SLIDES_HEADER = "x-famora-slides";
@@ -238,7 +252,7 @@ async function handle(request: NextRequest, context: Context) {
       const [resource, id, detail] = path;
       if (request.method === "GET") {
         if (resource === "session") {
-          const [user, family, features, preferences] = await Promise.all([
+          const [user, family, features, preferences, notificationSettings] = await Promise.all([
             prisma.user.findUnique({
               where: { id: access.user.id },
               select: {
@@ -262,6 +276,7 @@ async function handle(request: NextRequest, context: Context) {
               select: { key: true, enabled: true },
             }),
             preferencesForUser(access.user.id),
+            readNotificationSettings(access),
           ]);
           const permissions = [
             ...resolveEffectivePermissions(access.membership),
@@ -272,7 +287,8 @@ async function handle(request: NextRequest, context: Context) {
             memberId: access.memberId,
             role: access.displayRole,
             permissions,
-            preferences,
+            // Older apps still show the switches of the first five categories.
+            preferences: { ...preferences, notifications: notificationSettings.categories },
             shareTyping: mayShareTyping(access, preferences),
             preferenceSections: localized(preferenceSections, t),
             modules: localized(
@@ -392,7 +408,13 @@ async function handle(request: NextRequest, context: Context) {
                 new Date(Date.now() + 31 * 86400000).toISOString(),
             ),
           );
+        if (resource === "event" && detail === "summary") {
+          await requireAccess("agenda.read", "agenda");
+          const event = await findFamilyEvent(access.familyId, access.memberId, z.string().uuid().parse(id));
+          return event ? json(event) : json({ error: t("Event not found.") }, 404);
+        }
         if (resource === "event") return json(await fetchEventDetails(id));
+        if (resource === "notification-settings") return json(await readNotificationSettings(access));
         if (resource === "chat") {
           await requireAccess("chat.read", "chat");
           const settings = await prisma.familySettings.findUnique({
@@ -404,13 +426,17 @@ async function handle(request: NextRequest, context: Context) {
             access.familyId,
             access.memberId,
           );
-          const [messages, pinnedMessages, savedMessages] = await Promise.all([
-            listFamilyMessages(conversationId, access.memberId),
+          const [people, mute, messages, pinnedMessages, savedMessages] = await Promise.all([
+            mentionable(prisma, { id: conversationId, type: "FAMILY_CHAT", familyId: access.familyId }),
+            muteOf(access, conversationId),
+            listFamilyMessages(conversationId, access.memberId, { reach: reachOf(request) }),
             listPinnedMessages(conversationId, access.memberId),
             listSavedMessages(conversationId, access.memberId),
           ]);
           return json({
             conversationId,
+            people: people.filter((person) => person.memberId !== access.memberId),
+            mute,
             messages,
             pinnedMessages,
             savedMessages,
@@ -441,7 +467,7 @@ async function handle(request: NextRequest, context: Context) {
           if (id && !active)
             return json({ error: t("Conversation not available.") }, 404);
           const messages = active
-            ? (await listFamilyMessages(active.id, access.memberId, { take: 100, deleted: false })).map(
+            ? (await listFamilyMessages(active.id, access.memberId, { take: 100, deleted: false, reach: reachOf(request) })).map(
                 // Older apps read the sender's name and ID from these places.
                 (message) => ({
                   ...message,
@@ -473,25 +499,23 @@ async function handle(request: NextRequest, context: Context) {
               data: { lastReadAt: new Date() },
             });
           }
-          return json({ conversations, messages, members });
+          const [people, mute] = active
+            ? await Promise.all([
+                mentionable(prisma, { id: active.id, type: "DM", familyId: access.familyId }),
+                muteOf(access, active.id),
+              ])
+            : [[], null];
+          return json({
+            conversations,
+            messages,
+            members,
+            people: people.filter((person) => person.memberId !== access.memberId),
+            mute,
+          });
         }
         if (resource === "notifications") {
           await requireAccess("notifications.read");
-          return json(
-            await prisma.notification.findMany({
-              where: { familyId: access.familyId, userId: access.user.id },
-              select: {
-                id: true,
-                title: true,
-                body: true,
-                link: true,
-                createdAt: true,
-                readAt: true,
-              },
-              orderBy: { createdAt: "desc" },
-              take: 100,
-            }),
-          );
+          return json(id === "live" ? await liveNotifications(access) : await listNotifications(access));
         }
         if (resource === "members") {
           return json(await listFamilyMembers());
@@ -784,7 +808,15 @@ async function handle(request: NextRequest, context: Context) {
               result = { ok: true, data: await forgetDevice(access, value) };
               break;
             case "notifications-read":
-              result = await markNotificationsRead(target || undefined);
+              result = data.conversationId
+                ? { ok: true, data: await readNotifications(access, { conversationId: data.conversationId }) }
+                : await markNotificationsRead(target || undefined);
+              break;
+            case "notification-settings":
+              result = await changeNotificationSettings(access, data);
+              break;
+            case "notification-mute":
+              result = await muteConversation(access, target, value || null);
               break;
             case "note-restore":
               result = await restoreNoteVersion(
@@ -799,7 +831,7 @@ async function handle(request: NextRequest, context: Context) {
           }
           // Game, Shared, file and status actions return { ok, data } or { ok: false, error, issues }:
           // answer with the data, or an error status the app can show.
-          if (/^(game|shared|file|status)-/.test(action) && result && typeof result === "object" && "ok" in result) {
+          if (/^(game|shared|file|status|notification)-/.test(action) && result && typeof result === "object" && "ok" in result) {
             const game = result as GameResult<unknown>;
             return game.ok
               ? json(game.data ?? { success: true })

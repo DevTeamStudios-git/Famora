@@ -8,6 +8,8 @@ import { prisma } from "@/lib/prisma/client";
 import { PreferencesEffects } from "@/components/core/preferences-effects";
 import { RealtimeSync } from "@/components/core/realtime-sync";
 import { StatusProvider } from "@/components/status/status-provider";
+import { NotificationProvider } from "@/components/notifications/notification-provider";
+import { hasPermission } from "@/lib/authorization/authorization";
 import { readStatuses } from "@/server/status";
 import { LocaleSync } from "@/components/i18n/locale-sync";
 import { getT } from "@/lib/i18n/server";
@@ -33,7 +35,7 @@ export default async function FamilyLayout({
 
   const t = await getT();
   const { user, membership } = access;
-  const [profile, family, statuses] = await Promise.all([
+  const [profile, family, statuses, unread] = await Promise.all([
     prisma.user.findUnique({
       where: { id: user.id },
       include: { settings: true },
@@ -44,6 +46,9 @@ export default async function FamilyLayout({
       console.error("[status] could not be read");
       return null;
     }),
+    hasPermission(membership, "notifications.read")
+      ? prisma.notification.count({ where: { userId: user.id, familyId: membership.familyId, readAt: null } })
+      : 0,
   ]);
   if (!family) {
     redirect("/access-denied");
@@ -57,6 +62,7 @@ export default async function FamilyLayout({
 
   return (
     <StatusProvider initial={statuses}>
+      <NotificationProvider userId={user.id} initialUnread={unread}>
       <AppShell
         user={{
           name: profile?.displayName ?? user.email ?? t("Family member"),
@@ -87,6 +93,7 @@ export default async function FamilyLayout({
         />
         {children}
       </AppShell>
+      </NotificationProvider>
     </StatusProvider>
   );
 }

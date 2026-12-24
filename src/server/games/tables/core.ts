@@ -10,7 +10,6 @@ import { generateJoinCode } from "@/lib/games/codes";
 import { AWAY_AFTER_MS, HEARTBEAT_MS, freeSeat, hostIsGone, nextHost, tKey, type TableGame, type TableView } from "@/lib/games/table";
 import { secureRandomInt } from "@/lib/games/random";
 import { GAME_NAMES } from "@/lib/games/game-catalog";
-import { getT } from "@/lib/i18n/server";
 import { NOTIFICATION_TYPES } from "@/lib/realtime/registry";
 import {
   GAME_OFF,
@@ -223,14 +222,15 @@ export async function inviteTo(tx: Tx, access: GameAccess, table: LoadedTable, m
       select: { id: true },
     });
   const me = seated(table).find((seat) => seat.memberId === access.memberId);
-  const t = await getT();
   await notifyFamily(tx, {
     familyId: access.familyId,
     actorUserId: access.user.id,
     memberIds: fresh,
     category: "games",
     type: NOTIFICATION_TYPES.GAME_SESSION_INVITATION,
-    title: t("{name} invites you to play {game}", { name: me?.displayName ?? "", game: t(GAME_NAMES[table.game]) }),
+    text: (t) => ({
+      title: t("{name} invites you to play {game}", { name: me?.displayName ?? "", game: t(GAME_NAMES[table.game]) }),
+    }),
     link: tableLink(table.id),
   });
   return fresh.length;

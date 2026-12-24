@@ -40,6 +40,7 @@ export const MessageList = React.memo(function List({
   emptyTitle,
   emptyBody,
   showSenders = true,
+  focus,
   onOptions,
   onReact,
 }: {
@@ -52,6 +53,8 @@ export const MessageList = React.memo(function List({
   emptyTitle: string;
   emptyBody: string;
   showSenders?: boolean;
+  /** The message a notification led to: opens there instead of at the end. */
+  focus?: string;
   /** Opens a message's actions. Left out where there are none. */
   onOptions?: (message: ChatMessage) => void;
   onReact?: (message: ChatMessage, emoji: string) => void;
@@ -60,7 +63,7 @@ export const MessageList = React.memo(function List({
   const c = usePalette();
   const [unseen, setUnseen] = useState(false);
   const seen = useCallback(() => setUnseen(false), []);
-  const { list, following, follow, toEnd, scrollProps } = useFollowEnd<ThreadRow>(seen);
+  const { list, following, seeking, follow, toEnd, scrollProps } = useFollowEnd<ThreadRow>(seen);
   const pull = usePull(onRefresh);
   const rows = useMemo(() => threadRows(messages), [messages]);
 
@@ -86,6 +89,51 @@ export const MessageList = React.memo(function List({
     setUnseen(false);
   }, [live, follow]);
 
+  const [marked, setMarked] = useState<string | null>(null);
+  const sought = useRef(focus);
+  const tries = useRef({ left: 0, measured: 0 });
+  const later = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const arrive = useCallback(() => {
+    seeking.current = false;
+    clearTimeout(later.current);
+    later.current = setTimeout(() => setMarked(null), 4000);
+  }, [seeking]);
+  const goTo = useCallback(
+    (index: number) => {
+      const jump = () => list.current?.scrollToIndex({ index, viewPosition: 0.5, animated: false });
+      clearTimeout(later.current);
+      // Rows are measured as they appear, so this can take a few steps. One
+      // that fails starts the next, in place of the last look set here.
+      later.current = setTimeout(() => {
+        if (!seeking.current) return arrive();
+        later.current = setTimeout(() => {
+          if (seeking.current) jump();
+          arrive();
+        }, 300);
+        jump();
+      }, 80);
+    },
+    [list, seeking, arrive],
+  );
+  useEffect(() => () => clearTimeout(later.current), []);
+  // After the effect above, which starts at the end.
+  useEffect(() => {
+    if (!sought.current || !live) return;
+    following.current = false;
+    seeking.current = true;
+    if (!rows.length) return;
+    const index = rows.findIndex(row => row.message.id === sought.current);
+    if (index >= 0) {
+      setMarked(sought.current);
+      goTo(index);
+    } else {
+      // Deleted for good, or too far back.
+      follow();
+      toEnd();
+    }
+    sought.current = undefined;
+  }, [rows, live, following, seeking, follow, toEnd, goTo]);
+
   return (
     <View style={{ flex: 1 }}>
       <FlatList
@@ -95,6 +143,8 @@ export const MessageList = React.memo(function List({
         data={rows}
         // Opens at the end, so the usual ten from the top would only flash by.
         initialNumToRender={40}
+        // A linked message can be far down: get there in a few big steps.
+        maxToRenderPerBatch={marked ? 60 : 10}
         keyExtractor={row => row.message.id}
         contentContainerStyle={{
           width: '100%',
@@ -113,6 +163,14 @@ export const MessageList = React.memo(function List({
           />
         }
         {...scrollProps}
+        onScrollToIndexFailed={({ index, averageItemLength, highestMeasuredFrameIndex }) => {
+          // A slow phone may take its time, as long as it gets further.
+          if (highestMeasuredFrameIndex > tries.current.measured)
+            tries.current = { left: 40, measured: highestMeasuredFrameIndex };
+          else if (--tries.current.left < 0) return arrive();
+          list.current?.scrollToOffset({ offset: averageItemLength * index, animated: false });
+          goTo(index);
+        }}
         onContentSizeChange={live ? toEnd : undefined}
         onLayout={live ? toEnd : undefined}
         ListEmptyComponent={
@@ -124,12 +182,14 @@ export const MessageList = React.memo(function List({
             <EmptyState icon="chat" title={emptyTitle} body={emptyBody} />
           )
         }
+        extraData={marked}
         renderItem={({ item: row }) => (
           <>
             {row.opensDay ? <DaySeparator label={dayLabel(row.message.createdAt)} /> : null}
             <MessageBubble
               row={row}
               showSender={showSenders}
+              marked={marked === row.message.id}
               onOptions={onOptions}
               onReact={onReact}
             />
