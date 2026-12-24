@@ -79,6 +79,10 @@ function snapshot(rows: Row[], memberId: string, now: number): StatusSnapshot {
     state: shownState({ mode: own.mode, devices: mine?.user.devices ?? [], sharing: true }, now),
     shared: mine ? shares(mine) : false,
   };
+  // On their own card people see how they really are, like on their avatar.
+  // Nobody else gets this answer.
+  if (me.state === "OFFLINE") delete members[memberId];
+  else members[memberId] = { state: me.state, emoji: me.emoji, message: me.message };
   return { me, members };
 }
 

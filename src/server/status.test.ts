@@ -92,8 +92,8 @@ it("never gives away a Hidden Admin, not even to another one or by a signal", as
     expect(seen.members).toEqual({});
     expect(JSON.stringify(seen)).not.toMatch(/hidden|HIDDEN|secret/);
   }
-  // Their own answer does not list them either.
-  expect((await readStatuses(as("hidden"))).members).toEqual({});
+  // Their own card, which only they get, tells how they really are.
+  expect((await readStatuses(as("hidden"))).members).toEqual({ hidden: { state: "DND", emoji: null, message: "secret" } });
   expect(m.signals).toEqual([]);
   expect(mayShareTyping(as("hidden"), {})).toBe(false);
   expect(mayShareTyping(as("ana"), {})).toBe(true);
