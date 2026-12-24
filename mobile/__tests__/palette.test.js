@@ -33,6 +33,7 @@ test('the palette mirrors the web colors, in every theme', () => {
     ['danger', 'destructive'],
     ['onDanger', 'destructive-foreground'],
     ['success', 'success'],
+    ['warning', 'warning'],
   ];
   const light = block(':root');
   const dark = block('\n.dark');

@@ -1,6 +1,8 @@
 import React from 'react';
 import { Pressable, View } from 'react-native';
 import { AppText, Avatar } from '../components';
+import { STATUS_LABELS } from '../status/common/status';
+import { useStatusOf } from '../status/context';
 import { t } from '../i18n';
 import { Icon } from '../icons';
 import { timeLabel } from '../labels';
@@ -74,6 +76,7 @@ export function MessageBubble({
   onReact?: (message: ChatMessage, emoji: string) => void;
 }) {
   const c = usePalette();
+  const statusOf = useStatusOf();
   const mine = message.isMine;
   const name = message.sender?.displayName || t('Family member');
   const others = showSender && !mine;
@@ -83,6 +86,8 @@ export function MessageBubble({
   const options =
     onOptions && !message.pending && !removed ? () => onOptions(message) : undefined;
   const time = timeLabel(message.createdAt);
+  // The drawing on the avatar, for TalkBack: once per run of messages.
+  const status = others && first ? statusOf(message.sender?.memberId) : null;
   const states = [
     message.isPinned && t('Pinned'),
     message.isSavedByMe && t('Saved'),
@@ -106,7 +111,7 @@ export function MessageBubble({
           accessibilityElementsHidden
           importantForAccessibility="no-hide-descendants"
         >
-          {first ? <Avatar name={name} url={message.sender?.avatarUrl} size={AVATAR} /> : null}
+          {first ? <Avatar name={name} url={message.sender?.avatarUrl} size={AVATAR} member={message.sender?.memberId} /> : null}
         </View>
       ) : null}
       <View style={{ maxWidth: '82%', alignItems: mine ? 'flex-end' : 'flex-start' }}>
@@ -134,7 +139,7 @@ export function MessageBubble({
                 ? t('{name}: {message}. Hold for message options.', { name, message: text })
                 : `${name}: ${text}`
             }
-            accessibilityValue={{ text: [time, ...states].join(', ') }}
+            accessibilityValue={{ text: [status && t(STATUS_LABELS[status.state]), time, ...states].filter(Boolean).join(', ') }}
             accessibilityActions={
               options
                 ? [

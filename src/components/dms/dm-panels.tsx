@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { ArrowLeft, Check, LogOut, MoreHorizontal, PenLine, Plus, UserPlus, Users } from "lucide-react";
 import { toast } from "sonner";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { MemberStatus, MemberStatusText } from "@/components/status/status-dot";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -39,7 +40,7 @@ export type DmConversation = {
   id: string;
   isGroup: boolean;
   name: string;
-  avatars: { name: string; avatarUrl: string | null }[];
+  avatars: { memberId: string; name: string; avatarUrl: string | null }[];
   memberIds: string[];
   participantNames: string[];
   preview: string;
@@ -65,7 +66,12 @@ function ConversationAvatar({ conversation }: { conversation: DmConversation }) 
         <Users className="size-4" aria-hidden />
       </span>
     );
-  if (!conversation.isGroup || !second) return <PersonAvatar {...first} className="size-10" />;
+  if (!conversation.isGroup || !second)
+    return (
+      <MemberStatus memberId={first.memberId}>
+        <PersonAvatar {...first} className="size-10" />
+      </MemberStatus>
+    );
   return (
     <span className="relative block size-10 shrink-0" aria-hidden>
       <PersonAvatar {...first} className="absolute left-0 top-0 size-7" />
@@ -157,7 +163,9 @@ function PeoplePicker({
                   on && "bg-accent",
                 )}
               >
-                <PersonAvatar name={p.name} avatarUrl={p.avatarUrl} className="size-8" />
+                <MemberStatus memberId={p.id}>
+                  <PersonAvatar name={p.name} avatarUrl={p.avatarUrl} className="size-8" />
+                </MemberStatus>
                 <span className="flex-1 truncate text-[14px]">{p.name}</span>
                 <span
                   className={cn(
@@ -275,7 +283,7 @@ export function DmHeader({ conversation, people }: { conversation: DmConversatio
         <p className="truncate text-[12px] text-muted-foreground">
           {conversation.isGroup
             ? t("You and {names}", { names: conversation.participantNames.join(", ") })
-            : t("Private conversation")}
+            : <MemberStatusText memberId={conversation.memberIds[0] ?? ""} fallback={t("Private conversation")} />}
         </p>
       </div>
       {conversation.isGroup ? (

@@ -10,9 +10,11 @@
 import { useEffect, useRef } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
-import { REALTIME_CHANNELS } from "@/lib/realtime/channels";
+import { REALTIME_CHANNELS, STATUS_EVENT } from "@/lib/realtime/channels";
 
 export const FAMILY_CHANGE_EVENT = "famora:change";
+/** Someone's status changed. The page itself needs no refresh for it. */
+export const STATUS_CHANGE_EVENT = "famora:status";
 export type FamilyChange = { table: string; op: string };
 
 /** Routes whose components already apply live updates themselves. */
@@ -68,6 +70,10 @@ export function RealtimeSync({ familyId }: { familyId: string }) {
       );
       pending = true;
       schedule();
+    });
+
+    channel.on("broadcast", { event: STATUS_EVENT }, () => {
+      window.dispatchEvent(new Event(STATUS_CHANGE_EVENT));
     });
 
     void (async () => {

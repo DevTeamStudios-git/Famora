@@ -68,6 +68,8 @@ export type AppSession = {
   modules: Record<string, Tool>;
   features: { key: string; enabled: boolean }[];
   preferences: Record<string, Values>;
+  /** Missing from servers that leave it to the preference. */
+  shareTyping?: boolean;
   preferenceSections: Record<
     string,
     { title: string; fields: Field[]; defaults: Values }

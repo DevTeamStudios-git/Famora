@@ -15,6 +15,9 @@ export const REALTIME_CHANNELS = {
   quizSession: (sessionId: string) => `quiz:${sessionId}`,
 } as const;
 
+/** On familyActivity: someone's status changed. Carries nothing else. */
+export const STATUS_EVENT = "status";
+
 export const REALTIME_POSTGRES_TABLES = {
   messages: "messages",
   conversations: "conversations",

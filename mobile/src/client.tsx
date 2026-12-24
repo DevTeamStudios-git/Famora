@@ -10,6 +10,7 @@ import React, {
 import { AppState, Linking } from 'react-native';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { secureStorage, createPKCE } from './native';
+import { installId } from './status/device';
 import { API_BASE_URL } from './generated/config';
 import { serverAddress } from './model';
 import type {
@@ -542,6 +543,13 @@ export function ClientProvider({ children }: { children: React.ReactNode }) {
     avatar: () => api<{ avatar: unknown }>('games/avatar'),
   };
   const logout = async () => {
+    // Shows as offline at once instead of in 5 minutes. Never holds it up.
+    await Promise.race([
+      installId()
+        .then(value => gameAction('status-leave', undefined, undefined, value))
+        .catch(() => {}),
+      new Promise<void>(done => setTimeout(() => done(), 3000)),
+    ]);
     await clientRef.current?.auth.signOut();
     setSession(null);
     clearCache();

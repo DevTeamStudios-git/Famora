@@ -144,6 +144,14 @@ pnpm test:android:auth       # needs a debug build and a running emulator
   (new, optional columns), deploy the app, and only then apply
   `supabase/migrations/20261223180100_chat_files_server_only.sql`, which the
   previous version of the site can't upload with.
+- **Member status, order of release:** apply `20261225090000_member_status` and
+  `supabase/migrations/20261225090100_member_status_server_only.sql`, then
+  deploy. The app can follow later: an older one simply shows no statuses.
+- **Reading a status:** only through `src/server/status.ts`. Members who are
+  offline, stopped sharing or must stay hidden are left out of the answer, so
+  the reasons look the same. Never send the reason, and never use Realtime
+  presence. The rules and names are in `src/lib/status/status.ts`, copied to the
+  Android app.
 - **Files in messages:** types and limits are in `src/lib/chat/files.ts`, copied
   to the Android app by `node scripts/shared-mobile.mjs`. Both apps upload
   straight to storage with a signed address; `finalizeChatMessage()` then checks

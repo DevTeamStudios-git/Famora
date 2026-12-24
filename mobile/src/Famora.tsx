@@ -44,6 +44,8 @@ import { longDate } from './labels';
 import { MoreScreen } from './navigation/MoreScreen';
 import { TabBar } from './navigation/TabBar';
 import { hidesTabs, tabOf, tabsFor, titleFor } from './navigation/routes';
+import { STATUS_LABELS } from './status/common/status';
+import { useStatuses } from './status/context';
 import { TARGET } from './theme';
 
 export default function Famora() {
@@ -57,8 +59,12 @@ export default function Famora() {
   const route = stack[stack.length - 1];
   const typing = useKeyboardOpen();
   // Some titles only arrive with the screen's data, like a member's name.
-  const [named, setNamed] = useState<{ route: Route; title: string } | null>(null);
-  const onTitle = useCallback((title: string) => setNamed({ route, title }), [route]);
+  const [named, setNamed] = useState<{ route: Route; title: string; subtitle?: string } | null>(null);
+  const onTitle = useCallback(
+    (title: string, subtitle?: string) => setNamed({ route, title, subtitle }),
+    [route],
+  );
+  const myState = useStatuses().statuses?.me.state;
   // Buttons that belong to the open screen, like the chat filter.
   const [own, setOwn] = useState<{ route: Route; actions: BarAction[] } | null>(null);
   const onActions = useCallback(
@@ -370,7 +376,13 @@ export default function Famora() {
             {fullScreen ? null : (
               <AppBar
                 title={named?.route === route ? named.title : titleFor(route, session)}
-                subtitle={route.name === 'home' ? longDate(new Date()) : undefined}
+                subtitle={
+                  route.name === 'home'
+                    ? longDate(new Date())
+                    : named?.route === route
+                    ? named.subtitle
+                    : undefined
+                }
                 onBack={stack.length > 1 ? back : undefined}
                 search={
                   route.name === 'search'
@@ -414,7 +426,9 @@ export default function Famora() {
                 {stack.length > 1 ? null : (
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel={t('Your profile and settings')}
+                    accessibilityLabel={[t('Your profile and settings'), myState && t(STATUS_LABELS[myState])]
+                      .filter(Boolean)
+                      .join(', ')}
                     onPress={() => navigate({ name: 'settings' })}
                     style={{
                       width: TARGET,
@@ -427,6 +441,7 @@ export default function Famora() {
                       name={session.user.displayName}
                       url={session.user.avatarUrl}
                       size={36}
+                      status={myState}
                     />
                   </Pressable>
                 )}

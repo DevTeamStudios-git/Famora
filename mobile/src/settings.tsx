@@ -16,6 +16,7 @@ import { Icon } from './icons';
 import { optionLabel, permissionLabel, preferenceLabel } from './labels';
 import { initialValues, toMultipart } from './model';
 import type { Navigate } from './resources';
+import { MyStatusRow } from './status/StatusSheet';
 import { space, usePalette } from './theme';
 import type { AppSession, Field, Values } from './types';
 import { ChoiceSheet, FormModal, notifyError } from './ui';
@@ -184,6 +185,7 @@ export function SettingsScreen({ section, navigate }: { section?: string; naviga
             accessibilityLabel={`${t('Edit profile')}, ${user.displayName}, ${user.email}`}
             onPress={() => setProfile(true)}
           />
+          <MyStatusRow />
         </Section>
         <Section title={t('Preferences')}>
           {Object.entries(session.preferenceSections).map(([key, config]) => (

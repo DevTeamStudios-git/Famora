@@ -9,6 +9,7 @@ import { ChatRoom } from "@/components/chat/chat-room";
 import { DmConversationList, DmHeader, NewConversationButton } from "@/components/dms/dm-panels";
 import { conversationAccess } from "@/server/conversation-access";
 import { getMemberProfile, listFamilyMessages } from "@/server/queries/chat";
+import { mayShareTyping } from "@/server/status";
 import { preferencesForUser } from "@/server/queries/preferences";
 import { cn } from "@/lib/utils";
 import { getT } from "@/lib/i18n/server";
@@ -80,6 +81,7 @@ export default async function Page({
       isGroup: c.title !== null,
       name: c.title ?? (others.map((m) => m.member.user.displayName).join(", ") || t("Just you")),
       avatars: others.slice(0, 3).map((m) => ({
+        memberId: m.memberId,
         name: m.member.user.displayName,
         avatarUrl: m.member.user.avatarUrl,
       })),
@@ -142,7 +144,7 @@ export default async function Page({
                 kind="dm"
                 className="h-[calc(100dvh-var(--topbar-height)-14rem)] min-h-[380px]"
                 enterToSend={preferences.chat?.enterToSend !== false}
-                shareTyping={preferences.privacy?.showPresence !== false}
+                shareTyping={mayShareTyping(access, preferences)}
                 familyId={access.familyId}
                 conversationId={room.conversation.id}
                 viewer={{ memberId: access.memberId, displayName: viewer?.displayName ?? t("You") }}

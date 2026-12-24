@@ -29,6 +29,8 @@ import { pause, PlayerHost } from './conversation/player';
 import { asAttachments, useOutgoingFiles } from './conversation/useOutgoingFiles';
 import { getLocale, t } from './i18n';
 import { Icon, type IconName } from './icons';
+import { STATUS_LABELS, statusLine } from './status/common/status';
+import { useStatusOf } from './status/context';
 import { CONTENT_WIDTH, radius, space, TARGET, usePalette } from './theme';
 import type { ChatMessage, DMData, PickedFile, Route } from './types';
 import { confirmDelete, ErrorBanner, FormModal, notifyError } from './ui';
@@ -186,7 +188,7 @@ export function ChatScreen({
   const type = (value: string) => {
     setBody(value);
     if (
-      session?.preferences.privacy?.showPresence !== false &&
+      (session?.shareTyping ?? session?.preferences.privacy?.showPresence !== false) &&
       data?.conversationId
     )
       void channelRef.current?.send({
@@ -554,7 +556,7 @@ export function DMScreen({
   id?: string;
   navigate: (route: Route) => void;
   /** Names the app bar after the other people in the conversation. */
-  onTitle: (title: string) => void;
+  onTitle: (title: string, subtitle?: string) => void;
 }) {
   const path = id ? `dms/${id}` : 'dms';
   const { data, error, refresh } = useResource<DMData>(
@@ -569,16 +571,23 @@ export function DMScreen({
   const [search, setSearch] = useState('');
   const [busy, setBusy] = useState(false);
   const me = session?.memberId;
+  const statusOf = useStatusOf();
   const others = (conversation?: DMData['conversations'][number]) =>
-    (conversation?.members ?? [])
-      .filter(member => member.memberId !== me)
-      .map(member => member.member.user.displayName);
+    (conversation?.members ?? []).filter(member => member.memberId !== me);
+  const namesOf = (members: ReturnType<typeof others>) =>
+    members.map(member => member.member.user.displayName).join(', ');
+  /** The other person's status, in words. A group has none. */
+  const statusText = (members: ReturnType<typeof others>) => {
+    const status = members.length === 1 ? statusOf(members[0].memberId) : null;
+    return status ? statusLine(t(STATUS_LABELS[status.state]), status) : undefined;
+  };
   const company = others(data?.conversations.find(entry => entry.id === id));
-  const names = company.join(', ');
+  const names = namesOf(company);
+  const companyStatus = statusText(company);
   const messages = data?.messages ?? NO_MESSAGES;
   useEffect(() => {
-    if (names) onTitle(names);
-  }, [names, onTitle]);
+    if (names) onTitle(names, companyStatus);
+  }, [names, companyStatus, onTitle]);
   useEffect(() => {
     if (!id || !supabase) return;
     const channel = supabase
@@ -678,12 +687,20 @@ export function DMScreen({
           {!data && !error ? <Skeleton /> : null}
           <ListGroup>
             {data?.conversations.map(conversation => {
-              const title = others(conversation).join(', ') || t('Conversation');
+              const people = others(conversation);
+              const title = namesOf(people) || t('Conversation');
               return (
                 <ListRow
                   key={conversation.id}
                   title={title}
-                  leading={<Avatar name={title} size={40} />}
+                  detail={statusText(people)}
+                  leading={
+                    <Avatar
+                      name={title}
+                      size={40}
+                      member={people.length === 1 ? people[0].memberId : null}
+                    />
+                  }
                   onPress={() => navigate({ name: 'dms', id: conversation.id })}
                 />
               );
@@ -712,25 +729,29 @@ export function DMScreen({
               />
             ) : null}
             <SheetRows>
-              {found.map(member => (
-                <ListRow
-                  key={member.id}
-                  title={member.user.displayName}
-                  leading={<Avatar name={member.user.displayName} size={40} />}
-                  disabled={busy}
-                  testID={`dm-member-${member.id}`}
-                  onPress={() => {
-                    setBusy(true);
-                    void action<{ id: string }>('dm-start', member.id)
-                      .then(result => {
-                        setPicking(false);
-                        navigate({ name: 'dms', id: result.id });
-                      })
-                      .catch(notifyError)
-                      .finally(() => setBusy(false));
-                  }}
-                />
-              ))}
+              {found.map(member => {
+                const status = statusOf(member.id);
+                return (
+                  <ListRow
+                    key={member.id}
+                    title={member.user.displayName}
+                    detail={status ? statusLine(t(STATUS_LABELS[status.state]), status) : undefined}
+                    leading={<Avatar name={member.user.displayName} size={40} member={member.id} />}
+                    disabled={busy}
+                    testID={`dm-member-${member.id}`}
+                    onPress={() => {
+                      setBusy(true);
+                      void action<{ id: string }>('dm-start', member.id)
+                        .then(result => {
+                          setPicking(false);
+                          navigate({ name: 'dms', id: result.id });
+                        })
+                        .catch(notifyError)
+                        .finally(() => setBusy(false));
+                    }}
+                  />
+                );
+              })}
             </SheetRows>
             {!found.length ? (
               <AppText tone="muted">{t('No one matches.')}</AppText>

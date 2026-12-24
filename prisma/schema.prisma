@@ -278,11 +278,16 @@ model UserDevice {
   deviceName   String
   userAgent    String?
   ip           String?
-  lastActiveAt DateTime?
+  installId    String?   @db.Uuid // made by the browser or app on its first start
+  platform     String? // web | android
+  heartbeatAt  DateTime? // last sign of life
+  lastActiveAt DateTime? // last touch, key or click
+  foreground   Boolean   @default(false)
   createdAt    DateTime  @default(now())
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
+  @@unique([userId, installId])
   @@index([userId])
   @@map("user_devices")
 }
@@ -368,6 +373,31 @@ model FamilyFeature {
   @@map("family_features")
 }
 
+/// What a member chose to show. No row means automatic. Read it through
+/// src/server/status.ts only: it keeps Hidden Admins out.
+model MemberStatus {
+  memberId  String     @id @db.Uuid
+  mode      StatusMode @default(AUTOMATIC)
+  emoji     String?    @db.VarChar(32)
+  message   String?    @db.VarChar(80)
+  clearsAt  DateTime?
+  updatedAt DateTime   @updatedAt @default(now())
+
+  member FamilyMember @relation(fields: [memberId], references: [id], onDelete: Cascade)
+
+  @@map("member_statuses")
+}
+
+enum StatusMode {
+  AUTOMATIC
+  AVAILABLE
+  BUSY
+  DND
+  AWAY
+
+  @@map("status_mode")
+}
+
 model FamilyMember {
   id           String           @id @default(uuid()) @db.Uuid
   familyId     String           @db.Uuid
@@ -381,6 +411,7 @@ model FamilyMember {
   family                  Family                @relation(fields: [familyId], references: [id], onDelete: Cascade)
   user                    User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
   settings                FamilyMemberSettings?
+  chosenStatus            MemberStatus?
   grants                  FamilyGrant[]
   conversationMemberships ConversationMember[]
   savedMessages           SavedMessage[]

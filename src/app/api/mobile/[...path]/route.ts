@@ -14,6 +14,7 @@ import {
   deleteWorkspaceItem,
   voteInPoll,
 } from "@/server/actions/workspace";
+import { beat, chooseStatus, forgetDevice, mayShareTyping } from "@/server/status";
 import { preferenceSections } from "@/lib/preferences";
 import { preferencesForUser } from "@/server/queries/preferences";
 import {
@@ -271,6 +272,7 @@ async function handle(request: NextRequest, context: Context) {
             role: access.displayRole,
             permissions,
             preferences,
+            shareTyping: mayShareTyping(access, preferences),
             preferenceSections: localized(preferenceSections, t),
             modules: localized(
               Object.fromEntries(
@@ -769,6 +771,15 @@ async function handle(request: NextRequest, context: Context) {
             case "chat-save":
               result = await toggleSaveMessage(target);
               break;
+            case "status-beat":
+              result = { ok: true, data: await beat(access, { ...data, platform: "android" }) };
+              break;
+            case "status-set":
+              result = await chooseStatus(access, data);
+              break;
+            case "status-leave":
+              result = { ok: true, data: await forgetDevice(access, value) };
+              break;
             case "notifications-read":
               result = await markNotificationsRead(target || undefined);
               break;
@@ -782,9 +793,9 @@ async function handle(request: NextRequest, context: Context) {
             default:
               return json({ error: t("Unknown action.") }, 400);
           }
-          // Game, Shared and file actions return { ok, data } or { ok: false, error, issues }:
+          // Game, Shared, file and status actions return { ok, data } or { ok: false, error, issues }:
           // answer with the data, or an error status the app can show.
-          if (/^(game|shared|file)-/.test(action) && result && typeof result === "object" && "ok" in result) {
+          if (/^(game|shared|file|status)-/.test(action) && result && typeof result === "object" && "ok" in result) {
             const game = result as GameResult<unknown>;
             return game.ok
               ? json(game.data ?? { success: true })

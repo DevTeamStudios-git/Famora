@@ -28,6 +28,8 @@ import {
 import { Icon, toolIcons, type IconName } from './icons';
 import { space } from './theme';
 import { getLocale, t } from './i18n';
+import { STATUS_LABELS, statusLine } from './status/common/status';
+import { useStatusOf } from './status/context';
 import { optionLabel } from './labels';
 
 export type Navigate = (route: Route) => void;
@@ -198,10 +200,15 @@ type Member = {
   user: { displayName: string; avatarUrl?: string | null; bio?: string | null };
 };
 export function MembersScreen() {
+  const statusOf = useStatusOf();
   const { data, error, refresh } = useResource<Member[]>('members');
   const [search, setSearch] = useState('');
   const words = search.trim().toLowerCase();
   const shown = data?.filter(member => member.user.displayName.toLowerCase().includes(words));
+  const statusText = (member: Member) => {
+    const status = member.invited ? null : statusOf(member.id);
+    return status && statusLine(t(STATUS_LABELS[status.state]), status);
+  };
   const group = (title: string, members: Member[] = []) =>
     members.length ? (
       <View style={{ gap: space.sm }}>
@@ -211,11 +218,15 @@ export function MembersScreen() {
             <ListRow
               key={member.id}
               title={member.user.displayName}
-              detail={[optionLabel(member.displayRole), member.user.bio]
+              detail={[statusText(member), optionLabel(member.displayRole), member.user.bio]
                 .filter(Boolean)
                 .join(' · ')}
               leading={
-                <Avatar name={member.user.displayName} url={member.user.avatarUrl ?? undefined} />
+                <Avatar
+                  name={member.user.displayName}
+                  url={member.user.avatarUrl ?? undefined}
+                  member={member.invited ? null : member.id}
+                />
               }
             />
           ))}

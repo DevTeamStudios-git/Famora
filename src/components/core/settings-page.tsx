@@ -11,6 +11,7 @@ import {
 import type { Field } from "@/lib/workspace";
 import { getT } from "@/lib/i18n/server";
 import { LOCALE_CODES } from "@/lib/i18n/config";
+import { MyStatusCard } from "@/components/status/status-dialog";
 import { AppLanguagePicker } from "@/components/i18n/app-language-picker";
 
 export async function SettingsPage({ section }: { section: string }) {
@@ -44,6 +45,7 @@ export async function SettingsPage({ section }: { section: string }) {
         <h1 className="text-[26px] font-medium leading-tight">
           {t("My Profile")}
         </h1>
+        <MyStatusCard />
         <ActionForm action={saveProfile}>
           {fields.map((field) => (
             <FormField
