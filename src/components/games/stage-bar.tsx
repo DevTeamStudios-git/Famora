@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { X } from "lucide-react";
 
 import { QuizoraMark } from "@/components/games/visuals";
@@ -15,10 +15,12 @@ import { useT } from "@/lib/i18n/client";
 export function StageBar() {
   const t = useT();
   const router = useRouter();
+  // Tables and the code box belong to the Playroom, not to one game.
+  const shared = /^\/games\/(table|enter)(\/|$)/.test(usePathname());
   return (
     <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center justify-between gap-3 border-b border-border bg-background/95 px-3 backdrop-blur sm:px-6">
-      <Link href="/games" className="rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2" aria-label={t("Quizora, back to the Playroom")}>
-        <QuizoraMark />
+      <Link href="/games" className="rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2" aria-label={shared ? t("Back to Playroom") : t("Quizora, back to the Playroom")}>
+        {shared ? <span className="text-lg font-semibold">{t("Playroom")}</span> : <QuizoraMark />}
       </Link>
       <Link
         href="/games"

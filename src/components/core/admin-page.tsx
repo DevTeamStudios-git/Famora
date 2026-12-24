@@ -13,7 +13,7 @@ import {
 } from "@/lib/authorization/permissions";
 import { hasPermission } from "@/lib/authorization/authorization";
 import { getDisplayRoleLabel } from "@/lib/authorization/roles";
-import { FEATURE_KEYS_LIST } from "@/lib/realtime/registry";
+import { FEATURE_KEYS_LIST, FEATURE_LABELS } from "@/lib/realtime/registry";
 import { getT } from "@/lib/i18n/server";
 
 const required: Record<string, PermissionKey> = {
@@ -246,7 +246,7 @@ export async function AdminPage({ section }: { section: string }) {
             <FormField
               field={{
                 name: "enabled",
-                label: t("Enable {feature}", { feature: key }),
+                label: t("Enable {feature}", { feature: t(FEATURE_LABELS[key] ?? key) }),
                 type: "checkbox",
               }}
               value={flags.find((f) => f.key === key)?.enabled ?? true}

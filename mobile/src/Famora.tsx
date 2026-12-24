@@ -30,7 +30,12 @@ import { AdminScreen } from './admin';
 import { MembersScreen, NotificationsScreen, SearchScreen } from './resources';
 import { SettingsScreen } from './settings';
 import type { Route } from './types';
+import { ChessHome } from './games/chess/ChessHome';
+import { UnoHome } from './games/uno/UnoHome';
+import { PlayroomHub } from './games/hub';
+import { HistoryScreen } from './games/HistoryScreen';
 import { GamesHome, JoinGame } from './games/screens';
+import { TableScreen } from './games/table/TableScreen';
 import { GameResults, GameScreen } from './games/live';
 import { QuizLibrary, QuizPage } from './games/library';
 import { QuizBuilder } from './games/builder';
@@ -219,13 +224,43 @@ export default function Famora() {
         return <SearchScreen query={query ?? ''} navigate={navigate} />;
       case 'games':
         return permitted('games.play', 'games') ? (
+          <PlayroomHub navigate={navigate} />
+        ) : (
+          <Unavailable />
+        );
+      case 'game-table':
+        return route.id && permitted('games.play', 'games') ? (
+          <TableScreen key={route.id} id={route.id} replace={replace} back={back} onTitle={onTitle} />
+        ) : (
+          <Unavailable />
+        );
+      case 'game-chess':
+        return permitted('games.play', 'games') ? <ChessHome navigate={navigate} /> : <Unavailable />;
+      case 'game-uno':
+        return permitted('games.play', 'games') ? <UnoHome navigate={navigate} /> : <Unavailable />;
+      case 'game-history':
+        return permitted('games.play', 'games') ? (
+          <HistoryScreen
+            initial={(['QUIZORA', 'CHESS', 'UNO'] as const).find(game => game === route.kind) ?? null}
+            navigate={navigate}
+          />
+        ) : (
+          <Unavailable />
+        );
+      case 'game-quizora':
+        return permitted('games.play', 'games') ? (
           <GamesHome navigate={navigate} replace={replace} />
         ) : (
           <Unavailable />
         );
       case 'game-join':
         return permitted('games.play', 'games') ? (
-          <JoinGame initialCode={route.id} replace={replace} back={back} />
+          <JoinGame
+            initialCode={route.id}
+            anyGame={route.section === 'any'}
+            replace={replace}
+            back={back}
+          />
         ) : (
           <Unavailable />
         );

@@ -67,6 +67,7 @@ export type SaveQuizIntent = z.infer<typeof intentSchema>;
 
 function revalidateGames(quizId?: string) {
   revalidatePath("/games");
+  revalidatePath("/games/quizora");
   if (quizId) revalidatePath(`/games/${quizId}`);
 }
 

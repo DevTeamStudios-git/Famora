@@ -1,4 +1,5 @@
 import type { IconName } from '../icons';
+import { gameName } from '../games/names';
 import { t } from '../i18n';
 import { greeting } from '../labels';
 import type { AppSession as Session, Route } from '../types';
@@ -72,7 +73,16 @@ export function titleFor(route: Route, session: Session): string {
       return t('Family administration');
     case 'games':
     case 'game':
+    case 'game-table':
       return t('Playroom');
+    case 'game-quizora':
+      return 'Quizora';
+    case 'game-chess':
+      return t('Chess');
+    case 'game-uno':
+      return gameName('UNO');
+    case 'game-history':
+      return t('History and leaderboard');
     case 'game-join':
       return t('Join a game');
     case 'game-library':
@@ -89,4 +99,4 @@ export function titleFor(route: Route, session: Session): string {
 
 /** Conversations and live games use the room of the tab bar. */
 export const hidesTabs = (route: Route) =>
-  (route.name === 'dms' && !!route.id) || route.name === 'game';
+  (route.name === 'dms' && !!route.id) || route.name === 'game' || route.name === 'game-table';

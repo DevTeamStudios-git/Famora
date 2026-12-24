@@ -216,6 +216,9 @@ class NativeServicesTest {
     clickFresh(device, By.res("tool-games"))
     // Android only reports controls that are on screen: wait for the page, then scroll.
     assertTrue("The Playroom should open", device.wait(Until.hasObject(By.res("games-join")), 20000))
+    scrollTo("game-quizora")
+    clickFresh(device, By.res("game-quizora"))
+    assertTrue("Quizora should open", device.wait(Until.gone(By.res("game-quizora")), 10000))
     scrollTo("games-create")
     clickFresh(device, By.res("games-create"))
 
@@ -364,7 +367,7 @@ class NativeServicesTest {
 
     // It shows in the library.
     device.pressBack()
-    assertTrue("Back should return to the Playroom", device.wait(Until.hasObject(By.res("games-join")), 15000))
+    assertTrue("Back should return to Quizora", device.wait(Until.hasObject(By.res("games-join")), 15000))
     scrollTo("games-library")
     clickFresh(device, By.res("games-library"))
     assertTrue("The library should open", device.wait(Until.hasObject(By.res("library-create")), 15000))
@@ -685,6 +688,7 @@ class NativeServicesTest {
 
     // The builder shows them all, and offers every type.
     openPlayroom(device)
+    tap(device, "game-quizora")
     tap(device, "games-library")
     tap(device, "quiz-$quizId")
     tap(device, "quiz-edit")
@@ -704,6 +708,7 @@ class NativeServicesTest {
 
     // 1. The phone hosts for two players.
     openPlayroom(device)
+    tap(device, "game-quizora")
     tap(device, "games-library")
     tap(device, "quiz-$quizId")
     tap(device, "quiz-host")

@@ -85,7 +85,8 @@ test("keeps the Playroom and Quizora screens usable on a phone", async ({
   page.on("pageerror", (error) => errors.push(error.message));
   await page.setViewportSize({ width: 390, height: 844 });
   for (const [path, heading] of [
-    ["/games", "Make it a game night."],
+    ["/games", "Playroom"],
+    ["/games/quizora", "Make it a game night."],
     ["/games/library", "Family quiz library"],
     ["/games/join", "Join a game"],
     ["/games/create", null],

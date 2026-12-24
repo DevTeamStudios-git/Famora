@@ -26,6 +26,8 @@ export type IconName =
   | 'chevron-down'
   | 'chevron-right'
   | 'chevron-left'
+  | 'chevron-first'
+  | 'chevron-last'
   | 'chevron-up'
   | 'clock'
   | 'place'
@@ -90,6 +92,8 @@ const PATHS: Partial<Record<IconName, string>> = {
   back: 'M16.5 10h-13M9 4.5 3.5 10 9 15.5',
   plus: 'M10 4v12M4 10h12',
   'chevron-left': 'M12.5 4.5 7 10l5.5 5.5',
+  'chevron-first': 'M15 4.5 9.5 10l5.5 5.5M5.5 4.5v11',
+  'chevron-last': 'M5 4.5 10.5 10 5 15.5M14.5 4.5v11',
   'chevron-up': 'M4.5 12.5 10 7l5.5 5.5',
   clock: 'M10 17a7 7 0 1 0 0-14 7 7 0 0 0 0 14ZM10 6v4.2l2.8 1.6',
   place: 'M10 17.5s5.5-4.9 5.5-9a5.5 5.5 0 0 0-11 0c0 4.1 5.5 9 5.5 9ZM10 10.3a1.9 1.9 0 1 0 0-3.8 1.9 1.9 0 0 0 0 3.8Z',

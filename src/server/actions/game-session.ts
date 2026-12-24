@@ -394,6 +394,7 @@ async function applyTransition(
 
 function revalidateSession(sessionId: string) {
   revalidatePath("/games");
+  revalidatePath("/games/quizora");
   revalidatePath(`/games/results/${sessionId}`);
 }
 
@@ -476,6 +477,7 @@ export async function createGameSession(
       }),
     );
     revalidatePath("/games");
+    revalidatePath("/games/quizora");
     return { sessionId: created.id, code: created.code };
   }, "Couldn't create the game. Please try again.");
 }

@@ -23,10 +23,11 @@ describe("Famora Play registration", () => {
   });
 
   it("registers the feature flag, notifications, activity and realtime topic", () => {
-    expect(FEATURE_KEYS_LIST).toContain("games");
+    expect(FEATURE_KEYS_LIST).toEqual(expect.arrayContaining(["games", "games.quizora", "games.chess", "games.uno"]));
     expect(NOTIFICATION_CATEGORIES.Games).toEqual([
       NOTIFICATION_TYPES.GAME_SESSION_INVITATION,
       NOTIFICATION_TYPES.GAME_SESSION_STARTED,
+      NOTIFICATION_TYPES.GAME_YOUR_TURN,
       NOTIFICATION_TYPES.GAME_RESULTS_READY,
     ]);
     expect(ACTIVITY_TYPES.QUIZ_CREATED).toBe("QUIZ_CREATED");

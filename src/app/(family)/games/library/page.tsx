@@ -43,7 +43,7 @@ export default async function LibraryPage({
   return (
     <div className="space-y-6">
       <PageHeader
-        eyebrow={<Link href="/games" className="hover:text-foreground">{t("Playroom")}</Link>}
+        eyebrow={<Link href="/games/quizora" className="hover:text-foreground">{t("Quizora")}</Link>}
         title={hostMode ? t("Choose a quiz to host") : t("Family quiz library")}
         description={
           hostMode

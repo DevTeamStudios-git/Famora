@@ -276,10 +276,10 @@ export type RecentGame = {
 };
 
 /** Completed family games, newest first, for the dashboard and history. */
-export async function listRecentGames(limit = 10): Promise<RecentGame[]> {
+export async function listRecentGames(limit = 10, before?: Date): Promise<RecentGame[]> {
   const access = await requireGameAccess("games.read");
   const sessions = await prisma.quizSession.findMany({
-    where: { familyId: access.familyId, state: "COMPLETED" },
+    where: { familyId: access.familyId, state: "COMPLETED", ...(before ? { completedAt: { lt: before } } : {}) },
     orderBy: { completedAt: "desc" },
     take: Math.min(Math.max(1, limit), 50),
     select: {

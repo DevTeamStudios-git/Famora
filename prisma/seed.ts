@@ -49,6 +49,9 @@ const FEATURE_KEYS = [
   "agenda",
   "games",
   "shared",
+  "games.quizora",
+  "games.chess",
+  "games.uno",
 ] as const;
 
 async function main() {

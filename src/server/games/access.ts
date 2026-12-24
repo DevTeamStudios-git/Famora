@@ -12,13 +12,14 @@ import { getAccessState, type AccessState } from "@/lib/auth/session";
 import { hasPermission } from "@/lib/authorization/authorization";
 import type { PermissionKey } from "@/lib/authorization/permissions";
 import { prisma } from "@/lib/prisma/client";
+import type { GameKey } from "@/lib/games/game-catalog";
 import { FEATURE_KEYS } from "@/lib/realtime/registry";
 import type { PublishIssue } from "@/lib/validation/games";
 
 export type GameAccess = Extract<AccessState, { status: "authorized" }>;
 
 /** Stable codes for failures an app shows its own screen for. */
-export type GameErrorReason = "LOCKED" | "FULL" | "STARTED" | "FINISHED" | "NOT_FOUND";
+export type GameErrorReason = "LOCKED" | "FULL" | "STARTED" | "FINISHED" | "NOT_FOUND" | "STALE";
 
 export type GameResult<T = void> =
   | { ok: true; data: T }
@@ -37,17 +38,42 @@ export class GameError extends Error {
 }
 
 export const GAMES_DISABLED = "Famora Play is turned off for your family.";
+export const GAME_OFF = "This game is turned off for your family.";
 export const NO_PERMISSION = "You don't have permission to do this.";
 
-export async function requireGameAccess(permission: PermissionKey): Promise<GameAccess> {
+const GAME_FEATURE = {
+  QUIZORA: FEATURE_KEYS.GAME_QUIZORA,
+  CHESS: FEATURE_KEYS.GAME_CHESS,
+  UNO: FEATURE_KEYS.GAME_UNO,
+} as const satisfies Record<GameKey, string>;
+
+/** A switch that was never saved counts as on. */
+async function featureOn(familyId: string, key: string): Promise<boolean> {
+  const flag = await prisma.familyFeature.findUnique({
+    where: { familyId_key: { familyId, key } },
+    select: { enabled: true },
+  });
+  return flag?.enabled !== false;
+}
+
+export function isGameEnabled(access: GameAccess, game: GameKey): Promise<boolean> {
+  return featureOn(access.familyId, GAME_FEATURE[game]);
+}
+
+/**
+ * Checks sign-in, membership, the Playroom switch, one game's own switch and
+ * the permission. Everything written before the hub belongs to Quizora, so
+ * that is the default; pass null for screens that belong to no single game.
+ */
+export async function requireGameAccess(
+  permission: PermissionKey,
+  game: GameKey | null = "QUIZORA",
+): Promise<GameAccess> {
   const access = await getAccessState();
   if (access.status !== "authorized")
     redirect(access.status === "unauthenticated" ? "/login" : "/access-denied");
-  const flag = await prisma.familyFeature.findUnique({
-    where: { familyId_key: { familyId: access.familyId, key: FEATURE_KEYS.GAMES } },
-    select: { enabled: true },
-  });
-  if (flag?.enabled === false) throw new GameError(GAMES_DISABLED);
+  if (!(await featureOn(access.familyId, FEATURE_KEYS.GAMES))) throw new GameError(GAMES_DISABLED);
+  if (game && !(await isGameEnabled(access, game))) throw new GameError(GAME_OFF);
   if (!hasPermission(access.membership, permission)) throw new GameError(NO_PERMISSION);
   return access;
 }
@@ -78,6 +104,7 @@ function isRedirect(error: unknown): boolean {
 export async function runGameAction<T>(
   body: () => Promise<T>,
   fallback = "Something went wrong. Please try again.",
+  log: (error: unknown) => void = (error) => console.error("[famora-play]", error),
 ): Promise<GameResult<T>> {
   try {
     return { ok: true, data: await body() };
@@ -92,7 +119,7 @@ export async function runGameAction<T>(
     if (isRedirect(error)) throw error;
     if (error instanceof ZodError)
       return { ok: false, error: error.issues[0]?.message ?? "Check what you entered." };
-    console.error("[famora-play]", error);
+    log(error);
     return { ok: false, error: fallback };
   }
 }

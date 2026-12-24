@@ -328,6 +328,7 @@ model Family {
   quizSessions      QuizSession[]
   sharedPosts       SharedPost[]
   sharedDrafts      SharedDraft[]
+  gameTables        GameTable[]
 
   @@map("families")
 }
@@ -418,6 +419,10 @@ model FamilyMember {
   sharedPostsDeleted      SharedPost[]            @relation("SharedPostDeleter")
   sharedAudiences         SharedPostAudience[]
   sharedDrafts            SharedDraft[]
+  gameTablesHosted        GameTable[]             @relation("GameTableHost")
+  gameSeats               GameSeat[]              @relation("GameSeatMember")
+  gameInvitations         GameInvitation[]        @relation("GameInvitationMember")
+  gameInvitationsSent     GameInvitation[]        @relation("GameInvitationSender")
 
   @@unique([familyId, userId])
   @@index([userId])
@@ -1959,4 +1964,179 @@ model SharedDraft {
   @@index([familyId, createdAt])
   @@index([memberId, createdAt])
   @@map("shared_drafts")
+}
+
+// ---------------------------------------------------------------------------
+// Playroom tables — turn-based games between family members (Chess, UNO)
+//
+// Shared by every table game; Quizora keeps its own tables above. Only the
+// server reads and writes these (RLS denies clients). `GameState` holds each
+// game's full state, including hidden cards, in a table of its own so that no
+// lobby, hub or history query can load it by accident.
+// ---------------------------------------------------------------------------
+
+enum TableGame {
+  CHESS
+  UNO
+
+  @@map("table_game")
+}
+
+enum GameTableStatus {
+  LOBBY
+  ACTIVE
+  FINISHED
+  CANCELLED
+
+  @@map("game_table_status")
+}
+
+enum GameSeatStatus {
+  SEATED
+  LEFT
+  REMOVED
+
+  @@map("game_seat_status")
+}
+
+enum GameSeatOutcome {
+  WIN
+  LOSS
+  DRAW
+
+  @@map("game_seat_outcome")
+}
+
+enum GameInvitationStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+
+  @@map("game_invitation_status")
+}
+
+model GameTable {
+  id              String          @id @default(uuid()) @db.Uuid
+  familyId        String          @db.Uuid
+  game            TableGame
+  // Six-character joining code, looked up within the family only.
+  code            String          @unique @db.VarChar(6)
+  hostMemberId    String?         @db.Uuid
+  status          GameTableStatus @default(LOBBY)
+  maxSeats        Int
+  // The game's own options, validated by its engine.
+  settings        Json
+  allowSpectators Boolean         @default(true)
+  // Goes up with every change to the game; a move names the one it was made on.
+  stateVersion    Int             @default(0)
+  moveCount       Int             @default(0)
+  // Seat numbers that may act now, for "your turn" lists.
+  turnSeats       Int[]
+  // When the current turn or clock runs out.
+  deadlineAt      DateTime?       @db.Timestamptz(6)
+  // How it ended: { reason, winners }. No hidden cards.
+  result          Json?
+  // One rematch per table, so two people asking for it share the new table.
+  rematchOfId     String?         @unique @db.Uuid
+  startedAt       DateTime?       @db.Timestamptz(6)
+  finishedAt      DateTime?       @db.Timestamptz(6)
+  createdAt       DateTime        @default(now()) @db.Timestamptz(6)
+  updatedAt       DateTime        @updatedAt @default(now()) @db.Timestamptz(6)
+
+  family      Family           @relation(fields: [familyId], references: [id], onDelete: Cascade)
+  host        FamilyMember?    @relation("GameTableHost", fields: [hostMemberId], references: [id], onDelete: SetNull)
+  rematchOf   GameTable?       @relation("GameTableRematch", fields: [rematchOfId], references: [id], onDelete: SetNull)
+  rematch     GameTable?       @relation("GameTableRematch")
+  seats       GameSeat[]
+  invitations GameInvitation[]
+  moves       GameMove[]
+  state       GameState?
+
+  @@index([familyId, status])
+  @@index([familyId, finishedAt])
+  @@index([hostMemberId])
+  @@map("game_tables")
+}
+
+model GameSeat {
+  id             String           @id @default(uuid()) @db.Uuid
+  tableId        String           @db.Uuid
+  memberId       String           @db.Uuid
+  // Null once someone leaves or is removed before the game starts.
+  seat           Int?
+  status         GameSeatStatus   @default(SEATED)
+  ready          Boolean          @default(false)
+  // Name and looks at the time of joining (never the internal role).
+  displayName    String           @db.VarChar(120)
+  avatarPath     String?
+  avatarConfig   Json?
+  score          Int              @default(0)
+  outcome        GameSeatOutcome?
+  missedTurns    Int              @default(0)
+  lastReaction   String?          @db.VarChar(20)
+  lastReactionAt DateTime?        @db.Timestamptz(6)
+  joinedAt       DateTime         @default(now()) @db.Timestamptz(6)
+  lastSeenAt     DateTime         @default(now()) @db.Timestamptz(6)
+
+  table  GameTable    @relation(fields: [tableId], references: [id], onDelete: Cascade)
+  member FamilyMember @relation("GameSeatMember", fields: [memberId], references: [id], onDelete: Cascade)
+
+  @@unique([tableId, memberId])
+  @@unique([tableId, seat])
+  @@index([memberId, status])
+  @@map("game_seats")
+}
+
+model GameInvitation {
+  id                String               @id @default(uuid()) @db.Uuid
+  tableId           String               @db.Uuid
+  memberId          String               @db.Uuid
+  invitedByMemberId String?              @db.Uuid
+  status            GameInvitationStatus @default(PENDING)
+  createdAt         DateTime             @default(now()) @db.Timestamptz(6)
+  answeredAt        DateTime?            @db.Timestamptz(6)
+
+  table     GameTable     @relation(fields: [tableId], references: [id], onDelete: Cascade)
+  member    FamilyMember  @relation("GameInvitationMember", fields: [memberId], references: [id], onDelete: Cascade)
+  invitedBy FamilyMember? @relation("GameInvitationSender", fields: [invitedByMemberId], references: [id], onDelete: SetNull)
+
+  @@unique([tableId, memberId])
+  @@index([memberId, status])
+  @@index([invitedByMemberId])
+  @@map("game_invitations")
+}
+
+// What everyone at the table may know about each step. A drawn card is
+// recorded as "drew a card", never as which one.
+model GameMove {
+  id        String   @id @default(uuid()) @db.Uuid
+  tableId   String   @db.Uuid
+  sequence  Int
+  // The table's stateVersion after this step.
+  version   Int
+  // Null for steps the server takes itself, such as a clock running out.
+  seat      Int?
+  // Chosen by the player's app, so that a retry is never played twice.
+  moveId    String?  @db.Uuid
+  type      String   @db.VarChar(40)
+  payload   Json
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+
+  table GameTable @relation(fields: [tableId], references: [id], onDelete: Cascade)
+
+  @@unique([tableId, sequence])
+  @@unique([tableId, moveId])
+  @@map("game_moves")
+}
+
+// SECRET: other players' cards and the deck order. Read only by
+// src/server/games/tables, which builds each viewer's own view from it.
+model GameState {
+  tableId   String   @id @db.Uuid
+  state     Json
+  updatedAt DateTime @updatedAt @default(now()) @db.Timestamptz(6)
+
+  table GameTable @relation(fields: [tableId], references: [id], onDelete: Cascade)
+
+  @@map("game_states")
 }

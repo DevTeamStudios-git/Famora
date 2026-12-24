@@ -31,6 +31,9 @@ test('notification links map to native routes without opening a web view',()=>{
  expect(routeForPath('/shared/deleted')).toEqual({name:'shared-deleted'});
  expect(routeForPath('/shared/abc-1')).toEqual({name:'shared-post',id:'abc-1'});
  expect(routeForPath('/shared/abc/other')).toBeNull();
+ expect(routeForPath('/games')).toEqual({name:'games'});
+ expect(routeForPath('/games/table/0f8fad5b-d9cb-469f-a165-70867728950e')).toEqual({name:'game-table',id:'0f8fad5b-d9cb-469f-a165-70867728950e'});
+ expect(routeForPath('/games/table/../admin')).toBeNull();
  expect(routeForPath('/unknown')).toBeNull();
 });
 test('events cover each day they touch, and end before midnight belongs to the day before',()=>{
