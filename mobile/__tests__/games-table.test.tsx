@@ -360,6 +360,22 @@ describe('Chess', () => {
     expect(view.root.findAll(node => node.props.testID === 'king-shard')).toHaveLength(0);
   });
 
+  test('taking the queen shows the capture and strikes lightning', async () => {
+    const moves = 'e2e4 d7d5 e4d5 d8d5 b1c3 a7a6'.split(' ');
+    const san = 'e4 d5 exd5 Qxd5 Nc3 a6'.split(' ');
+    const view = await open(game(chess({ moves, san, legal: ['c3d5'] })));
+    const shown = (id: string) => view.root.findAll(node => node.props.testID === id).length > 0;
+    expect(shown('capture-burst') || shown('queen-strike')).toBe(false);
+    mockGameAction.mockResolvedValue(
+      game(chess({ moves: [...moves, 'c3d5'], san: [...san, 'Nxd5'], legal: [] }), { stateVersion: 4 }),
+    );
+    await press(view, 'square-c3');
+    await press(view, 'square-d5');
+    expect(shown('capture-burst')).toBe(true);
+    expect(shown('queen-strike')).toBe(true);
+    expect(label(view, 'd5')).toBe('d5, White knight');
+  });
+
   test("the other player's draw offer can be accepted", async () => {
     const view = await open(game(chess({ offer: { kind: 'DRAW', seat: 1 } })));
     expect(texts(view)).toContain('Ben offers a draw.');

@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AccessibilityInfo, Pressable, ScrollView, Share, View } from 'react-native';
 import { AppText, Button, IconButton } from '../../components';
 import {
+  captureOf,
   describeMove,
   kingSquare,
   lead,
@@ -61,6 +62,17 @@ function Loaded({ table, chess }: { table: TableControls; chess: ChessView }) {
     live && view.status === 'FINISHED' && view.result?.reason === 'CHECKMATE' ? checkedKing : null;
   const bottom: Side = (mine === 'b') !== flipped ? 'b' : 'w';
   const top: Side = bottom === 'w' ? 'b' : 'w';
+  // Only a move made while this screen is open gets a capture effect, never
+  // one that was already there or that someone is looking back at.
+  const [seen, setSeen] = useState(moves.length);
+  if (moves.length < seen) setSeen(moves.length);
+  const taken = live && shown > seen ? captureOf(positions[shown - 1], moves[shown - 1]) : null;
+  const captured = taken && { ...taken, ply: shown };
+  const strike = captured?.piece.kind === 'q' && mine !== null && captured.piece.side !== mine;
+  const look = (to: number | null) => {
+    setSeen(moves.length);
+    setPly(to);
+  };
   // Stable, so the board is not rebuilt on every tick.
   const legal = useMemo(() => (active && live && !waiting && !busy ? chess.legal : []), [active, live, waiting, busy, chess.legal]);
 
@@ -68,13 +80,14 @@ function Loaded({ table, chess }: { table: TableControls; chess: ChessView }) {
   const said = useRef(count);
   useEffect(() => {
     if (count > said.current) {
-      playCue(chessCue(chess.san[count - 1]));
+      const queen = captureOf(positions[count - 1], chess.moves[count - 1])?.piece;
+      playCue(chessCue(chess.san[count - 1], queen?.kind === 'q' && mine !== null && queen.side !== mine));
       AccessibilityInfo.announceForAccessibility(
         describeMove(positions[count - 1], chess.moves[count - 1], chess.san[count - 1], t),
       );
     }
     said.current = count;
-  }, [count, chess.moves, chess.san, positions]);
+  }, [count, chess.moves, chess.san, positions, mine]);
 
   const send = (move: ChessMove) => void table.play(move);
   const move = async (uci: string) => {
@@ -119,7 +132,7 @@ function Loaded({ table, chess }: { table: TableControls; chess: ChessView }) {
 
   return (
     <View style={{ flexDirection: wide ? 'row' : 'column', gap: space.lg }}>
-      <View style={[{ gap: space.sm }, wide ? { flex: 1.3 } : null]}>
+      <View style={[{ gap: space.sm, zIndex: strike ? 10 : undefined }, wide ? { flex: 1.3 } : null]}>
         {strip(top)}
         <ChessBoard
           board={position.board}
@@ -128,6 +141,8 @@ function Loaded({ table, chess }: { table: TableControls; chess: ChessView }) {
           lastMove={shown ? moves[shown - 1] : null}
           checked={checked}
           checkmated={checkmated}
+          captured={captured}
+          strike={strike}
           onMove={uci => void move(uci)}
         />
         {strip(bottom)}
@@ -223,7 +238,7 @@ function Loaded({ table, chess }: { table: TableControls; chess: ChessView }) {
                       accessibilityRole="button"
                       accessibilityLabel={describeMove(positions[index], moves[index], chess.san[index] ?? '', t)}
                       accessibilityState={{ selected: index === shown - 1 }}
-                      onPress={() => setPly(index + 1 === moves.length ? null : index + 1)}
+                      onPress={() => look(index + 1 === moves.length ? null : index + 1)}
                       style={{
                         flex: 1,
                         minHeight: TARGET,
@@ -243,10 +258,10 @@ function Loaded({ table, chess }: { table: TableControls; chess: ChessView }) {
             ))}
           </ScrollView>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', borderTopWidth: 1, borderColor: c.line }}>
-            <IconButton icon="chevron-first" label={t('First position')} disabled={!shown} onPress={() => setPly(0)} />
-            <IconButton icon="chevron-left" label={t('Previous move')} disabled={!shown} onPress={() => setPly(shown - 1)} />
-            <IconButton icon="chevron-right" label={t('Next move')} disabled={live} onPress={() => setPly(shown + 1)} />
-            <IconButton icon="chevron-last" label={t('Latest position')} disabled={live} onPress={() => setPly(null)} />
+            <IconButton icon="chevron-first" label={t('First position')} disabled={!shown} onPress={() => look(0)} />
+            <IconButton icon="chevron-left" label={t('Previous move')} disabled={!shown} onPress={() => look(shown - 1)} />
+            <IconButton icon="chevron-right" label={t('Next move')} disabled={live} onPress={() => look(shown + 1)} />
+            <IconButton icon="chevron-last" label={t('Latest position')} disabled={live} onPress={() => look(null)} />
           </View>
         </View>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }}>

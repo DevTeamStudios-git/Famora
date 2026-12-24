@@ -2,18 +2,20 @@
 
 import { useRef, useState, type CSSProperties } from "react";
 
+import { CaptureBurst } from "@/components/games/chess/effects";
 import { ChessPiece } from "@/components/games/chess/piece";
 import {
   BOARD_COLORS,
-  KING_SHARDS,
-  KING_SHARD_SHAPES,
-  PIECE_COLORS,
+  KING_ROCK_BOX,
+  KING_RUBBLE,
+  RUBBLE_COLORS,
   PIECE_NAMES,
   PROMOTIONS,
   isDark,
   squareIndex,
   squareName,
   type Board,
+  type Capture,
   type Piece,
   type Side,
 } from "@/lib/games/chess";
@@ -34,6 +36,7 @@ export function ChessBoard({
   lastMove,
   checked,
   checkmated,
+  captured = null,
   onMove,
 }: {
   board: Board;
@@ -45,6 +48,8 @@ export function ChessBoard({
   checked: string | null;
   /** The square of a king checkmated on the latest move, which then bursts. */
   checkmated: string | null;
+  /** The piece just taken, for its effect, and the move that took it. */
+  captured?: (Capture & { ply: number }) | null;
   onMove: (uci: string) => void;
 }) {
   const t = useT();
@@ -139,6 +144,7 @@ export function ChessBoard({
           const target = targets.has(name);
           const last = lastMove?.slice(0, 2) === name || lastMove?.slice(2, 4) === name;
           const mate = piece?.kind === "k" && name === checkmated;
+          const lands = captured && lastMove?.slice(2, 4) === name;
           const check = piece?.kind === "k" && name === checked && !mate;
           const words = [
             name,
@@ -161,28 +167,31 @@ export function ChessBoard({
                 "relative flex items-center justify-center outline-none focus-visible:z-10 focus-visible:ring-4 focus-visible:ring-inset focus-visible:ring-[#2f5fbd]",
                 movable.has(name) ? "touch-none cursor-grab" : "touch-manipulation",
                 target && "cursor-pointer",
-                mate && "z-20",
+                (mate || captured?.square === name) && "z-20",
               )}
             >
               {last ? <span className="absolute inset-0 bg-[#e7b65a]/60" aria-hidden /> : null}
               {name === from ? <span className="absolute inset-0 border-[3px] border-[#1f2b3d] bg-[#e7b65a]/50" aria-hidden /> : null}
-              {name === checked ? <span className="absolute inset-0 border-4 border-[#b3261e] bg-[#b3261e]/35" aria-hidden /> : null}
+              {name === checked ? <span className={cn("absolute inset-0 border-4 border-[#b3261e] bg-[#b3261e]/35", mate && "chess-mate-mark")} aria-hidden /> : null}
               {at % 8 === 0 ? <span className="absolute left-0.5 top-0 text-[10px] font-semibold sm:text-xs" aria-hidden>{name[1]}</span> : null}
               {at >= 56 ? <span className="absolute bottom-0 right-0.5 text-[10px] font-semibold sm:text-xs" aria-hidden>{name[0]}</span> : null}
               {piece ? (
                 <>
                   <ChessPiece
+                    key={lands ? captured.ply : "still"}
                     piece={piece}
                     className={cn(
                       "relative h-[88%] w-[88%]",
                       drag?.from === name && "opacity-30",
+                      lands && "chess-lands",
                       check && "chess-king-tremble",
                       mate && "chess-king-burst",
                     )}
                   />
-                  {mate ? <KingShards piece={piece} /> : null}
+                  {mate ? <KingRubble piece={piece} /> : null}
                 </>
               ) : null}
+              {captured?.square === name ? <CaptureBurst key={`taken-${captured.ply}`} side={captured.piece.side} /> : null}
               {target ? (
                 <span
                   aria-hidden
@@ -237,33 +246,31 @@ export function ChessBoard({
   );
 }
 
-/** The checkmated king's chips, flying out of its square. */
-function KingShards({ piece }: { piece: Piece }) {
-  const { fill, line } = PIECE_COLORS[piece.side];
+/** The checkmated king's rubble: it flies out, then settles on the square. */
+function KingRubble({ piece }: { piece: Piece }) {
+  const { rock, dark } = RUBBLE_COLORS[piece.side];
+  const half = KING_ROCK_BOX / 2;
   return (
-    <span aria-hidden className="pointer-events-none absolute inset-0 z-10 overflow-visible">
-      {KING_SHARDS.map((shard, index) => (
+    <span aria-hidden className="chess-rubble pointer-events-none absolute inset-0 z-10">
+      {KING_RUBBLE.map((part, index) => (
         <span
           key={index}
-          className="chess-shard absolute inset-0 block"
+          className="chess-shard absolute size-1/2"
           style={
             {
-              "--shard-x": `${(shard.dx * 100).toFixed(1)}%`,
-              "--shard-y": `${(shard.dy * 100).toFixed(1)}%`,
-              "--shard-turn": `${shard.turn}deg`,
-              "--shard-delay": `${Math.round(shard.delay * 950)}ms`,
+              left: `${(25 + part.x * 100).toFixed(1)}%`,
+              top: `${(25 + part.y * 100).toFixed(1)}%`,
+              // The box is half a square, so shares of the square count double.
+              "--shard-x": `${(part.x * 200).toFixed(1)}%`,
+              "--shard-y": `${(part.y * 200).toFixed(1)}%`,
+              "--shard-turn": `${part.turn}deg`,
+              "--shard-delay": `${Math.round(part.delay * 800)}ms`,
             } as CSSProperties
           }
         >
-          <svg viewBox="0 0 64 64" className="absolute inset-0 h-full w-full overflow-visible">
-            <polygon
-              points={KING_SHARD_SHAPES[shard.shape]}
-              transform={`translate(${32 + shard.ox * 64} ${32 + shard.oy * 64}) rotate(${shard.tilt}) scale(${shard.scale})`}
-              fill={shard.invert ? line : fill}
-              stroke={shard.invert ? fill : line}
-              strokeWidth={1.8}
-              strokeLinejoin="round"
-            />
+          <svg viewBox={`${-half} ${-half} ${KING_ROCK_BOX} ${KING_ROCK_BOX}`} className="block h-full w-full overflow-visible" strokeWidth={1} strokeLinejoin="round">
+            <polygon points={part.rock} fill={rock} stroke={rock} />
+            {part.dark.map((points) => <polygon key={points} points={points} fill={dark} stroke={dark} />)}
           </svg>
         </span>
       ))}

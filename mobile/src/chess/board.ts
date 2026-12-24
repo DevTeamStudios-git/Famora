@@ -63,6 +63,17 @@ export function applyMove(position: Position, uci: string): Position {
   return { board, taken };
 }
 
+/** The piece a move took and the square it stood on, or null. */
+export type Capture = { square: string; piece: Piece };
+export function captureOf(before: Position, uci: string): Capture | null {
+  const [from, to] = [squareIndex(uci.slice(0, 2)), squareIndex(uci.slice(2, 4))];
+  // En passant takes a pawn that stands beside the start square.
+  const passed = before.board[from]?.kind === "p" && from % 8 !== to % 8 && !before.board[to];
+  const at = passed ? Math.floor(from / 8) * 8 + (to % 8) : to;
+  const piece = before.board[at];
+  return piece ? { square: squareName(at), piece } : null;
+}
+
 /** The position before the first move and after each one. */
 export function positionsOf(moves: readonly string[]): Position[] {
   const all = [START];

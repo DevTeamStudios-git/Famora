@@ -4,15 +4,16 @@ import Svg, { Polygon } from 'react-native-svg';
 import { AppText, Button } from '../../components';
 import {
   BOARD_COLORS,
-  KING_SHARDS,
-  KING_SHARD_SHAPES,
-  PIECE_COLORS,
+  KING_ROCK_BOX,
+  KING_RUBBLE,
+  RUBBLE_COLORS,
   PIECE_NAMES,
   PROMOTIONS,
   isDark,
   squareIndex,
   squareName,
   type Board,
+  type Capture,
   type Piece,
   type Side,
 } from '../../chess';
@@ -20,6 +21,7 @@ import { t } from '../../i18n';
 import { radius, space } from '../../theme';
 import { usePlay, useReducedMotion } from '../theme';
 import { ChessPiece } from './ChessPiece';
+import { CaptureBurst, Landing, QueenStrike } from './effects';
 
 const DRAG_START_PX = 5;
 /** Largest board, for tablets. */
@@ -46,6 +48,8 @@ export function ChessBoard({
   lastMove,
   checked,
   checkmated,
+  captured = null,
+  strike = false,
   onMove,
 }: {
   board: Board;
@@ -57,6 +61,10 @@ export function ChessBoard({
   checked: string | null;
   /** The square of a king checkmated on the latest move, which then bursts. */
   checkmated: string | null;
+  /** The piece just taken, for its effect, and the move that took it. */
+  captured?: (Capture & { ply: number }) | null;
+  /** Lightning strikes that square: this player took the queen. */
+  strike?: boolean;
   onMove: (uci: string) => void;
 }) {
   const play = usePlay();
@@ -140,6 +148,9 @@ export function ChessBoard({
 
   const mover = legal.length ? board[squareIndex(legal[0].slice(0, 2))]?.side : undefined;
   const lifted = dragging ? board[squareIndex(dragging)] : null;
+  const effect = reduceMotion === false && cell ? captured : null;
+  const takenAt = effect ? order.indexOf(squareIndex(effect.square)) : 0;
+  const [takenX, takenY] = [(takenAt % 8) * cell, Math.floor(takenAt / 8) * cell];
   const liftedAt = dragging ? order.indexOf(squareIndex(dragging)) : 0;
   const fill = { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 } as const;
 
@@ -147,7 +158,7 @@ export function ChessBoard({
     <View
       testID="chess-board"
       onLayout={event => setWidth(Math.floor(Math.min(event.nativeEvent.layout.width, MAX_BOARD) / 8) * 8)}
-      style={{ width: '100%', alignItems: 'center' }}
+      style={{ width: '100%', alignItems: 'center', zIndex: strike ? 10 : undefined }}
     >
       <View
         ref={grid}
@@ -191,7 +202,7 @@ export function ChessBoard({
                   {name === from ? (
                     <View style={[fill, { borderWidth: 3, borderColor: '#1f2b3d', backgroundColor: '#e7b65a80' }]} />
                   ) : null}
-                  {name === checked ? (
+                  {name === checked && !(mate && reduceMotion === false) ? (
                     <View style={[fill, { borderWidth: 4, borderColor: '#b3261e', backgroundColor: '#b3261e59' }]} />
                   ) : null}
                   {at % 8 === 0 ? <Coordinate text={name[1]} color={ink} style={{ left: 2, top: 0 }} /> : null}
@@ -201,6 +212,10 @@ export function ChessBoard({
                       <ExplodingKing piece={piece} size={cell * 0.88} cell={cell} reduceMotion={reduceMotion} />
                     ) : check && reduceMotion === false ? (
                       <TremblingKing piece={piece} size={cell * 0.88} dimmed={dragging === name} />
+                    ) : effect && lastMove?.slice(2, 4) === name ? (
+                      <Landing key={effect.ply}>
+                        <ChessPiece piece={piece} size={cell * 0.88} />
+                      </Landing>
                     ) : (
                       <View style={{ opacity: dragging === name ? 0.3 : 1 }}>
                         <ChessPiece piece={piece} size={cell * 0.88} />
@@ -233,6 +248,12 @@ export function ChessBoard({
               );
             })
           : null}
+        {effect ? (
+          <CaptureBurst key={`taken-${effect.ply}`} side={effect.piece.side} cell={cell} left={takenX} top={takenY} />
+        ) : null}
+        {effect && strike ? (
+          <QueenStrike key={`strike-${effect.ply}`} x={takenX + cell / 2} y={takenY + cell / 2} cell={cell} />
+        ) : null}
         {lifted ? (
           <Animated.View
             pointerEvents="none"
@@ -332,7 +353,7 @@ function TremblingKing({ piece, size, dimmed }: { piece: Piece; size: number; di
   );
 }
 
-/** A checkmated king: it swells and vanishes as its chips fly out. */
+/** A checkmated king: it bursts into rocks that settle on its square. */
 function ExplodingKing({
   piece,
   size,
@@ -345,31 +366,23 @@ function ExplodingKing({
   reduceMotion: boolean | null;
 }) {
   const progress = useRef(new Animated.Value(0)).current;
-  const [done, setDone] = useState(false);
   const bursting = reduceMotion === false;
   useEffect(() => {
     if (!bursting) return;
     const animation = Animated.timing(progress, {
       toValue: 1,
-      duration: 950,
-      easing: Easing.out(Easing.quad),
+      duration: 850,
+      easing: Easing.linear,
       useNativeDriver: true,
     });
-    animation.start(({ finished }) => {
-      if (finished) setDone(true);
-    });
+    animation.start();
     return () => animation.stop();
   }, [bursting, progress]);
-  if (done) return null;
-  const colors = PIECE_COLORS[piece.side];
-  const kingOpacity = progress.interpolate({
-    inputRange: [0, 0.18, 0.32],
-    outputRange: [1, 1, 0],
-    extrapolate: 'clamp',
-  });
-  const kingScale = progress.interpolate({ inputRange: [0, 0.32], outputRange: [1, 1.32], extrapolate: 'clamp' });
-  const kingTurn = progress.interpolate({ inputRange: [0, 0.32], outputRange: ['0deg', '4deg'], extrapolate: 'clamp' });
-  const shardSize = cell * 0.22;
+  const { rock, dark } = RUBBLE_COLORS[piece.side];
+  const box = cell / 2;
+  const half = KING_ROCK_BOX / 2;
+  const king = (outputRange: number[]) =>
+    progress.interpolate({ inputRange: [0, 0.18, 0.24], outputRange, extrapolate: 'clamp' });
   return (
     <View
       testID="king-explodes"
@@ -378,67 +391,50 @@ function ExplodingKing({
       importantForAccessibility="no-hide-descendants"
       style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center' }]}
     >
-      <Animated.View style={{ opacity: kingOpacity, transform: [{ scale: kingScale }, { rotate: kingTurn }] }}>
+      <Animated.View
+        style={{ opacity: king([1, 1, 0]), transform: [{ scaleX: king([1, 1.12, 1.16]) }, { scaleY: king([1, 0.94, 0.8]) }] }}
+      >
         <ChessPiece piece={piece} size={size} />
       </Animated.View>
       {bursting
-        ? KING_SHARDS.map((shard, index) => {
-            const local = progress.interpolate({
-              inputRange: [shard.delay, 1],
-              outputRange: [0, 1],
-              extrapolate: 'clamp',
-            });
+        ? KING_RUBBLE.map((part, index) => {
+            // Out from the middle, a little too far, then down to rest.
+            const from = 0.17 + part.delay;
+            const at = (outputRange: number[] | string[]) =>
+              progress.interpolate({
+                inputRange: [from, from + 0.2, from + 0.42, from + 0.74],
+                outputRange: outputRange as number[],
+                extrapolate: 'clamp',
+              });
+            const [x, y] = [part.x * cell, part.y * cell];
             return (
               <Animated.View
                 key={index}
                 testID="king-shard"
                 style={{
                   position: 'absolute',
-                  left: (cell - shardSize) / 2,
-                  top: (cell - shardSize) / 2,
-                  width: shardSize,
-                  height: shardSize,
-                  opacity: local.interpolate({
-                    inputRange: [0, 0.08, 0.62, 1],
-                    outputRange: [0, 1, 1, 0],
+                  left: (cell - box) / 2 + x,
+                  top: (cell - box) / 2 + y,
+                  width: box,
+                  height: box,
+                  opacity: progress.interpolate({
+                    inputRange: [from, from + 0.07],
+                    outputRange: [0, 1],
                     extrapolate: 'clamp',
                   }),
                   transform: [
-                    {
-                      translateX: local.interpolate({
-                        inputRange: [0, 1],
-                        outputRange: [shard.ox * cell, shard.dx * cell],
-                      }),
-                    },
-                    {
-                      translateY: local.interpolate({
-                        inputRange: [0, 1],
-                        outputRange: [shard.oy * cell, shard.dy * cell],
-                      }),
-                    },
-                    {
-                      rotate: local.interpolate({
-                        inputRange: [0, 1],
-                        outputRange: [`${shard.tilt}deg`, `${shard.tilt + shard.turn}deg`],
-                      }),
-                    },
-                    {
-                      scale: local.interpolate({
-                        inputRange: [0, 0.14, 1],
-                        outputRange: [0.4, shard.scale, shard.scale * 0.65],
-                      }),
-                    },
+                    { translateX: at([-x, x * 0.35, x * 0.6, 0]) },
+                    { translateY: at([-y, y * 0.35 - box * 0.12, y * 0.6 - box * 0.14, 0]) },
+                    { rotate: at([-1, -0.35, -0.15, 0].map(share => `${part.turn * share}deg`)) },
+                    { scale: at([0.4, 1, 1.06, 1]) },
                   ],
                 }}
               >
-                <Svg viewBox="-6 -6 12 12" width={shardSize} height={shardSize}>
-                  <Polygon
-                    points={KING_SHARD_SHAPES[shard.shape]}
-                    fill={shard.invert ? colors.line : colors.fill}
-                    stroke={shard.invert ? colors.fill : colors.line}
-                    strokeWidth={1.1}
-                    strokeLinejoin="round"
-                  />
+                <Svg viewBox={`${-half} ${-half} ${KING_ROCK_BOX} ${KING_ROCK_BOX}`} width={box} height={box}>
+                  <Polygon points={part.rock} fill={rock} stroke={rock} strokeWidth={1} strokeLinejoin="round" />
+                  {part.dark.map(points => (
+                    <Polygon key={points} points={points} fill={dark} stroke={dark} strokeWidth={1} strokeLinejoin="round" />
+                  ))}
                 </Svg>
               </Animated.View>
             );

@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronFirst, ChevronLast, ChevronLeft, ChevronRight, Download, FlipVertical2, Handshake, Undo2, Volume2, VolumeX, WifiOff } from "lucide-react";
 
 import { ChessBoard } from "@/components/games/chess/chess-board";
+import { QueenStrike } from "@/components/games/chess/effects";
 import { ChessPiece } from "@/components/games/chess/piece";
 import { playCue, unlockAudio } from "@/components/games/live/sounds";
 import { LiveAnnouncer, PlayerAvatar } from "@/components/games/live/ui";
@@ -13,7 +14,7 @@ import type { TableControls } from "@/components/games/table/use-table";
 import { useTableSound } from "@/components/games/table/use-sound";
 import { Button } from "@/components/ui/button";
 import type { AvatarConfig } from "@/lib/games/avatar";
-import { describeMove, kingSquare, lead, positionsOf, squareName, timeControl, timeLeftText, toPgn, type ChessMove, type ChessView, type Position, type Side } from "@/lib/games/chess";
+import { captureOf, describeMove, kingSquare, lead, positionsOf, squareName, timeControl, timeLeftText, toPgn, type ChessMove, type ChessView, type Position, type Side } from "@/lib/games/chess";
 import { chessCue } from "@/lib/games/table";
 import { useT } from "@/lib/i18n/client";
 import { cn } from "@/lib/utils";
@@ -52,17 +53,30 @@ function Loaded({ table, chess }: { table: TableControls; chess: ChessView }) {
   const bottom: Side = (mine === "b") !== flipped ? "b" : "w";
   const top: Side = bottom === "w" ? "b" : "w";
 
+  // Only a move made while this screen is open gets a capture effect, never
+  // one that was already there or that someone is looking back at.
+  const [seen, setSeen] = useState(moves.length);
+  if (moves.length < seen) setSeen(moves.length);
+  const taken = live && shown > seen ? captureOf(positions[shown - 1], moves[shown - 1]) : null;
+  const captured = taken && { ...taken, ply: shown };
+  const strike = captured?.piece.kind === "q" && mine !== null && captured.piece.side !== mine;
+  const look = (to: number | null) => {
+    setSeen(moves.length);
+    setPly(to);
+  };
+
   // A sound for each new move, and a short buzz when it becomes your turn.
   const count = chess.moves.length;
   const heard = useRef(count);
   useEffect(() => {
     if (count > heard.current) {
       const san = chess.san[count - 1];
-      playCue(chessCue(san), sound);
+      const queen = captureOf(positions[count - 1], chess.moves[count - 1])?.piece;
+      playCue(chessCue(san, queen?.kind === "q" && mine !== null && queen.side !== mine), sound);
       if (active && mine === toMove) navigator.vibrate?.(30);
     }
     heard.current = count;
-  }, [count, chess.san, sound, active, mine, toMove]);
+  }, [count, chess.san, chess.moves, positions, sound, active, mine, toMove]);
   useEffect(() => {
     // Scroll the list only, never the page.
     const row = list.current?.querySelector<HTMLElement>("[aria-current]");
@@ -107,6 +121,7 @@ function Loaded({ table, chess }: { table: TableControls; chess: ChessView }) {
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,min(100%,calc(100dvh-250px)))_minmax(260px,1fr)] lg:items-start">
       <LiveAnnouncer message={said} />
+      {strike ? <QueenStrike key={captured.ply} square={captured.square} /> : null}
       <div className="mx-auto w-full max-w-[640px] space-y-2 lg:max-w-none">
         {strip(top)}
         <ChessBoard
@@ -116,6 +131,7 @@ function Loaded({ table, chess }: { table: TableControls; chess: ChessView }) {
           lastMove={shown ? moves[shown - 1] : null}
           checked={checked}
           checkmated={checkmated}
+          captured={captured}
           onMove={(uci) => void move(uci)}
         />
         {strip(bottom)}
@@ -165,7 +181,7 @@ function Loaded({ table, chess }: { table: TableControls; chess: ChessView }) {
                   type="button"
                   aria-current={index === shown - 1 ? "step" : undefined}
                   aria-label={describeMove(positions[index], uci, chess.san[index] ?? "", t)}
-                  onClick={() => setPly(index + 1 === moves.length ? null : index + 1)}
+                  onClick={() => look(index + 1 === moves.length ? null : index + 1)}
                   className={cn("h-12 rounded-lg px-2 text-left hover:bg-muted", index === shown - 1 && "bg-[var(--play-teal-soft)] font-semibold")}
                 >
                   {chess.san[index] ?? "…"}
@@ -174,10 +190,10 @@ function Loaded({ table, chess }: { table: TableControls; chess: ChessView }) {
             ))}
           </ol>
           <div className="flex justify-between border-t border-border p-1">
-            <Button variant="ghost" className={tool} aria-label={t("First position")} disabled={!shown} onClick={() => setPly(0)}><ChevronFirst aria-hidden /></Button>
-            <Button variant="ghost" className={tool} aria-label={t("Previous move")} disabled={!shown} onClick={() => setPly(shown - 1)}><ChevronLeft aria-hidden /></Button>
-            <Button variant="ghost" className={tool} aria-label={t("Next move")} disabled={live} onClick={() => setPly(shown + 1)}><ChevronRight aria-hidden /></Button>
-            <Button variant="ghost" className={tool} aria-label={t("Latest position")} disabled={live} onClick={() => setPly(null)}><ChevronLast aria-hidden /></Button>
+            <Button variant="ghost" className={tool} aria-label={t("First position")} disabled={!shown} onClick={() => look(0)}><ChevronFirst aria-hidden /></Button>
+            <Button variant="ghost" className={tool} aria-label={t("Previous move")} disabled={!shown} onClick={() => look(shown - 1)}><ChevronLeft aria-hidden /></Button>
+            <Button variant="ghost" className={tool} aria-label={t("Next move")} disabled={live} onClick={() => look(shown + 1)}><ChevronRight aria-hidden /></Button>
+            <Button variant="ghost" className={tool} aria-label={t("Latest position")} disabled={live} onClick={() => look(null)}><ChevronLast aria-hidden /></Button>
           </div>
         </section>
         <div className="flex flex-wrap gap-1">
