@@ -3034,6 +3034,7 @@
   "Could not save your status. Please try again.": "Impossibile salvare il tuo stato. Riprova.",
   "Your status": "Il tuo stato",
   "Your family sees it next to your name.": "La tua famiglia lo vede accanto al tuo nome.",
+  "Other members always see you as offline. Only Hidden Admins can see this status.": "Gli altri membri ti vedono sempre offline. Solo gli amministratori nascosti possono vedere questo stato.",
   "Other members always see you as offline. Only you can see this status.": "Gli altri membri ti vedono sempre offline. Solo tu puoi vedere questo stato.",
   "Availability": "Disponibilità",
   "Change emoji {emoji}": "Cambia l'emoji {emoji}",
