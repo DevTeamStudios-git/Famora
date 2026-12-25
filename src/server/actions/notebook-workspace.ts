@@ -5,10 +5,11 @@ import { visibleMemberFilter } from "@/lib/authorization/roles";
 import { prisma } from "@/lib/prisma/client";
 import { Prisma } from "@/generated/prisma/client";
 import { notebookScopeSchema, type NotebookScope } from "@/lib/notebook";
-import { EMPTY_NOTE, type NoteRole } from "@/lib/notes/records";
+import { commentTextSchema, type CommentText } from "@/lib/notes/organise";
+import { EMPTY_NOTE, NOTE_LIMITS, type NoteRole } from "@/lib/notes/records";
 import { SEALED_CHARS, sealedSchema, type Sealed } from "@/lib/notes/seal";
 import { notebookAccess, notebookInclude, notePermissions, pageWhere } from "@/server/notebook-access";
-import { lockPage } from "@/server/notes/sync";
+import { lockPage, touchPage } from "@/server/notes/sync";
 
 type Result<T> = { data: T; error?: undefined } | { error: string; data?: undefined };
 const NOT_FOUND = "This note is no longer available.";
@@ -55,10 +56,12 @@ export async function getNoteHistory(scope: NotebookScope, id: string) {
     const page = await prisma.notebookPage.findFirst({ where: { id: z.uuid().parse(id), ...pageWhere(scope, access) }, include: notebookInclude });
     // Members who only read the family notebook could always see its history.
     if (!page || !(scope === "family" || notePermissions(page, access).canEdit)) throw new Refused(NOT_FOUND);
-    const versions = await prisma.notebookPageVersion.findMany({ where: { pageId: page.id }, orderBy: { createdAt: "desc" }, take: 50, select: { id: true, content: true, sealed: true, createdAt: true } });
+    const versions = await prisma.notebookPageVersion.findMany({ where: { pageId: page.id }, orderBy: { createdAt: "desc" }, take: 50, select: { id: true, content: true, sealed: true, createdAt: true, title: true, name: true, editorMemberId: true } });
+    const editors = await prisma.familyMember.findMany({ where: { id: { in: versions.map((version) => version.editorMemberId) }, familyId: access.familyId, ...visibleMemberFilter(access.internalRole) }, select: { id: true, user: { select: { preferredName: true, displayName: true } } } });
+    const names = new Map(editors.map((member) => [member.id, member.user.preferredName || member.user.displayName]));
     let room = 3_500_000;
     return versions
-      .map(({ sealed, content, ...version }) => ({ id: version.id, createdAt: version.createdAt.toISOString(), content: sealed ? null : (content as unknown), sealed: sealed as Sealed | null }))
+      .map(({ sealed, content, ...version }) => ({ id: version.id, title: version.title, name: version.name, by: names.get(version.editorMemberId) ?? "", createdAt: version.createdAt.toISOString(), content: sealed ? null : (content as unknown), sealed: sealed as Sealed | null }))
       .filter((version, index) => (room -= JSON.stringify(version).length) > 0 || index === 0);
   });
 }
@@ -73,9 +76,9 @@ async function ownPage(id: string) {
 export async function readableVersions(id: string) {
   return answer(async () => {
     const pageId = await ownPage(id);
-    const versions = await prisma.notebookPageVersion.findMany({ where: { pageId, sealed: { equals: Prisma.DbNull } }, orderBy: { createdAt: "desc" }, take: 20, select: { id: true, content: true } });
+    const versions = await prisma.notebookPageVersion.findMany({ where: { pageId, sealed: { equals: Prisma.DbNull } }, orderBy: { createdAt: "desc" }, take: 20, select: { id: true, content: true, title: true } });
     let room = 1_500_000;
-    return versions.filter((version, index) => (room -= JSON.stringify(version.content).length) > 0 || index === 0).map(({ id: versionId, content }) => ({ id: versionId, content: content as unknown }));
+    return versions.filter((version, index) => (room -= JSON.stringify(version.content).length) > 0 || index === 0).map(({ id: versionId, content, title }) => ({ id: versionId, title, content: content as unknown }));
   });
 }
 const sealSchema = z.array(z.strictObject({ id: z.uuid(), sealed: sealedSchema })).min(1).max(20)
@@ -86,7 +89,29 @@ export async function sealVersions(id: string, raw: { id: string; sealed: Sealed
     const pageId = await ownPage(id);
     const versions = sealSchema.parse(raw);
     await prisma.$transaction(versions.map((version) =>
-      prisma.notebookPageVersion.updateMany({ where: { id: version.id, pageId, sealed: { equals: Prisma.DbNull } }, data: { sealed: version.sealed, content: EMPTY_NOTE as Prisma.InputJsonValue } })));
+      prisma.notebookPageVersion.updateMany({ where: { id: version.id, pageId, sealed: { equals: Prisma.DbNull } }, data: { sealed: version.sealed, content: EMPTY_NOTE as Prisma.InputJsonValue, title: null, name: null } })));
     return true;
+  });
+}
+
+const commentsSchema = z.array(z.strictObject({ id: z.uuid(), sealed: sealedSchema.nullable(), text: commentTextSchema.nullable() }).refine((comment) => (comment.text === null) !== (comment.sealed === null))).max(NOTE_LIMITS.commentsPerNote);
+/** Puts encrypted comments in the place of readable ones, or the other way round. */
+export async function replaceComments(id: string, raw: { id: string; sealed: Sealed | null; text: CommentText | null }[]) {
+  return answer(async () => {
+    const pageId = await ownPage(id);
+    const comments = commentsSchema.parse(raw);
+    await prisma.$transaction(async (tx) => {
+      for (const { id: commentId, sealed, text } of comments)
+        await tx.notebookComment.updateMany({ where: { id: commentId, pageId }, data: { sealed: sealed ?? Prisma.DbNull, text: text ?? Prisma.DbNull } });
+      await touchPage(tx, pageId);
+    });
+    return true;
+  });
+}
+/** The pictures of a note, to encrypt or decrypt every one of them. */
+export async function listMedia(id: string) {
+  return answer(async () => {
+    const pageId = await ownPage(id);
+    return (await prisma.notebookMedia.findMany({ where: { pageId }, select: { id: true, lock: true } })).map((media) => ({ id: media.id, locked: media.lock !== null }));
   });
 }

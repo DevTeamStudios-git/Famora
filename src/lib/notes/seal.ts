@@ -61,9 +61,8 @@ export async function deriveNoteKey(
 const cipher = (iv: Uint8Array<ArrayBuffer>, noteId: string) =>
   ({ name: "AES-GCM", iv, additionalData: encoder.encode(`famora-note:1:${noteId}`) });
 
-export async function sealNote({ salt, rounds, key }: NoteKey, noteId: string, { title, tags, content }: NoteSecret): Promise<Sealed> {
-  const text = JSON.stringify({ title, tags, content });
-  const bytes = encoder.encode(text);
+export async function sealText({ salt, rounds, key }: NoteKey, noteId: string, value: unknown): Promise<Sealed> {
+  const bytes = encoder.encode(JSON.stringify(value));
   const padded = new Uint8Array(Math.ceil(bytes.length / 1024) * 1024).fill(32);
   padded.set(bytes);
   const iv = crypto.getRandomValues(new Uint8Array(12));
@@ -71,23 +70,37 @@ export async function sealNote({ salt, rounds, key }: NoteKey, noteId: string, {
   if (data.length > SEALED_CHARS) throw new Error("This note is too large to lock.");
   return { v: 1, kdf: "PBKDF2-SHA256", rounds, salt, iv: toBase64(iv), data };
 }
-
-export async function openSealed({ key }: NoteKey, noteId: string, sealed: Sealed): Promise<NoteSecret> {
+export async function openText({ key }: NoteKey, noteId: string, sealed: Sealed): Promise<unknown> {
   let bytes: ArrayBuffer;
   try {
     bytes = await crypto.subtle.decrypt(cipher(fromBase64(sealed.iv), noteId), key, fromBase64(sealed.data));
   } catch {
     throw new WrongPassphrase();
   }
-  // Checked like anything else that comes from outside.
-  return secretSchema.parse(JSON.parse(new TextDecoder().decode(bytes)));
+  return JSON.parse(new TextDecoder().decode(bytes));
+}
+
+export const sealNote = (key: NoteKey, noteId: string, { title, tags, content }: NoteSecret) => sealText(key, noteId, { title, tags, content });
+/** Checked like anything else that comes from outside. */
+export const openSealed = async (key: NoteKey, noteId: string, sealed: Sealed): Promise<NoteSecret> => secretSchema.parse(await openText(key, noteId, sealed));
+
+/** How a picture of a locked note is encrypted; the picture itself is stored apart. */
+export const mediaLockSchema = sealedSchema.omit({ data: true });
+export type MediaLock = z.infer<typeof mediaLockSchema>;
+export async function sealBytes({ salt, rounds, key }: NoteKey, noteId: string, bytes: Uint8Array<ArrayBuffer>) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const lock: MediaLock = { v: 1, kdf: "PBKDF2-SHA256", rounds, salt, iv: toBase64(iv) };
+  return { lock, bytes: new Uint8Array(await crypto.subtle.encrypt(cipher(iv, noteId), key, bytes)) };
+}
+export async function openBytes({ key }: NoteKey, noteId: string, lock: MediaLock, bytes: Uint8Array<ArrayBuffer>) {
+  try { return new Uint8Array(await crypto.subtle.decrypt(cipher(fromBase64(lock.iv), noteId), key, bytes)); } catch { throw new WrongPassphrase(); }
 }
 
 /** The keys of one open note, by salt: its versions may have older locks. */
 export class KeyRing {
   private keys = new Map<string, NoteKey>();
   add(key: NoteKey) { this.keys.set(key.salt, key); return key; }
-  get(sealed: Sealed) { return this.keys.get(sealed.salt); }
+  get(sealed: Pick<Sealed, "salt">) { return this.keys.get(sealed.salt); }
   async open(noteId: string, sealed: Sealed, passphrase?: string) {
     const known = this.get(sealed);
     if (known) return openSealed(known, noteId, sealed);

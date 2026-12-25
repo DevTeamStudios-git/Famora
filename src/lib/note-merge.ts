@@ -8,7 +8,8 @@ import type { NoteNode } from "@/lib/notebook";
  * documentText). Saving that text as it is would throw away every heading,
  * list, checkbox and link. Blocks whose text did not change stay exactly as
  * they were; a changed paragraph or heading keeps its kind and loses only the
- * formatting inside that line; anything else new becomes a paragraph.
+ * formatting inside that line; anything else new becomes a paragraph. What
+ * plain text cannot show (pictures, tables, footnotes) is never removed.
  */
 export function mergeNoteText(content: unknown, text: string): NoteNode {
   const blocks = blocksOf(content);
@@ -53,16 +54,38 @@ const paragraph = (text: string): NoteNode => ({
   ...(text ? { content: [{ type: "text", text }] } : {}),
 });
 
+/** Blocks a member editing plain text cannot see as they are. */
+const HIDDEN = new Set(["image", "table", "textBox", "pageBreak", "horizontalRule"]);
+const hidden = (block: NoteNode): boolean => HIDDEN.has(block.type) || (block.content ?? []).some(hidden);
+const footnotes = (block: NoteNode): NoteNode[] => (block.type === "footnote" ? [block] : (block.content ?? []).flatMap(footnotes));
+const withText = (block: Pick<NoteNode, "type" | "attrs">, text: string, notes: NoteNode[]): NoteNode => {
+  const content: NoteNode[] = [...(text ? [{ type: "text", text }] : []), ...notes];
+  return { type: block.type, ...(block.attrs ? { attrs: block.attrs } : {}), ...(content.length ? { content } : {}) };
+};
+
 /** Old blocks between two unchanged ones, and the lines now in their place. */
 function rewrite(old: NoteNode[], lines: string[]): NoteNode[] {
   // One line for each block: the lines were edited, not moved.
   if (old.length === lines.length)
-    return lines.map((text, index) => {
-      const { type, attrs } = old[index];
-      if (type !== "heading" && type !== "codeBlock") return paragraph(text);
-      return { type, ...(attrs ? { attrs } : {}), ...(text ? { content: [{ type: "text", text }] } : {}) };
+    return lines.flatMap((text, index) => {
+      const block = old[index];
+      const own = text === documentText(block) || !text.trim() ? [] : [paragraph(text)];
+      if (hidden(block)) return [block, ...own];
+      const { type } = block;
+      if (type === "codeBlock") return withText(block, text, []);
+      return withText(type === "heading" || type === "paragraph" ? block : { type: "paragraph" }, text, footnotes(block));
     });
-  return lines.map(paragraph);
+  const kept = old.filter(hidden);
+  const notes = old.filter((block) => !hidden(block)).flatMap(footnotes);
+  const shown = new Set(kept.flatMap((block) => linesOf(documentText(block))));
+  // Lines that only repeat what a kept block already says are not new.
+  const written = (kept.length ? lines.filter((line) => line.trim() && !shown.has(line)) : lines).map(paragraph);
+  if (notes.length) {
+    const last = written.findLastIndex((block) => block.type === "paragraph");
+    if (last < 0) written.push({ type: "paragraph", content: notes });
+    else written[last] = { ...written[last], content: [...(written[last].content ?? []), ...notes] };
+  }
+  return [...written, ...kept];
 }
 
 /** The longest run of blocks, in order, whose lines are all still there. */

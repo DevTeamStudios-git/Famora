@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { IDBFactory } from "fake-indexeddb";
+import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
 import { describe, expect, it } from "vitest";
 import { editNote, newNote, receiveNote, type NoteFields, type RemoteNote } from "@/lib/notes/records";
 import { KeyRing, SEAL_ROUNDS, WrongPassphrase, deriveNoteKey, openSealed, sealNote, sealedSchema, type NoteSecret } from "@/lib/notes/seal";
@@ -8,13 +8,14 @@ import { NoteStore } from "@/lib/notes/store";
 import { SyncFailure } from "@/lib/tools/store";
 import { documentText, textDocument } from "@/lib/workspace";
 import type { NoteNode } from "@/lib/notebook";
+globalThis.IDBKeyRange = IDBKeyRange;
 
 const PASS = "correct horse battery";
 const ID = "33333333-3333-4333-8333-333333333333";
 const now = "2026-01-01T00:00:00.000Z";
 const secret = (body: string, title = "Bank"): NoteSecret => ({ title, tags: ["money"], content: textDocument(body) as NoteNode });
 const locked = async (body: string, key: Awaited<ReturnType<typeof deriveNoteKey>>): Promise<NoteFields> =>
-  ({ title: "Locked note", content: null, tags: [], sealed: await sealNote(key, ID, secret(body)), status: "ACTIVE", isPinned: false, isFavorite: false });
+  ({ title: "Locked note", content: null, tags: [], sealed: await sealNote(key, ID, secret(body)), status: "ACTIVE", isPinned: false, isFavorite: false, kind: "document", props: {} });
 
 describe("a lock", () => {
   it("gives back exactly what was locked, and only with the passphrase", async () => {
@@ -45,7 +46,7 @@ describe("a lock", () => {
 /** A note on this device with an own edit, while `remote` waits on the server. */
 async function meeting(base: NoteFields, local: NoteFields, remote: NoteFields) {
   globalThis.indexedDB = new IDBFactory();
-  const page: RemoteNote = { id: ID, scope: "personal", rev: 2, stamp: "2", role: "owner", canDelete: true, readable: true, isShared: false, shares: [], createdAt: now, updatedAt: now, fields: remote };
+  const page: RemoteNote = { id: ID, scope: "personal", rev: 2, stamp: "2", role: "owner", canDelete: true, readable: true, isShared: false, shares: [], createdAt: now, updatedAt: now, comments: [], fields: remote };
   const store = await NoteStore.open("u", async () => { throw new SyncFailure("offline"); });
   const note = receiveNote(editNote({ ...newNote(ID, "personal", base, now), rev: 1, dirty: false }, local, now), page);
   const created = await store.create("personal", base);
@@ -68,7 +69,7 @@ describe("a locked note that changed twice", () => {
   });
   it("joins readable words with a note that was locked meanwhile, and stays locked", async () => {
     const key = await deriveNoteKey(PASS);
-    const plain = (body: string): NoteFields => ({ title: "Bank", content: textDocument(body) as NoteNode, sealed: null, tags: ["money"], status: "ACTIVE", isPinned: false, isFavorite: false });
+    const plain = (body: string): NoteFields => ({ title: "Bank", content: textDocument(body) as NoteNode, sealed: null, tags: ["money"], status: "ACTIVE", isPinned: false, isFavorite: false, kind: "document", props: {} });
     const store = await meeting(plain("a"), plain("a\nmine"), await locked("a", key));
     await unlockNote(store, ID, PASS);
     const after = (await store.get(ID))!;
@@ -85,12 +86,12 @@ describe("locking a note", () => {
     let rev = 0;
     const store = await NoteStore.open("u", async ({ changes }) => {
       for (const change of changes) { stored = structuredClone(change.fields); rev++; steps.push(stored.sealed ? "locked" : "saved"); }
-      return { scopes: { personal: { canCreate: true }, family: null }, members: [], refused: [], notes: [], gone: [], more: false, accepted: changes.map(({ id }) => ({ id, rev, stamp: String(rev), updatedAt: now })) };
+      return { scopes: { personal: { canCreate: true }, family: null }, members: [], refused: [], notes: [], gone: [], more: false, settled: [], failed: [], here: [], groups: [], me: "", accepted: changes.map(({ id }) => ({ id, rev, stamp: String(rev), updatedAt: now })) };
     });
-    const { id } = await store.create("personal", { title: "Bank", content: textDocument("pin 1234") as NoteNode, sealed: null, tags: ["money"], status: "ACTIVE", isPinned: false, isFavorite: false });
+    const { id } = await store.create("personal", { title: "Bank", content: textDocument("pin 1234") as NoteNode, sealed: null, tags: ["money"], status: "ACTIVE", isPinned: false, isFavorite: false, kind: "document", props: {} });
     await store.sync();
     let old: { id: string; content: unknown }[] = [{ id: crypto.randomUUID(), content: textDocument("pin 0000") }];
-    expect(await lockNote(store, id, PASS, "Locked note", { readable: async () => old, seal: async (_, versions) => { steps.push("versions"); expect(JSON.stringify(versions)).not.toContain("pin"); old = []; } })).toBe(true);
+    expect(await lockNote(store, id, PASS, "Locked note", { readable: async () => old, seal: async (_, versions) => { steps.push("versions"); expect(JSON.stringify(versions)).not.toContain("pin"); old = []; }, comments: async () => {}, media: async () => [] })).toBe(true);
     expect(steps).toEqual(["saved", "versions", "locked"]);
     const everything = await store["backend"].run("readonly", async ({ notes, drafts, meta }) => JSON.stringify([await notes.all(), await drafts.all(), await meta.all()]));
     for (const place of [everything, JSON.stringify(stored), JSON.stringify(store.snapshot)]) expect(place).not.toMatch(/pin|1234|Bank|money/);
@@ -100,13 +101,13 @@ describe("locking a note", () => {
     await saveNoteEdit(store, id, open, { ...open, content: textDocument("pin 5678") as NoteNode }, keys);
     expect(JSON.stringify(await store.get(id))).not.toContain("5678");
     await expect(saveNoteEdit(store, id, open, open)).rejects.toThrow("locked on another device");
-    await removeLock(store, id, keys);
+    await removeLock(store, id, keys, { comments: async () => {}, media: async () => [] });
     expect((await store.get(id))!.data).toMatchObject({ title: "Bank", tags: ["money"], sealed: null, content: textDocument("pin 5678") });
   });
   it("needs a connection", async () => {
     globalThis.indexedDB = new IDBFactory();
     const store = await NoteStore.open("u", async () => { throw new SyncFailure("offline"); });
-    const { id } = await store.create("personal", { title: "x", content: textDocument("y") as NoteNode, sealed: null, tags: [], status: "ACTIVE", isPinned: false, isFavorite: false });
-    await expect(lockNote(store, id, PASS, "Locked", { readable: async () => [], seal: async () => {} })).rejects.toThrow("connection");
+    const { id } = await store.create("personal", { title: "x", content: textDocument("y") as NoteNode, sealed: null, tags: [], status: "ACTIVE", isPinned: false, isFavorite: false, kind: "document", props: {} });
+    await expect(lockNote(store, id, PASS, "Locked", { readable: async () => [], seal: async () => {}, comments: async () => {}, media: async () => [] })).rejects.toThrow("connection");
   });
 });

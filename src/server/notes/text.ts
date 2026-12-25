@@ -3,8 +3,7 @@ import type { Prisma } from "@/generated/prisma/client";
 import { normalizeNoteContent, type NoteNode } from "@/lib/notebook";
 import { mergeNoteText } from "@/lib/note-merge";
 import { mergeNotes } from "@/lib/notes/merge";
-import { textDocument } from "@/lib/workspace";
-import { lockPage } from "@/server/notes/sync";
+import { addVersion, lockPage } from "@/server/notes/sync";
 
 export const LOCKED_NOTE = "This note is locked. Open it in Famora on the web.";
 
@@ -26,17 +25,26 @@ export async function saveNoteText(
   if (page.sealed) throw new Error(LOCKED_NOTE);
 
   let content: NoteNode = mergeNoteText(page.content, body);
-  if (rev !== null && rev < page.rev) {
-    // Only versions note a text that was replaced; pinning a note does not.
-    const seen = await tx.notebookPageVersion.findFirst({ where: { pageId: id, rev: { gte: rev } }, orderBy: { rev: "asc" }, select: { content: true, sealed: true } });
-    const base = seen && !seen.sealed ? readable(seen.content) : null;
+  if (rev !== null && rev < page.rev && !(page.textRev && rev >= page.textRev)) {
+    const base = await textAt(tx, id, rev);
     const now = readable(page.content);
     if (base && now) content = mergeNotes(base, normalizeNoteContent(mergeNoteText(base, body)), now).value;
   }
-  await tx.notebookPageVersion.create({
-    data: { pageId: id, editorMemberId: memberId, content: page.content ?? textDocument(""), rev: page.rev },
-  });
-  await tx.notebookPage.update({ where: { id }, data: { title, content: content as Prisma.InputJsonValue, updatedByMemberId: memberId } });
+  await addVersion(tx, page, memberId);
+  await tx.notebookPage.update({ where: { id }, data: { title, content: content as Prisma.InputJsonValue, textRev: page.rev + 1, updatedByMemberId: memberId } });
+}
+
+/**
+ * What the note said at an earlier rev. Not every text is kept as a version;
+ * then the last one before it is used, which can only make the two edits look
+ * further apart than they are: something may be kept twice, nothing is lost.
+ */
+async function textAt(tx: Prisma.TransactionClient, pageId: string, rev: number) {
+  const select = { content: true, sealed: true, fromRev: true } as const;
+  const next = await tx.notebookPageVersion.findFirst({ where: { pageId, rev: { gte: rev } }, orderBy: { rev: "asc" }, select });
+  const exact = next && (next.fromRev === null || next.fromRev <= rev);
+  const seen = exact ? next : (await tx.notebookPageVersion.findFirst({ where: { pageId, rev: { lt: rev } }, orderBy: { rev: "desc" }, select })) ?? next;
+  return seen && !seen.sealed ? readable(seen.content) : null;
 }
 
 function readable(content: unknown) {

@@ -3,6 +3,8 @@ import type { Prisma } from "@/generated/prisma/client";
 import { hasPermission } from "@/lib/authorization/authorization";
 import { normalizeNoteContent, noteTagsSchema, type NoteNode, type NotebookScope } from "@/lib/notebook";
 import { canEditNote, type NoteFields, type NoteRole, type RemoteNote } from "@/lib/notes/records";
+import { commentTextSchema, type NoteComment } from "@/lib/notes/organise";
+import { NOTE_KINDS, notePropsSchema } from "@/lib/notes/props";
 import { sealedSchema } from "@/lib/notes/seal";
 import { requireAccess } from "@/server/workspace-access";
 import { documentText, textDocument } from "@/lib/workspace";
@@ -38,6 +40,7 @@ type RoleRow = Prisma.NotebookPageGetPayload<{ select: typeof noteRoleSelect }>;
 export const notebookInclude = {
   notebook: { select: { ownerId: true, type: true, familyId: true } },
   tags: { select: { name: true } },
+  comments: { orderBy: { createdAt: "asc" } },
   shares: { include: { member: { select: { id: true, status: true, familyId: true, internalRole: true, user: { select: { displayName: true, preferredName: true } } } } } },
 } satisfies Prisma.NotebookPageInclude;
 export type NoteRow = Prisma.NotebookPageGetPayload<{ include: typeof notebookInclude }>;
@@ -67,7 +70,7 @@ export const noteStamp = (page: RoleRow, access: NoteAccess) => {
 
 const sealedOf = (value: unknown) => sealedSchema.safeParse(value).data ?? null;
 /** `readable` is false for a note this version cannot show in full. */
-export function noteFields(page: Pick<NoteRow, "title" | "content" | "sealed" | "tags" | "status" | "deletedAt" | "isPinned" | "isFavorite">): { fields: NoteFields; readable: boolean } {
+export function noteFields(page: Pick<NoteRow, "title" | "content" | "sealed" | "tags" | "status" | "deletedAt" | "isPinned" | "isFavorite" | "kind" | "props">): { fields: NoteFields; readable: boolean } {
   const locked = page.sealed !== null;
   const sealed = sealedOf(page.sealed);
   let content: NoteNode | null = null;
@@ -82,14 +85,23 @@ export function noteFields(page: Pick<NoteRow, "title" | "content" | "sealed" | 
       title: page.title, content: locked && !sealed ? textDocument("") : content, sealed,
       tags: locked ? [] : noteTagsSchema.safeParse(page.tags.map((tag) => tag.name)).data ?? [],
       status: page.deletedAt ? "TRASHED" : page.status, isPinned: page.isPinned, isFavorite: page.isFavorite,
+      kind: NOTE_KINDS.find((kind) => kind === page.kind) ?? "document", props: notePropsSchema.safeParse(page.props).data ?? {},
     },
   };
 }
-export function projectNote(page: NoteRow, access: NoteAccess): RemoteNote {
+/** `names` holds only the members this one may know about. */
+function projectComments(page: NoteRow, access: NoteAccess, names: Map<string, string>): NoteComment[] {
+  return page.comments.map((comment) => ({
+    id: comment.id, parentId: comment.parentId, memberId: comment.memberId, name: names.get(comment.memberId) ?? "",
+    text: comment.sealed ? null : commentTextSchema.safeParse(comment.text).data ?? { body: "…", anchor: null },
+    sealed: sealedOf(comment.sealed), resolved: comment.resolvedAt !== null, createdAt: comment.createdAt.toISOString(), mine: comment.memberId === access.memberId,
+  }));
+}
+export function projectNote(page: NoteRow, access: NoteAccess, names: Map<string, string> = new Map()): RemoteNote {
   const { role, canDelete } = notePermissions(page, access);
   return {
     id: page.id, scope: page.notebook.type === "FAMILY" ? "family" : "personal",
-    rev: page.rev, stamp: noteStamp(page, access), role, canDelete, ...noteFields(page),
+    rev: page.rev, stamp: noteStamp(page, access), role, canDelete, ...noteFields(page), comments: projectComments(page, access, names),
     isShared: page.isShared, createdAt: page.createdAt.toISOString(), updatedAt: page.updatedAt.toISOString(),
     shares: role === "owner" ? page.shares.filter(share => share.member.status === "ACTIVE" && share.member.familyId === access.familyId && (access.internalRole === "HIDDEN_ADMIN" || share.member.internalRole !== "HIDDEN_ADMIN")).map(share => ({ memberId: share.memberId, name: share.member.user.preferredName || share.member.user.displayName, role: shareRole(share) })) : [],
   };

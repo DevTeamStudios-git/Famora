@@ -7,15 +7,22 @@ import { useT } from "@/lib/i18n/client";
 import { LOOKS, accentOf } from "@/lib/tools/settings";
 import { TOOL_SETTINGS_PATH } from "@/lib/tools/catalog";
 import { useLook, useSuiteSettings, useSyncStatus, useToolStore } from "@/components/tools/provider";
-import { Button, SuiteRoot } from "@/components/tools/ui";
+import { Button, IconButton, SuiteRoot } from "@/components/tools/ui";
 import { keepPageOffline } from "@/components/tools/offline";
 import "./suite.css";
 
 const DENSITY = { compact: 0.7, comfortable: 1, spacious: 1.35 };
 
 /** The frame of every tool: the member's theme, a title bar and the page. */
-export function ToolSurface({ title, back = "/tools", actions, settingsLink = true, children }: {
-  title: string; back?: string; actions?: React.ReactNode; settingsLink?: boolean; children: React.ReactNode;
+export function ToolSurface({ title, back = "/tools", onBack, status = <SyncStatus />, bare = false, actions, settingsLink = true, children }: {
+  title: string; back?: string;
+  /** For a step back inside the tool. */
+  onBack?: () => void;
+  /** For a tool that saves in a place of its own. */
+  status?: React.ReactNode;
+  /** Without the title bar, for reading or writing in full screen. */
+  bare?: boolean;
+  actions?: React.ReactNode; settingsLink?: boolean; children: React.ReactNode;
 }) {
   const t = useT();
   const { values } = useSuiteSettings();
@@ -47,13 +54,15 @@ export function ToolSurface({ title, back = "/tools", actions, settingsLink = tr
         </div>
         <SuiteRoot value={root}>
           <div className="t-page">
-            <header className="t-top">
-              <Link href={back} className="t-btn ghost icon" aria-label={t("Back")} title={t("Back")}><ArrowLeft size={20} /></Link>
+            {!bare && <header className="t-top">
+              {onBack
+                ? <IconButton look="ghost" label={t("Back")} onClick={onBack}><ArrowLeft size={20} /></IconButton>
+                : <Link href={back} className="t-btn ghost icon" aria-label={t("Back")} title={t("Back")}><ArrowLeft size={20} /></Link>}
               <h1>{title}</h1>
-              <SyncStatus />
+              {status}
               {actions}
               {settingsLink && <Link href={TOOL_SETTINGS_PATH} className="t-btn ghost icon" aria-label={t("Tool settings")} title={t("Tool settings")}><Settings2 size={20} /></Link>}
-            </header>
+            </header>}
             <main className="t-main">{children}</main>
           </div>
         </SuiteRoot>

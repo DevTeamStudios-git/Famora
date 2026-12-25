@@ -121,8 +121,8 @@ function mergeList<T>(base: T[], local: T[], remote: T[], mergeOne: MergeOne<T>,
   return { value, conflicts };
 }
 
-const LISTS = new Set(["bulletList", "orderedList", "taskList"]);
-const HOLDERS = new Set(["listItem", "taskItem", "blockquote"]);
+const LISTS = new Set(["bulletList", "orderedList", "taskList", "table", "tableRow"]);
+const HOLDERS = new Set(["listItem", "taskItem", "blockquote", "textBox", "tableCell", "tableHeader"]);
 const LINES = new Set(["paragraph", "heading"]);
 
 const both = (local: NoteNode, remote: NoteNode): Merged<NoteNode[]> => ({ value: [remote, local], conflicts: 1 });

@@ -2,7 +2,7 @@
 // the real server code. Needs NOTES_TEST_DATABASE_URL, a throwaway database
 // with the Prisma migrations. Skipped without it, because the project's .env
 // points at the live database.
-import { IDBFactory } from "fake-indexeddb";
+import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import type { NoteChange, NoteFields, NoteRole, NoteSyncResponse } from "@/lib/notes/records";
@@ -12,6 +12,7 @@ import { textDocument, documentText } from "@/lib/workspace";
 import { lockNote, removeLock, unlockNote } from "@/lib/notes/locked";
 import { NoteStore } from "@/lib/notes/store";
 import { SyncFailure } from "@/lib/tools/store";
+globalThis.IDBKeyRange = IDBKeyRange;
 
 const url = process.env.NOTES_TEST_DATABASE_URL;
 if (url) vi.stubEnv("DATABASE_URL", url);
@@ -20,11 +21,11 @@ vi.mock("@/lib/auth/session", () => ({ getAccessState: async () => current.acces
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => undefined }), headers: async () => new Headers() }));
 vi.mock("next/navigation", () => ({ redirect: (to: string) => { throw new Error(`redirect ${to}`); } }));
-vi.mock("next/server", () => ({ after: () => {} }));
+vi.mock("next/server", async (original) => ({ ...(await original<typeof import("next/server")>()), after: () => {} }));
 
 const doc = (body: string) => textDocument(body) as NoteNode;
 const fields = (body: string, more: Partial<NoteFields> = {}): NoteFields =>
-  ({ title: "Note", content: doc(body), sealed: null, tags: [], status: "ACTIVE", isPinned: false, isFavorite: false, ...more });
+  ({ title: "Note", content: doc(body), sealed: null, tags: [], status: "ACTIVE", isPinned: false, isFavorite: false, kind: "document", props: {}, ...more });
 const PASS = "correct horse battery";
 
 describe.skipIf(!url)("the notebook on Postgres", () => {
@@ -60,7 +61,7 @@ describe.skipIf(!url)("the notebook on Postgres", () => {
   /** Every place in the database a note's words could be. */
   const everywhere = async () => {
     const found: string[] = [];
-    for (const table of ["notebooks", "notebook_pages", "notebook_page_versions", "page_tags", "shared_page_grants", "notifications", "tool_records"])
+    for (const table of ["notebooks", "notebook_pages", "notebook_page_versions", "page_tags", "shared_page_grants", "notebook_groups", "notebook_comments", "notebook_presence", "notifications", "tool_records"])
       found.push(JSON.stringify(await prisma.$queryRawUnsafe(`SELECT to_jsonb(t) AS row FROM "${table}" t`)));
     return found.join("\n");
   };
@@ -251,6 +252,8 @@ describe.skipIf(!url)("the notebook on Postgres", () => {
   };
   const versionsOf = (who: Person) => ({
     readable: async (id: string) => { as(who); return (await actions.readableVersions(id)).data!; },
+    comments: async (id: string, comments: Parameters<typeof actions.replaceComments>[1]) => { as(who); expect((await actions.replaceComments(id, comments)).error).toBeUndefined(); },
+    media: async (id: string) => { as(who); return (await actions.listMedia(id)).data!; },
     seal: async (id: string, versions: Parameters<typeof actions.sealVersions>[1]) => { as(who); expect((await actions.sealVersions(id, versions)).error).toBeUndefined(); },
   });
 
@@ -275,7 +278,7 @@ describe.skipIf(!url)("the notebook on Postgres", () => {
     const { id } = await store.create("personal", fields("zebrafish one", { title: "zebrafish title", tags: ["zebrafish tag"] }));
     for (const body of ["zebrafish two", "zebrafish three"]) await store.edit(id, ({ data }) => ({ ...data, content: doc(body) }));
     await store.sync();
-    await store.edit(id, ({ data }) => ({ ...data, content: doc("zebrafish four") }));
+    await store.edit(id, ({ data }) => ({ ...data, content: doc("zebrafish four") }), { keep: true });
     await store.sync(); await store.sync();
     expect(await everywhere()).toContain("zebrafish");
     // Without its versions encrypted, the server does not call it locked.
@@ -303,7 +306,7 @@ describe.skipIf(!url)("the notebook on Postgres", () => {
     const old = (await actions.getNoteHistory("personal", id)).data!;
     const texts = await Promise.all(old.map(async (version) => documentText((await keys.open(id, version.sealed!)).content)));
     expect(texts).toContain("zebrafish three");
-    await removeLock(store, id, keys);
+    await removeLock(store, id, keys, versionsOf(owner));
     await store.sync(); await store.sync();
     expect((await row(id))).toMatchObject({ title: "zebrafish title", sealed: null, content: doc("zebrafish four"), tags: [{ name: "zebrafish tag" }] });
     store.close();
@@ -317,6 +320,124 @@ describe.skipIf(!url)("the notebook on Postgres", () => {
     expect((await sync(owner, [await change()])).refused).toMatchObject([{ reason: "invalid" }]);
     expect((await sync(editor, [await change()])).refused).toMatchObject([{ reason: "denied" }]);
     expect((await sync(owner, [{ id: randomUUID(), scope: "family", fields: { ...fields("x"), content: null, sealed } }])).refused).toMatchObject([{ reason: "invalid" }]);
+  });
+
+  describe("folders, comments, pictures and versions", () => {
+    const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+    const run = async (who: Person, ...ops: object[]) => { as(who); return syncNotes({ changes: [], known: {}, ops: ops.map((op) => ({ key: randomUUID(), ...op })) }); };
+    const seen = async (who: Person, id: string) => (await sync(who)).notes.find((note) => note.id === id);
+    const say = (pageId: string, body: string, more: object = {}) => ({ op: "comment", id: randomUUID(), pageId, parentId: null, text: { body, anchor: null }, sealed: null, ...more });
+    const media = async (method: "GET" | "PUT", who: Person, id: string, note = "", more: { body?: Uint8Array; type?: string; as?: string } = {}) => {
+      as(who);
+      const route = await import("@/app/api/notebook/media/[id]/route");
+      const { NextRequest } = await import("next/server");
+      const request = new NextRequest(`http://localhost/api/notebook/media/${id}?note=${note}`, { method, headers: { "x-famora-user": more.as ?? who.userId, "content-type": more.type ?? "image/png" }, ...(method === "PUT" ? { body: Buffer.from(more.body ?? PNG) } : {}) });
+      return route[method](request, { params: Promise.resolve({ id }) });
+    };
+
+    it("keeps folders to their owner, and family folders to those who may edit", async () => {
+      const group = { op: "group", id: randomUUID(), scope: "personal", kind: "folder", name: "Mine", color: "#0078d4", removed: false };
+      expect((await run(owner, group)).groups).toMatchObject([{ id: group.id, name: "Mine" }]);
+      expect((await run(stranger)).groups).toEqual([]);
+      expect((await run(stranger, { ...group, name: "Stolen" })).failed).toHaveLength(1);
+      expect((await run(stranger, { ...group, removed: true })).failed).toHaveLength(1);
+      expect((await run(owner)).groups).toMatchObject([{ name: "Mine" }]);
+      const reader = { ...viewer, grants: { "notebook.family_update": false } };
+      expect((await run(reader, { ...group, id: randomUUID(), scope: "family" })).failed).toHaveLength(1);
+      expect((await run(owner, { ...group, removed: true })).groups).toEqual([]);
+    });
+    it("lets commenters comment, viewers only read and strangers nothing", async () => {
+      const { id } = await make(owner, "text");
+      await share(id, commenter, "commenter"); await share(id, viewer, "viewer");
+      const comment = say(id, "well said");
+      expect((await run(commenter, comment)).failed).toEqual([]);
+      // Sent twice because the first answer got lost.
+      await run(commenter, comment);
+      expect((await run(viewer, say(id, "no"))).failed).toHaveLength(1);
+      await run(stranger, say(id, "never")); await run(outsider, say(id, "never"));
+      expect((await seen(viewer, id))!.comments).toMatchObject([{ text: { body: "well said" }, mine: false }]);
+      expect(await seen(stranger, id)).toBeUndefined();
+      const answer = say(id, "thanks", { parentId: comment.id });
+      await run(owner, answer);
+      expect((await run(viewer, { op: "comment-state", id: comment.id, pageId: id, removed: true })).failed).toHaveLength(1);
+      expect((await run(commenter, { op: "comment-state", id: answer.id, pageId: id, removed: true })).failed).toHaveLength(1);
+      await run(owner, { op: "comment-state", id: comment.id, pageId: id, resolved: true });
+      expect((await seen(owner, id))!.comments.find((one) => one.id === comment.id)!.resolved).toBe(true);
+      await run(commenter, { op: "comment-state", id: comment.id, pageId: id, removed: true });
+      expect((await seen(owner, id))!.comments).toEqual([]);
+    });
+    it("gives a picture only to those who see its note, and takes it only from those who edit it", async () => {
+      const { id } = await make(owner);
+      const other = await make(stranger);
+      await share(id, viewer, "viewer"); await share(id, editor, "editor");
+      const picture = randomUUID();
+      expect((await media("PUT", viewer, picture, id)).status).toBe(403);
+      expect((await media("PUT", stranger, picture, id)).status).toBe(404);
+      expect((await media("PUT", editor, picture, id)).status).toBe(200);
+      const got = await media("GET", viewer, picture);
+      expect(got.status).toBe(200);
+      expect(Buffer.from(await got.arrayBuffer()).equals(PNG)).toBe(true);
+      expect(got.headers.get("content-security-policy")).toContain("sandbox");
+      for (const who of [stranger, outsider]) expect((await media("GET", who, picture)).status).toBe(404);
+      // Not even by moving it into a note of their own, or with someone else's name.
+      expect((await media("PUT", stranger, picture, other.id)).status).toBe(403);
+      expect((await media("GET", stranger, picture, "", { as: owner.userId })).status).toBe(401);
+      expect((await media("PUT", owner, randomUUID(), id, { body: Buffer.from("<svg onload=alert(1)>") })).status).toBe(400);
+      expect((await media("PUT", owner, randomUUID(), id, { type: "image/svg+xml", body: Buffer.from("<svg/>") })).status).toBe(400);
+      await share(id, viewer, null);
+      expect((await media("GET", viewer, picture)).status).toBe(404);
+    });
+    it("does not keep a version for every few words, but always before much is lost", async () => {
+      const long = "one two three four five six seven eight nine ten";
+      const { id } = await make(owner, long);
+      const write = async (body: string, keep = false) => expect((await sync(owner, [{ id, base: await revOf(id), fields: fields(body), ...(keep ? { keep } : {}) }])).refused).toEqual([]);
+      for (const more of [" a", " a b", " a b c", " a b c d"]) await write(long + more);
+      const few = (await row(id)).versions.length;
+      expect(few).toBeLessThan(3);
+      await write("gone");
+      expect((await row(id)).versions.map((version) => documentText(version.content))).toContain(`${long} a b c d`);
+      await write("gone again", true);
+      expect((await row(id)).versions).toHaveLength(few + 2);
+      await run(owner, { op: "version", pageId: id, name: "Before the trip" });
+      expect((await row(id)).versions.at(-1)).toMatchObject({ name: "Before the trip" });
+    });
+    it("tells who else has a shared note open, and nobody about a private one", async () => {
+      const look = async (who: Person, open: string) => { as(who); return (await syncNotes({ changes: [], known: {}, open })).here.map((one) => one.id); };
+      const { id } = await make(owner);
+      expect(await look(owner, id)).toEqual([]);
+      await share(id, editor, "editor");
+      await look(owner, id);
+      expect(await look(editor, id)).toEqual([owner.memberId]);
+      expect(await look(stranger, id)).toEqual([]);
+      expect(await look(owner, id)).toEqual([editor.memberId]);
+    });
+    it("deletes for good only what is in the trash, and only for its owner", async () => {
+      const { id } = await make(owner);
+      await share(id, editor, "editor");
+      expect((await run(owner, { op: "erase", pageId: id })).failed).toHaveLength(1);
+      await sync(owner, [{ id, base: await revOf(id), fields: fields("text", { status: "TRASHED" }) }]);
+      await run(editor, { op: "erase", pageId: id });
+      expect(await prisma.notebookPage.count({ where: { id } })).toBe(1);
+      expect((await run(owner, { op: "erase", pageId: id })).failed).toEqual([]);
+      expect(await prisma.notebookPage.count({ where: { id } })).toBe(0);
+    });
+    it("lets only the owner move, color or remind, and keeps settings it does not know", async () => {
+      const { id } = await make(owner, "text", { props: { color: "red", later: "x" } });
+      await share(id, editor, "editor");
+      const change = async (who: Person, props: NoteFields["props"]) => (await sync(who, [{ id, base: await revOf(id), fields: fields("text", { props }) }])).refused;
+      expect(await change(editor, { color: "blue", later: "x" })).toHaveLength(1);
+      expect(await change(editor, { color: "red", later: "x", landscape: true })).toEqual([]);
+      expect((await row(id)).props).toEqual({ color: "red", later: "x", landscape: true });
+    });
+    it("will not lock while a picture or comment can still be read", async () => {
+      const sealed = { v: 1 as const, kdf: "PBKDF2-SHA256" as const, rounds: 600_000, salt: "A".repeat(22) + "==", iv: "A".repeat(16), data: "AAAA" };
+      const lock = async (id: string) => (await sync(owner, [{ id, base: await revOf(id), fields: { ...fields("x"), content: null, sealed } }])).refused;
+      const one = await make(owner), two = await make(owner);
+      expect((await media("PUT", owner, randomUUID(), one.id)).status).toBe(200);
+      await run(owner, say(two.id, "readable"));
+      expect(await lock(one.id)).toMatchObject([{ reason: "versions" }]);
+      expect(await lock(two.id)).toMatchObject([{ reason: "versions" }]);
+    });
   });
 
   describe("the installed Android app", () => {

@@ -1,5 +1,5 @@
 import { notebookAccess } from "@/server/notebook-access";
-import { NotebookWorkspace } from "@/components/notebook/notebook-workspace";
+import { NotebookApp } from "@/components/notebook/notebook-app";
 import type { NotebookScope } from "@/lib/notebook";
 import { getT } from "@/lib/i18n/server";
 
@@ -28,5 +28,5 @@ export async function NotebookPage({ scope }: { scope: NotebookScope }) {
         <p className="text-sm text-muted-foreground">{t(unavailable)}</p>
       </div>
     );
-  return <NotebookWorkspace key={userId} userId={userId} scope={scope} />;
+  return <NotebookApp key={userId} userId={userId} scope={scope} />;
 }

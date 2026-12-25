@@ -3,7 +3,8 @@
  * locked note exists only in what these functions return, never in the store.
  */
 import { asSecret, joined, mergeSecrets, type LocalNote, type NoteFields } from "@/lib/notes/records";
-import { KeyRing, WrongPassphrase, deriveNoteKey, openSealed, sealNote, type NoteKey, type NoteSecret, type Sealed } from "@/lib/notes/seal";
+import { openComment, sealComment, type CommentText } from "@/lib/notes/organise";
+import { KeyRing, WrongPassphrase, deriveNoteKey, openBytes, openSealed, sealBytes, sealNote, type NoteKey, type NoteSecret, type Sealed } from "@/lib/notes/seal";
 import type { NoteStore } from "@/lib/notes/store";
 import { normalizeNoteContent } from "@/lib/notebook";
 import { documentText, textDocument } from "@/lib/workspace";
@@ -42,7 +43,7 @@ export async function unlockNote(store: NoteStore, id: string, passphrase: strin
 }
 
 /** Saves what was typed on top of whatever the note says by now. */
-export async function saveNoteEdit(store: NoteStore, id: string, opened: NoteSecret, typed: NoteSecret, keys?: KeyRing) {
+export async function saveNoteEdit(store: NoteStore, id: string, opened: NoteSecret, typed: NoteSecret, keys?: KeyRing, options: { quiet?: boolean } = {}) {
   let conflicts = 0;
   await store.replace(id, async (current) => {
     const sealed = current.data.sealed;
@@ -55,8 +56,8 @@ export async function saveNoteEdit(store: NoteStore, id: string, opened: NoteSec
       ? { ...current.data, sealed: await sealNote(key!, id, merged.value) }
       : { ...current.data, ...merged.value };
     const next = store.edited(current, data);
-    return { ...next, conflicts: next.conflicts + conflicts };
-  });
+    return conflicts ? { ...next, conflicts: next.conflicts + conflicts } : next;
+  }, options);
   return conflicts;
 }
 
@@ -64,16 +65,31 @@ export async function saveNoteEdit(store: NoteStore, id: string, opened: NoteSec
 function versionContent(content: unknown) {
   try { return normalizeNoteContent(content); } catch { return textDocument(documentText(content)); }
 }
-type Versions = {
-  readable: (id: string) => Promise<{ id: string; content: unknown }[]>;
+/** What locking needs from the server besides the notes themselves. */
+export type Versions = {
+  readable: (id: string) => Promise<{ id: string; content: unknown; title?: string | null }[]>;
   seal: (id: string, versions: { id: string; sealed: Sealed }[]) => Promise<void>;
+  comments: (id: string, comments: { id: string; sealed: Sealed | null; text: CommentText | null }[]) => Promise<void>;
+  media: (id: string) => Promise<{ id: string; locked: boolean }[]>;
 };
+async function sealPictures(store: NoteStore, id: string, key: NoteKey, versions: Versions) {
+  for (const { id: mediaId, locked: done } of await versions.media(id)) {
+    if (done) continue;
+    const media = await store.getMedia(id, mediaId);
+    if (!media) throw new Error("A picture of this note could not be read. Try again in a moment.");
+    if (!media.lock) await store.swapMedia({ ...media, ...(await sealBytes(key, id, media.bytes)) });
+  }
+}
+async function sealComments(note: LocalNote, key: NoteKey, versions: Versions) {
+  const open = note.comments.flatMap(({ id, text }) => (text ? [{ id, text }] : []));
+  if (open.length) await versions.comments(note.id, await Promise.all(open.map(async ({ id, text }) => ({ id, text: null, sealed: await sealComment(key, note.id, text) }))));
+}
 async function sealVersions(id: string, title: string, key: NoteKey, versions: Versions) {
   for (;;) {
     const batch = await versions.readable(id);
     if (!batch.length) return;
     await versions.seal(id, await Promise.all(batch.map(async (version) =>
-      ({ id: version.id, sealed: await sealNote(key, id, { title, tags: [], content: versionContent(version.content) }) }))));
+      ({ id: version.id, sealed: await sealNote(key, id, { title: version.title || title, tags: [], content: versionContent(version.content) }) }))));
   }
 }
 
@@ -90,7 +106,12 @@ export async function lockNote(store: NoteStore, id: string, passphrase: string,
   if (await store.getDraft(id)) throw new Error("Has changes you did not save. Open it to continue.");
   const key = await deriveNoteKey(passphrase);
   for (let attempt = 0; attempt < 3; attempt++) {
+    if ((await store.hasUploads(id)) || store.snapshot.ops.some((op) => "pageId" in op && op.pageId === id)) throw new Error("Locking needs a connection, so that no readable copy stays behind.");
     await sealVersions(id, start.data.title, key, versions);
+    await sealPictures(store, id, key, versions);
+    await sealComments((await store.get(id)) ?? start, key, versions);
+    // Pictures and comments count as changes: start from the newest state.
+    await store.sync();
     await store.replace(id, async (current) => {
       if (current.data.sealed) return { ...current, problem: null, edit: current.edit + 1 };
       const sealed = await sealNote(key, id, asSecret(current.data));
@@ -110,7 +131,23 @@ export async function lockNote(store: NoteStore, id: string, passphrase: string,
   return false;
 }
 
-export async function removeLock(store: NoteStore, id: string, keys: KeyRing) {
+/** Pictures and comments first: once the note itself is readable, its key is gone. */
+export async function removeLock(store: NoteStore, id: string, keys: KeyRing, versions: Pick<Versions, "comments" | "media">) {
+  for (const { id: mediaId, locked: sealed } of await versions.media(id)) {
+    const media = sealed && (await store.getMedia(id, mediaId));
+    if (!media || !media.lock) continue;
+    const key = keys.get(media.lock);
+    if (!key) throw new WrongPassphrase();
+    await store.swapMedia({ ...media, lock: null, bytes: await openBytes(key, id, media.lock, media.bytes) });
+  }
+  const note = await store.get(id);
+  const comments = (note?.comments ?? []).flatMap(({ id: commentId, sealed }) => (sealed ? [{ id: commentId, sealed }] : []));
+  if (comments.length)
+    await versions.comments(id, await Promise.all(comments.map(async ({ id: commentId, sealed }) => {
+      const key = keys.get(sealed);
+      if (!key) throw new WrongPassphrase();
+      return { id: commentId, sealed: null, text: await openComment(key, id, sealed) };
+    })));
   await store.edit(id, async (current) => {
     const sealed = current.data.sealed;
     if (!sealed) return current.data;

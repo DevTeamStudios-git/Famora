@@ -97,3 +97,51 @@ Apply in this order, before deploying code that uses them. The first only adds.
 - `NOTES_TEST_DATABASE_URL=… pnpm exec vitest run -c vitest.integration.config.ts src/integration/notebook.test.ts`
   against a throwaway Postgres with the Prisma migrations. Skipped without the variable.
 - `e2e-auth/notebook.spec.ts`. The offline test skips itself on a development server.
+
+## The editor
+
+TipTap, one module per concern in `src/components/notebook/editor/`: nodes and
+marks, pictures, code colors, pages, comments, suggestions, find and replace. A
+`NoteSession` (`src/lib/notes/session.ts`) owns the open note: it keeps a draft
+at least every 0.4 seconds (and a rescue copy in localStorage when the page goes
+away, never for a locked note), saves after 1.2 seconds without typing (unless the member
+turned that off), and joins changes that arrive meanwhile. Content the editor
+cannot show in full is shown read-only and never written back.
+
+Pages are only drawn. `pages.ts` measures the lines and puts the space between
+two pages in as a decoration, so nothing about pages is stored in the text
+except breaks the member adds. On narrow screens the text runs on.
+
+One note is either a `document` or a `quick` note. Color, folder, reminder and
+page layout live in `props`, joined key by key; keys a version does not know are
+kept. Folders and label colors are in `notebook_groups`, comments in
+`notebook_comments` (tied to the words they quote, not to a place in the text),
+pictures in `notebook_media`, and who has a note open in `notebook_presence`.
+
+Autosave does not make a version each time: one every five minutes, one before
+much text disappears, one when somebody else takes over, and one when asked.
+
+Reminders show while Famora is open. There is no push message yet.
+
+## Import from NotePad Pro
+
+`notepad-pro-export.ts` makes the code that reads the old app's storage. It has
+to run where the old app does not: that app empties its first document whenever
+it starts. It reads a fixed list of keys; the old AI key is not among them.
+`notepad-pro.ts` turns the file into notes without trusting anything in it, and
+`import.ts` adds them. Ids come from the old ids, so importing twice adds nothing
+twice. Notes that had a PIN are encrypted with a new passphrase or left out.
+
+Copies in the old app's cloud and in its desktop version are not read.
+
+## Migrations
+
+In this order, before the web app that needs them. They only add; the release
+before this one keeps working on them. Run each SQL file under `supabase/` right
+after the one above it, because until then its tables are not closed to clients.
+The two for `tool_records` (`20261229090000` and `20261229090100`) come first.
+
+1. `prisma/migrations/20261230090000_notebook_sync`
+2. `supabase/migrations/20261230090100_notebook_server_only.sql`
+3. `prisma/migrations/20261231090000_notebook_editor`
+4. `supabase/migrations/20261231090100_notebook_editor_server_only.sql`

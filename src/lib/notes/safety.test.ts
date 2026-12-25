@@ -1,8 +1,9 @@
 // Everything a hostile paste, file or device could put into a note.
 import { describe, expect, it } from "vitest";
 import { cleanHtml, PASTE_CHARS } from "@/lib/notes/html";
+import { noteToHtml } from "@/lib/notes/export";
 import { noteFieldsSchema } from "@/lib/notes/records";
-import { normalizeNoteContent, noteHtml, noteTagsSchema, noteTitleSchema, safeNoteLink } from "@/lib/notebook";
+import { normalizeNoteContent, noteTagsSchema, noteTitleSchema, safeNoteLink } from "@/lib/notebook";
 
 const PAYLOADS = [
   `<img src=x onerror="alert(1)">`,
@@ -21,10 +22,12 @@ describe("hostile text", () => {
     for (const payload of PAYLOADS) {
       const once = cleanHtml(payload);
       const page = new DOMParser().parseFromString(once, "text/html");
-      expect(page.querySelector("script,style,iframe,object,embed,svg,math,form,button,img,link,meta,base,template,noscript"), payload).toBeNull();
+      expect(page.querySelector("script,style,iframe,object,embed,svg,math,form,button,link,meta,base,template,noscript"), payload).toBeNull();
       for (const element of page.body.querySelectorAll("*"))
         for (const { name, value } of element.attributes) {
-          expect(name, payload).not.toMatch(/^on|^style$|^src|^id$/);
+          expect(name, payload).not.toMatch(/^on|^srcdoc|^id$/);
+          if (name === "src") expect(value, payload).toMatch(/^https:|^data:image\/(png|jpeg|gif|webp);base64,/);
+          if (name === "style") expect(value, payload).not.toMatch(/url|expression|var\(|@|position/i);
           if (name === "href") expect(safeNoteLink(value), payload).toBe(true);
         }
       expect(cleanHtml(once), payload).toBe(once);
@@ -47,7 +50,7 @@ describe("hostile text", () => {
     for (const type of ["script", "image", "iframe", "__proto__"]) expect(() => normalizeNoteContent({ type: "doc", content: [{ type }] })).toThrow();
   });
   it("writes text as text when it makes HTML", () => {
-    const html = noteHtml({ type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: PAYLOADS[0], marks: [{ type: "link", attrs: { href: `https://a.test/"onmouseover="alert(1)` } }] }] }] });
+    const html = noteToHtml({ type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: PAYLOADS[0], marks: [{ type: "link", attrs: { href: `https://a.test/"onmouseover="alert(1)` } }] }] }] });
     const page = new DOMParser().parseFromString(html, "text/html");
     expect(page.querySelector("img")).toBeNull();
     expect([...page.querySelector("a")!.attributes].map((attribute) => attribute.name)).toEqual(["href", "rel"]);
@@ -62,7 +65,7 @@ describe("hostile text", () => {
   });
   it("refuses a lock that carries readable text along", () => {
     const sealed = { v: 1, kdf: "PBKDF2-SHA256", rounds: 600_000, salt: "A".repeat(22) + "==", iv: "A".repeat(16), data: "AAAA" };
-    const fields = { title: "Locked", content: null, sealed, tags: [], status: "ACTIVE", isPinned: false, isFavorite: false };
+    const fields = { title: "Locked", content: null, sealed, tags: [], status: "ACTIVE", isPinned: false, isFavorite: false, kind: "document", props: {} };
     expect(noteFieldsSchema.safeParse(fields).success).toBe(true);
     for (const change of [{ sealed: { ...sealed, hint: "my cat" } }, { sealed: { ...sealed, rounds: 1000 } }, { tags: ["bank"] }, { content: { type: "doc", content: [] } }, { sealed: null }])
       expect(noteFieldsSchema.safeParse({ ...fields, ...change }).success, JSON.stringify(change)).toBe(false);

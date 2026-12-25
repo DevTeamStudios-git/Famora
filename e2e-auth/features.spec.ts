@@ -110,29 +110,30 @@ test.describe.serial("authenticated family workflows", () => {
   ])
     test(`saves and edits ${entry.path}`, async ({ page }) => {
       await page.goto(entry.path);
-      await page.getByRole("button", { name: "Add new" }).click();
-      const dialog = page.getByRole("dialog");
-      await dialog.getByLabel("Title", { exact: true }).fill(entry.title);
-      await dialog.getByTestId("rich-note-content").fill(entry.body);
-      await dialog.getByRole("button", { name: "Save", exact: true }).click();
-      await expect(dialog).toBeHidden();
-      await expect(
-        page.getByRole("article").filter({ hasText: entry.title }),
-      ).toContainText(entry.body);
-      await page.reload();
-      await expect(
-        page.getByRole("article").filter({ hasText: entry.title }),
-      ).toContainText(entry.body);
+      const content = page.getByTestId("rich-note-content");
+      const saved = page.getByTestId("note-saved");
       const card = page.getByRole("article").filter({ hasText: entry.title });
-      await card.getByRole("button", { name: "Edit", exact: true }).click();
-      await dialog.getByTestId("rich-note-content").fill("Updated note body");
-      await dialog.getByRole("button", { name: "Save", exact: true }).click();
-      await expect(dialog).toBeHidden();
+      const back = page.getByRole("button", { name: "Back", exact: true });
+      await page.getByRole("button", { name: "New document" }).first().click();
+      await page.getByLabel("Title", { exact: true }).fill(entry.title);
+      await content.fill(entry.body);
+      await expect(saved).toHaveText("Saved");
+      await back.click();
+      await expect(card).toContainText(entry.body);
+      await page.reload();
+      await expect(card).toContainText(entry.body);
+      await card.getByRole("heading").getByRole("button").click();
+      await content.fill("Updated note body");
+      await expect(saved).toHaveText("Saved");
+      await back.click();
       await expect(card).toContainText("Updated note body");
-      await card.getByRole("button", { name: "History", exact: true }).click();
+      await card.getByRole("button", { name: /^More for/ }).click();
+      await page.getByRole("menuitem", { name: "History" }).click();
+      const dialog = page.getByRole("dialog");
       await expect(dialog).toContainText(entry.body);
       await dialog
         .getByRole("button", { name: "Restore this version", exact: true })
+        .last()
         .click();
       await expect(dialog).toBeHidden();
       await expect(card).toContainText(entry.body);

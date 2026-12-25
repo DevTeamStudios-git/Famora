@@ -5,6 +5,8 @@
 import { z } from "zod";
 import { mergeNotes, pick, sameValue } from "@/lib/notes/merge";
 import { sealedSchema, type NoteSecret } from "@/lib/notes/seal";
+import { NOTE_KINDS, notePropsSchema, type NoteProps } from "@/lib/notes/props";
+import type { NoteComment, NoteGroup, NoteOp } from "@/lib/notes/organise";
 import { noteContentSchema, noteTagsSchema, noteTitleSchema, notebookScopeSchema, type NoteNode, type NotebookScope } from "@/lib/notebook";
 
 export const NOTE_LIMITS = {
@@ -13,6 +15,9 @@ export const NOTE_LIMITS = {
   answerBytes: 3_000_000,
   changes: 50,
   perNotebook: 5000,
+  ops: 50,
+  groups: 300,
+  commentsPerNote: 500,
 } as const;
 
 export const NOTE_ROLES = ["owner", "editor", "commenter", "viewer"] as const;
@@ -29,6 +34,8 @@ export const noteFieldsSchema = z.strictObject({
   status: z.enum(["ACTIVE", "ARCHIVED", "TRASHED"]),
   isPinned: z.boolean(),
   isFavorite: z.boolean(),
+  kind: z.enum(NOTE_KINDS).default("document"),
+  props: notePropsSchema.default({}),
 }).refine((note) => (note.sealed ? note.content === null && !note.tags.length : note.content !== null), "Invalid note.");
 export type NoteFields = z.infer<typeof noteFieldsSchema>;
 
@@ -38,6 +45,10 @@ export const noteChangeSchema = z.strictObject({
   /** The rev this edit grew from; 0 for a new note. */
   base: z.number().int().min(0).max(2 ** 31 - 1),
   fields: noteFieldsSchema,
+  /** For a new note that is older than its upload (written offline, or imported). */
+  made: z.strictObject({ createdAt: z.iso.datetime(), updatedAt: z.iso.datetime() }).optional(),
+  /** Keep the replaced text as a version, however recent the last one is. */
+  keep: z.boolean().optional(),
 });
 export type NoteChange = z.infer<typeof noteChangeSchema>;
 
@@ -60,16 +71,33 @@ export type RemoteNote = NoteState & {
   shares: NoteShare[];
   createdAt: string;
   fields: NoteFields;
+  comments: NoteComment[];
 };
-export type NoteSyncRequest = { changes: NoteChange[]; known: Record<string, string> };
+export type NoteSyncRequest = {
+  changes: NoteChange[];
+  known: Record<string, string>;
+  /** Folders, comments and the like, in the order they were made. */
+  ops?: NoteOp[];
+  /** The note the member is looking at, to tell the others who may see it. */
+  open?: string | null;
+};
 export type RefusalReason = "gone" | "denied" | "versions" | "invalid";
 export type NotebookInfo = {
   scopes: Record<NotebookScope, { canCreate: boolean } | null>;
   members: { id: string; name: string }[];
+  groups: NoteGroup[];
+  /** How comments and suggestions are signed. */
+  me: string;
 };
 export type NoteSyncResponse = NotebookInfo & {
   accepted: (NoteState & { id: string })[];
   refused: { id: string; reason: RefusalReason; message: string }[];
+  /** Keys of the operations that are done, or never will be. */
+  settled: string[];
+  /** Why some operations were not done. */
+  failed: string[];
+  /** Who else has the open note in front of them. */
+  here: { id: string; name: string }[];
   notes: RemoteNote[];
   /** Known to the device, but not (or no longer) this member's to see. */
   gone: string[];
@@ -93,6 +121,8 @@ export type LocalNote = Omit<RemoteNote, "fields"> & {
   problem: string | null;
   /** Work that could not go back into a note, saved as a note of one's own. */
   rescued?: boolean;
+  /** The next save should keep what it replaces as a version. */
+  keep?: boolean;
 };
 
 /** Remembers that `data` goes out now. */
@@ -106,7 +136,7 @@ export const EMPTY_NOTE: NoteNode = { type: "doc", content: [{ type: "paragraph"
 export function newNote(id: string, scope: NotebookScope, data: NoteFields, now: string): LocalNote {
   return {
     id, scope, rev: 0, stamp: "", role: scope === "personal" ? "owner" : "editor", canDelete: true, readable: true,
-    isShared: false, shares: [], createdAt: now, updatedAt: now,
+    isShared: false, shares: [], comments: [], createdAt: now, updatedAt: now,
     data, base: null, sent: [], dirty: true, edit: 1, blocked: null, conflicts: 0, problem: null,
   };
 }
@@ -129,6 +159,7 @@ const clean = ({ fields, ...note }: RemoteNote, current?: LocalNote): LocalNote 
 /** The server took what was sent as edit number `edit`. */
 export function acceptNote(current: LocalNote, sent: NoteFields, edit: number, state: NoteState): LocalNote {
   const known = { ...current, rev: state.rev, stamp: state.stamp, sent: [], problem: null };
+  if (current.edit === edit) delete known.keep;
   return current.edit === edit
     ? { ...known, updatedAt: state.updatedAt, base: null, dirty: false }
     : { ...known, base: sent };
@@ -171,6 +202,8 @@ export function mergeFields(base: NoteFields | null, local: NoteFields, remote: 
     status,
     isPinned: pick(from.isPinned, local.isPinned, remote.isPinned),
     isFavorite: pick(from.isFavorite, local.isFavorite, remote.isFavorite),
+    kind: pick(from.kind, local.kind, remote.kind),
+    props: mergeProps(from.props, local.props, remote.props),
   };
   const { content, sealed } = local;
   if (sealed || remote.sealed || from.sealed) {
@@ -184,6 +217,10 @@ export function mergeFields(base: NoteFields | null, local: NoteFields, remote: 
   }
   const { value, conflicts } = mergeSecrets(asSecret(from), { title: local.title, tags: local.tags, content: content! }, asSecret(remote));
   return { value: { ...rest, ...value, sealed: null }, conflicts };
+}
+function mergeProps(base: NoteProps, local: NoteProps, remote: NoteProps): NoteProps {
+  const names = new Set([...Object.keys(local), ...Object.keys(remote)]);
+  return Object.fromEntries([...names].map((name) => [name, pick(base[name], local[name], remote[name])]).filter((entry): entry is [string, string | number | boolean] => entry[1] !== undefined));
 }
 export const asSecret = ({ title, tags, content }: NoteFields): NoteSecret => ({ title, tags, content: content ?? EMPTY_NOTE });
 

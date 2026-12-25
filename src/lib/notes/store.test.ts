@@ -1,15 +1,17 @@
-import { IDBFactory } from "fake-indexeddb";
+import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { sameValue } from "@/lib/notes/merge";
 import { asSecret, type LocalNote, type NoteFields, type NoteSyncRequest, type NoteSyncResponse, type RefusalReason, type RemoteNote } from "@/lib/notes/records";
 import { NoteStore, forgetNoteStores } from "@/lib/notes/store";
+import type { NoteOp } from "@/lib/notes/organise";
 import { SyncFailure } from "@/lib/tools/store";
 import { textDocument, documentText } from "@/lib/workspace";
 import type { NoteNode } from "@/lib/notebook";
+globalThis.IDBKeyRange = IDBKeyRange;
 
 const ME = "11111111-1111-4111-8111-111111111111";
 const fields = (body: string, more: Partial<NoteFields> = {}): NoteFields =>
-  ({ title: "Note", content: textDocument(body) as NoteNode, sealed: null, tags: [], status: "ACTIVE", isPinned: false, isFavorite: false, ...more });
+  ({ title: "Note", content: textDocument(body) as NoteNode, sealed: null, tags: [], status: "ACTIVE", isPinned: false, isFavorite: false, kind: "document", props: {}, ...more });
 
 /** The rules of the real server that matter to a device; it is tested itself on Postgres. */
 class Server {
@@ -19,11 +21,12 @@ class Server {
   loseAnswer = false;
   requests: NoteSyncRequest[] = [];
   personal = true;
+  ops: NoteOp[] = [];
   send = async (request: NoteSyncRequest): Promise<NoteSyncResponse> => {
     if (this.offline) throw new SyncFailure("offline");
     request = structuredClone(request);
     this.requests.push(request);
-    const answer: NoteSyncResponse = { scopes: { personal: this.personal ? { canCreate: true } : null, family: { canCreate: true } }, members: [], accepted: [], refused: [], notes: [], gone: [], more: false };
+    const answer: NoteSyncResponse = { scopes: { personal: this.personal ? { canCreate: true } : null, family: { canCreate: true } }, members: [], accepted: [], refused: [], notes: [], gone: [], more: false, settled: [], failed: [], here: [], groups: [], me: "" };
     for (const { id, scope, base, fields: next } of request.changes) {
       const page = this.pages.get(id);
       const reason = this.refuse.get(id) ?? (page || !base ? undefined : "gone");
@@ -34,6 +37,7 @@ class Server {
       request.known[id] = stamp;
       answer.accepted.push({ id, rev, stamp, updatedAt });
     }
+    for (const op of request.ops ?? []) { this.ops.push(op); answer.settled.push(op.key); if (op.op === "erase") this.pages.delete(op.pageId); }
     answer.notes = [...this.pages.values()].filter((page) => request.known[page.id] !== page.stamp).map((page) => structuredClone(page));
     answer.gone = Object.keys(request.known).filter((id) => !this.pages.has(id));
     if (this.loseAnswer) { this.loseAnswer = false; throw new SyncFailure("offline"); }
@@ -44,7 +48,7 @@ class Server {
     const rev = (old?.rev ?? 0) + 1;
     const role = more.role ?? old?.role ?? "owner";
     this.pages.set(id, {
-      scope: "personal", canDelete: true, readable: true, isShared: false, shares: [], createdAt: "2026-01-01T00:00:00.000Z", ...old, ...more,
+      scope: "personal", canDelete: true, readable: true, isShared: false, shares: [], comments: [], createdAt: "2026-01-01T00:00:00.000Z", ...old, ...more,
       id, rev, role, stamp: `${rev}.${role}`, updatedAt: `2026-01-01T00:00:${String(rev).padStart(2, "0")}.000Z`, fields: structuredClone(next),
     });
   }
