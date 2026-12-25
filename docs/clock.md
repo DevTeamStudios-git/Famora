@@ -25,10 +25,34 @@ app. Both sides are tested with `schedule-cases.json`: add a case there for a ne
 |---|---|---|
 | `alarm` | `Alarm` in `alarms.ts` | rings on every signed-in phone, and in an open tab |
 | `timer` | `Timer` in `timers.ts` | seen everywhere, rings only on `device`, where it was started |
-| `stopwatch` | `Stopwatch` in `timers.ts` | |
+| `stopwatch` | `Stopwatch` in `timers.ts` | one, with a fixed id |
+| `city` | `City` in `cities.ts` | the id follows from the name, so adding twice is one |
 
 Snoozing and "last look" belong to one device (`RingState`; `store.setLocal` on the web,
 `ClockStore` on the phone) and are not synced.
+
+Settings are in `src/lib/tools/clock-settings.ts` and belong to the profile all tools share.
+
+## Ringing in a browser
+
+A page that is closed cannot ring, and the Clock says so. While any personal tool is open,
+`ClockKeeper` (`src/components/tools/clock/keeper.tsx`) rings on top of it.
+
+- A small worker (`wake.worker.ts`) keeps the time, because browsers slow down the timers of
+  a hidden tab. It is only a wake-up: what is due is always worked out from the time.
+- What rings, is snoozed or was missed is `Desk` (`desk.ts`), saved in this browser. A reload
+  goes on ringing.
+- With several tabs open all show the ring screen and one makes the noise (`navigator.locks`).
+- Notifications go through the service worker (`sw.js` opens the Clock on a tap).
+- The screen can be kept on while a timer runs; that only works while the tab is visible.
+
+## The old Clock app
+
+It kept its data in its own page (`clk_cfg`, `clk_alarms`, `clk_world`). Clock → More has a
+script to run there; it saves `old-clock.json`, which the same page reads. `import.ts` checks
+every value, skips the three untouched examples, and gives each entry an id that follows from
+the old one. Importing again therefore adds nothing twice and changes nothing edited since.
+A phone gets the result by syncing.
 
 ## Between web and phone
 
@@ -62,9 +86,17 @@ zone change. It rings what is due and asks Android for the next one (`setAlarmCl
 `clockProblems` in `mobile/src/clock/native.ts` says this to the member. Force-stopping the
 app in Android's settings cancels its alarms until it is opened again; no app can change that.
 
+## Without a connection on Android
+
+The app cannot sign in without a connection, but the phone knows whose alarms it keeps. The
+start screen then offers "Open Clock" (`member()` in `ToolsNativeModule.kt`). Signing out
+forgets this.
+
 ## Tests
 
 - `pnpm exec vitest run src/lib/tools/clock src/components/tools/clock src/server/tools`
-- `npx jest __tests__/personal.test.ts` in `mobile`
+- `e2e-auth/clock.spec.ts`: the whole Clock in a browser. Notifications need real Chrome, and
+  the offline test a production build
+- `npx jest __tests__/personal.test.ts __tests__/clock.test.tsx` in `mobile`
 - `gradlew :app:testDebugUnitTest` in `mobile/android`
 - `node scripts/android-clock-test.mjs`: really rings on an emulator

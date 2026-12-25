@@ -104,3 +104,7 @@ export async function showNotice(title: string, options: { body: string; tag: st
     return "unsupported";
   }
 }
+export async function closeNotice(tag: string) {
+  const registration = await navigator.serviceWorker?.getRegistration().catch(() => undefined);
+  for (const notice of (await registration?.getNotifications?.({ tag }).catch(() => [])) ?? []) notice.close();
+}
