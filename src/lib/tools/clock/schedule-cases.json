@@ -1,0 +1,23 @@
+[
+  {"name": "a weekday morning, a second before", "zone": "Europe/Paris", "after": "2026-12-25T05:59:59Z", "alarm": {"hour": 7, "minute": 0, "repeat": "weekdays", "on": true}, "next": "2026-12-25T06:00:00Z"},
+  {"name": "exactly when it rings, the next one is after the weekend", "zone": "Europe/Paris", "after": "2026-12-25T06:00:00Z", "alarm": {"hour": 7, "minute": 0, "repeat": "weekdays", "on": true}, "next": "2026-12-28T06:00:00Z"},
+  {"name": "weekends skip Friday", "zone": "America/New_York", "after": "2026-12-25T15:00:00Z", "alarm": {"hour": 9, "minute": 30, "repeat": "weekends", "on": true}, "next": "2026-12-26T14:30:00Z"},
+  {"name": "18:30 stays in the evening", "zone": "UTC", "after": "2026-12-25T06:31:00Z", "alarm": {"hour": 18, "minute": 30, "repeat": "daily", "on": true}, "next": "2026-12-25T18:30:00Z"},
+  {"name": "a time that spring skips rings an hour later", "zone": "Europe/Paris", "after": "2026-03-28T12:00:00Z", "alarm": {"hour": 2, "minute": 30, "repeat": "daily", "on": true}, "next": "2026-03-29T01:30:00Z"},
+  {"name": "and is itself again the day after", "zone": "Europe/Paris", "after": "2026-03-29T01:30:00Z", "alarm": {"hour": 2, "minute": 30, "repeat": "daily", "on": true}, "next": "2026-03-30T00:30:00Z"},
+  {"name": "a time that comes twice in autumn rings the first time", "zone": "Europe/Paris", "after": "2026-10-24T12:00:00Z", "alarm": {"hour": 2, "minute": 30, "repeat": "daily", "on": true}, "next": "2026-10-25T00:30:00Z"},
+  {"name": "and not the second time", "zone": "Europe/Paris", "after": "2026-10-25T00:30:00Z", "alarm": {"hour": 2, "minute": 30, "repeat": "daily", "on": true}, "next": "2026-10-26T01:30:00Z"},
+  {"name": "07:00 stays 07:00 when the clocks change", "zone": "America/New_York", "after": "2026-03-07T12:00:00Z", "alarm": {"hour": 7, "minute": 0, "repeat": "daily", "on": true}, "next": "2026-03-08T11:00:00Z"},
+  {"name": "the clocks change at midnight", "zone": "America/Havana", "after": "2026-03-07T12:00:00Z", "alarm": {"hour": 0, "minute": 0, "repeat": "daily", "on": true}, "next": "2026-03-08T05:00:00Z"},
+  {"name": "half an hour of summer time", "zone": "Australia/Lord_Howe", "after": "2026-10-03T12:00:00Z", "alarm": {"hour": 2, "minute": 15, "repeat": "daily", "on": true}, "next": "2026-10-03T15:45:00Z"},
+  {"name": "midnight, over the new year", "zone": "Asia/Kolkata", "after": "2026-12-31T18:29:59Z", "alarm": {"hour": 0, "minute": 0, "repeat": "daily", "on": true}, "next": "2026-12-31T18:30:00Z"},
+  {"name": "Saturday starts early there", "zone": "Pacific/Kiritimati", "after": "2026-12-25T10:00:00Z", "alarm": {"hour": 8, "minute": 0, "repeat": "weekends", "on": true}, "next": "2026-12-25T18:00:00Z"},
+  {"name": "one weekday, on its own day after it rang", "zone": "UTC", "after": "2026-12-30T08:00:00Z", "alarm": {"hour": 8, "minute": 0, "repeat": "custom", "on": true, "days": [3]}, "next": "2027-01-06T08:00:00Z"},
+  {"name": "no days chosen never rings", "zone": "UTC", "after": "2026-12-30T08:00:00Z", "alarm": {"hour": 8, "minute": 0, "repeat": "custom", "on": true, "days": []}, "next": null},
+  {"name": "February 29", "zone": "Asia/Tokyo", "after": "2028-02-28T10:00:00Z", "alarm": {"hour": 9, "minute": 0, "repeat": "once", "on": true, "date": "2028-02-29"}, "next": "2028-02-29T00:00:00Z"},
+  {"name": "no February 29 this year", "zone": "Asia/Tokyo", "after": "2026-02-01T10:00:00Z", "alarm": {"hour": 9, "minute": 0, "repeat": "once", "on": true, "date": "2027-02-29"}, "next": null},
+  {"name": "daily over February 29", "zone": "Asia/Tokyo", "after": "2028-02-29T00:00:00Z", "alarm": {"hour": 9, "minute": 0, "repeat": "daily", "on": true}, "next": "2028-03-01T00:00:00Z"},
+  {"name": "once is over after its day", "zone": "UTC", "after": "2026-12-25T07:00:00Z", "alarm": {"hour": 7, "minute": 0, "repeat": "once", "on": true, "date": "2026-12-25"}, "next": null},
+  {"name": "turned off", "zone": "UTC", "after": "2026-12-25T06:00:00Z", "alarm": {"hour": 7, "minute": 0, "repeat": "daily", "on": false}, "next": null},
+  {"name": "an impossible time", "zone": "UTC", "after": "2026-12-25T06:00:00Z", "alarm": {"hour": 25, "minute": 0, "repeat": "daily", "on": true}, "next": null}
+]

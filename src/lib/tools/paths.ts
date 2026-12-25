@@ -4,4 +4,4 @@
  * lose what is on screen. Kept apart from the catalog, which every page of the
  * app would otherwise load. The same list is OFFLINE_PATHS there.
  */
-export const LOCAL_PATHS: readonly string[] = ["/tools/calculator", "/tools/clock", "/tools/settings"];
+export const LOCAL_PATHS: readonly string[] = ["/tools/calculator", "/tools/clock", "/tools/settings", "/notebook", "/notebook/personal"];

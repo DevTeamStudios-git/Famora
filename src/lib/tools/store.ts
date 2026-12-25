@@ -129,6 +129,17 @@ export class ToolStore {
   async getLocal<T>(key: string): Promise<T | undefined> {
     return wait(this.database.transaction(META).objectStore(META).get(`local:${key}`));
   }
+  /** Changes it in one step, so two tabs never undo each other. Returning the same value saves nothing. */
+  async editLocal<T>(key: string, change: (value: T | undefined) => T): Promise<T> {
+    let result!: { before: T | undefined; after: T };
+    await this.write(async (_, meta) => {
+      const before = await wait<T | undefined>(meta.get(`local:${key}`));
+      result = { before, after: change(before) };
+      if (result.after !== before) meta.put(result.after, `local:${key}`);
+    });
+    if (result.after !== result.before) await this.changed();
+    return result.after;
+  }
   async setLocal(key: string, value: unknown) {
     await this.write((_, meta) => {
       if (value === undefined) meta.delete(`local:${key}`);

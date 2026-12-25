@@ -183,6 +183,7 @@ export function routeForPath(
       : shared[1] === 'deleted'
       ? { name: 'shared-deleted' }
       : { name: 'shared-post', id: shared[1] };
+  if (url.pathname === '/tools/clock') return { name: 'clock' };
   if (url.pathname === '/games') return { name: 'games' };
   if (url.pathname === '/games/chess') return { name: 'game-chess' };
   if (url.pathname === '/games/uno') return { name: 'game-uno' };

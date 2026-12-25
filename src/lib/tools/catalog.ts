@@ -1,6 +1,7 @@
 import type { FeatureKey } from "@/lib/realtime/registry";
 import { CALCULATOR_SETTINGS } from "@/lib/tools/calculator/settings";
 import { NOTEBOOK_SETTINGS } from "@/lib/notes/settings";
+import { CLOCK_SETTINGS } from "@/lib/tools/clock-settings";
 import { SUITE_SETTINGS, type SettingDefs } from "@/lib/tools/settings";
 
 /**
@@ -9,7 +10,7 @@ import { SUITE_SETTINGS, type SettingDefs } from "@/lib/tools/settings";
  */
 export const TOOL_APPS = [
   { key: "calculator", title: "Calculator", path: "/tools/calculator", feature: "calculator", ready: true },
-  { key: "clock", title: "Clock", path: "/tools/clock", feature: "clock", ready: false },
+  { key: "clock", title: "Clock", path: "/tools/clock", feature: "clock", ready: true },
 ] as const satisfies readonly { key: string; title: string; path: string; feature: FeatureKey; ready: boolean }[];
 
 export const TOOL_SETTINGS_PATH = "/tools/settings";
@@ -21,4 +22,5 @@ export const SETTING_GROUPS: readonly { title: string; defs: SettingDefs }[] = [
   { title: "All tools", defs: SUITE_SETTINGS },
   { title: "Calculator", defs: CALCULATOR_SETTINGS },
   { title: "Notebook", defs: NOTEBOOK_SETTINGS },
+  { title: "Clock", defs: CLOCK_SETTINGS },
 ];

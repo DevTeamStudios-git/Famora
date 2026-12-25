@@ -1,5 +1,6 @@
 import { Lexend } from "next/font/google";
 import { requireAccess } from "@/server/workspace-access";
+import { ClockKeeper } from "@/components/tools/clock/keeper";
 import { ToolsProvider } from "@/components/tools/provider";
 import { ToolSkeleton } from "@/components/tools/surface";
 
@@ -10,7 +11,7 @@ export default async function PersonalToolsLayout({ children }: { children: Reac
   const access = await requireAccess();
   return (
     <div className={`${lexend.variable} contents`}>
-      <ToolsProvider userId={access.user.id} fallback={<ToolSkeleton />}>{children}</ToolsProvider>
+      <ToolsProvider userId={access.user.id} fallback={<ToolSkeleton />}><ClockKeeper>{children}</ClockKeeper></ToolsProvider>
     </div>
   );
 }

@@ -26,6 +26,8 @@ import { WorkspaceScreen } from './workspace';
 import { HomeScreen } from './home';
 import { AgendaScreen, EventScreen, LinkedEvent } from './agenda';
 import { ChatScreen, DMScreen } from './chat';
+import { ClockScreen } from './clock/ClockScreen';
+import { usePhoneStore } from './personal/PersonalProvider';
 import { AdminScreen } from './admin';
 import { MembersScreen, navigatePath, SearchScreen } from './resources';
 import { useNotifications } from './notifications/context';
@@ -67,6 +69,9 @@ export default function Famora() {
   const c = usePalette();
   const route = stack[stack.length - 1];
   const typing = useKeyboardOpen();
+  // Alarms are kept on the phone, so they open without a connection.
+  const kept = usePhoneStore();
+  const [clockOnly, setClockOnly] = useState(false);
   // Some titles only arrive with the screen's data, like a member's name.
   const [named, setNamed] = useState<{ route: Route; title: string; subtitle?: string } | null>(null);
   const onTitle = useCallback(
@@ -135,6 +140,10 @@ export default function Famora() {
   }, [opened, ready]);
   useEffect(() => {
     const listener = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (!ready && clockOnly) {
+        setClockOnly(false);
+        return true;
+      }
       // Closing the family search leaves its screen; a list only stops searching.
       if (query !== null && route.name !== 'search') {
         setFind(null);
@@ -153,7 +162,7 @@ export default function Famora() {
     return () => listener.remove();
     // `back` and `tab` only use refs and state setters, so old ones still work.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [stack.length, route.name, query !== null]);
+  }, [stack.length, route.name, query !== null, ready, clockOnly]);
   const permitted = (permission: string, feature?: string) =>
     !!session?.permissions.includes(permission) &&
     (!feature ||
@@ -241,6 +250,12 @@ export default function Famora() {
             navigate={navigate}
             onTitle={onTitle}
           />
+        ) : (
+          <Unavailable />
+        );
+      case 'clock':
+        return session?.features.find(flag => flag.key === 'clock')?.enabled !== false ? (
+          <ClockScreen />
         ) : (
           <Unavailable />
         );
@@ -378,7 +393,12 @@ export default function Famora() {
         <StatusBar
           barStyle={c.dark ? 'light-content' : 'dark-content'}
         />
-        {!session ? (
+        {!session && kept && clockOnly ? (
+          <>
+            <AppBar title={t('Clock')} onBack={() => setClockOnly(false)} />
+            <ClockScreen />
+          </>
+        ) : !session ? (
           <ScrollView
             contentContainerStyle={{
               flexGrow: 1,
@@ -426,6 +446,16 @@ export default function Famora() {
                 <Label muted>
                   {t('Sign in with an approved family Google account.')}
                 </Label>
+                {kept ? (
+                  <>
+                    <Button quiet onPress={() => setClockOnly(true)}>
+                      {t('Open Clock')}
+                    </Button>
+                    <Label muted>
+                      {t('Your alarms ring without a connection, and you can still change them.')}
+                    </Label>
+                  </>
+                ) : null}
                 <Button quiet onPress={() => setServerEditor(true)}>
                   {t('Server settings')}
                 </Button>

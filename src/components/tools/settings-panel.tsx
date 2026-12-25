@@ -58,7 +58,7 @@ export function SettingsPanel() {
   );
 }
 
-function SettingSection({ group, section, defs, found, index }: { group: string; section: string; defs: SettingDefs; found: Set<string>; index: number }) {
+export function SettingSection({ group, section, defs, found, index }: { group: string; section: string; defs: SettingDefs; found: Set<string>; index: number }) {
   const t = useT();
   const { values, set, resetSection } = useToolSettings(defs);
   const heading = React.useId();

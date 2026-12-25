@@ -157,6 +157,9 @@ import {
 } from "@/server/actions/shared";
 import { getShared, listDeletedShared, listShared, listSharedAudience, searchShared } from "@/server/queries/shared";
 import { SharedError } from "@/server/shared/access";
+import type { SyncRequest } from "@/lib/tools/records";
+import { syncToolRecords, ToolSyncError } from "@/server/tools/sync";
+import { tellPhones } from "@/server/tools/tell-phones";
 import { tKey } from "@/lib/games/builder/limits";
 import type { VideoContent } from "@/lib/games/builder/slides";
 import { unblockPlayer } from "@/server/actions/game-players";
@@ -547,6 +550,14 @@ async function handle(request: NextRequest, context: Context) {
           return json(await saveProfile(await formBody(request)));
         if (resource === "preferences")
           return json(await savePreferences(id, await formBody(request)));
+        if (resource === "tools-sync") {
+          // The phone names whose records it sends; see src/app/api/tools/sync.
+          if (request.headers.get("x-famora-user") !== access.user.id) return json({ error: t("Your session has expired.") }, 401);
+          const body = (await jsonBody(request)) as SyncRequest;
+          const answer = await syncToolRecords(access.user.id, body);
+          tellPhones(access.user.id, body.changes, answer.accepted);
+          return json(answer);
+        }
         // A quiz cover or question image (PNG, JPEG, WebP or GIF, 4 MB).
         if (resource === "games-image") {
           const result = await uploadQuizImage(await formBody(request));
@@ -879,6 +890,7 @@ async function handle(request: NextRequest, context: Context) {
       if (error instanceof GameError)
         return json({ error: t(error.message), issues: error.issues, reason: error.reason }, 400);
       if (error instanceof SharedError) return json({ error: t(error.message) }, 400);
+      if (error instanceof ToolSyncError) return json({ error: t(error.message) }, 409);
       if (error instanceof z.ZodError)
         return json(
           { error: t(error.issues[0]?.message ?? "Invalid request.") },

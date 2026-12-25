@@ -4,6 +4,7 @@ import { ListGroup, ListRow, SectionHeader } from '../components';
 import { Icon, toolIcons, type IconName } from '../icons';
 import { t } from '../i18n';
 import { useNotifications } from '../notifications/context';
+import { toolsNative } from '../personal/native';
 import { CONTENT_WIDTH, space, usePalette } from '../theme';
 import type { AppSession as Session, Route } from '../types';
 import type { Permitted } from './routes';
@@ -27,6 +28,7 @@ export function MoreScreen({
 }) {
   const c = usePalette();
   const { unread } = useNotifications();
+  const clock = session.features.find(flag => flag.key === 'clock')?.enabled !== false;
   const groups: { title: string; entries: (Entry | false)[] }[] = [
     {
       title: t('Family tools'),
@@ -44,6 +46,18 @@ export function MoreScreen({
           icon: 'shared',
           route: { name: 'shared' },
           testID: 'tool-shared',
+        },
+      ],
+    },
+    {
+      title: t('My tools'),
+      entries: [
+        !!toolsNative && clock && {
+          title: t('Clock'),
+          detail: t('Alarms, timers and world clock'),
+          icon: 'alarm',
+          route: { name: 'clock' },
+          testID: 'tool-clock',
         },
       ],
     },

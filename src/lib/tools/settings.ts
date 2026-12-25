@@ -5,7 +5,7 @@
  * A profile stores only what a member changed, so a better default reaches
  * everyone who never touched the setting, and "reset" means "forget".
  */
-import type { Json, RecordData } from "@/lib/tools/records";
+import type { Json, RecordData } from "./records";
 
 type Common = {
   section: string; label: string; hint?: string; words?: string;
@@ -266,7 +266,8 @@ export function timeOptions(settings: Pick<SuiteSettings, "timeFormat">): Intl.D
 
 /* ------------------------------------------------------------- shortcuts */
 const MODIFIERS = ["Ctrl", "Alt", "Shift"] as const;
-type KeyPress = Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "altKey" | "shiftKey"> & { code?: string };
+/** What is needed of a KeyboardEvent; the phone app, which shares this file, has no such type. */
+type KeyPress = { key: string; ctrlKey: boolean; metaKey: boolean; altKey: boolean; shiftKey: boolean; code?: string };
 const NAMED: Record<string, string> = { " ": "Space", "+": "Plus", esc: "Escape", del: "Delete" };
 const keyName = (key: string) => NAMED[key] ?? NAMED[key.toLowerCase()] ?? (key.length === 1 ? key.toUpperCase() : key[0].toUpperCase() + key.slice(1));
 /** "ctrl+shift+z" as "Ctrl+Shift+Z"; null when it is not a key. */

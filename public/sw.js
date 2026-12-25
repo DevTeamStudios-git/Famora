@@ -35,6 +35,22 @@ self.addEventListener("fetch", (event) => {
   }
 });
 
+// An alarm's notification brings its page back, or opens it.
+self.addEventListener("notificationclick", (event) => {
+  const path = event.notification.data?.url;
+  if (!TOOL_PATHS.includes(path)) return;
+  event.notification.close();
+  event.waitUntil(
+    (async () => {
+      const pages = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+      const paths = pages.map((page) => new URL(page.url).pathname);
+      const open = pages[paths.indexOf(path)] ?? pages[paths.findIndex((other) => TOOL_PATHS.includes(other))];
+      if (open) await open.focus();
+      else await self.clients.openWindow(path);
+    })(),
+  );
+});
+
 async function openTool(request, path) {
   const saved = await caches.match(path, { cacheName: PAGES });
   const network = fetch(request);
