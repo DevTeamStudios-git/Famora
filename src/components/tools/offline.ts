@@ -1,5 +1,6 @@
 import { OFFLINE_PATHS } from "@/lib/tools/catalog";
 import { forgetToolStores } from "@/lib/tools/store";
+import { forgetNoteStores } from "@/lib/notes/store";
 
 /** Cache names start with this; the same word is in public/sw.js. */
 const CACHES = "famora-tools";
@@ -34,4 +35,5 @@ export async function forgetTools() {
   if ("caches" in window)
     await Promise.all((await caches.keys()).filter((name) => name.startsWith(CACHES)).map((name) => caches.delete(name)));
   await forgetToolStores();
+  await forgetNoteStores();
 }

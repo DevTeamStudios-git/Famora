@@ -113,7 +113,7 @@ test.describe.serial("authenticated family workflows", () => {
       await page.getByRole("button", { name: "Add new" }).click();
       const dialog = page.getByRole("dialog");
       await dialog.getByLabel("Title", { exact: true }).fill(entry.title);
-      await dialog.getByRole("textbox").last().fill(entry.body);
+      await dialog.getByTestId("rich-note-content").fill(entry.body);
       await dialog.getByRole("button", { name: "Save", exact: true }).click();
       await expect(dialog).toBeHidden();
       await expect(
@@ -125,7 +125,7 @@ test.describe.serial("authenticated family workflows", () => {
       ).toContainText(entry.body);
       const card = page.getByRole("article").filter({ hasText: entry.title });
       await card.getByRole("button", { name: "Edit", exact: true }).click();
-      await dialog.getByRole("textbox").last().fill("Updated note body");
+      await dialog.getByTestId("rich-note-content").fill("Updated note body");
       await dialog.getByRole("button", { name: "Save", exact: true }).click();
       await expect(dialog).toBeHidden();
       await expect(card).toContainText("Updated note body");

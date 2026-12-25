@@ -7,6 +7,7 @@ import { Bold, Italic, Underline, List, ListOrdered, ListChecks, Heading2, Quote
 import { useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { safeNoteLink, type NoteNode } from "@/lib/notebook";
+import { cleanHtml } from "@/lib/notes/html";
 import { useT } from "@/lib/i18n/client";
 
 export default function RichNoteEditor({ content, editable, onChange }: { content: NoteNode; editable: boolean; onChange: (document: NoteNode) => void }) {
@@ -14,7 +15,7 @@ export default function RichNoteEditor({ content, editable, onChange }: { conten
   const editor = useEditor({
     extensions: [StarterKit.configure({ heading: { levels: [1, 2, 3] }, link: { openOnClick: false, isAllowedUri: safeNoteLink } }), TaskList, TaskItem.configure({ nested: true })],
     content, immediatelyRender: false, editable,
-    editorProps: { attributes: { class: "min-h-[380px] outline-none px-5 py-6 sm:px-9", role: "textbox", "aria-label": t("Note content"), "aria-multiline": "true", "data-testid": "rich-note-content" } },
+    editorProps: { transformPastedHTML: cleanHtml, attributes: { class: "min-h-[380px] outline-none px-5 py-6 sm:px-9", role: "textbox", "aria-label": t("Note content"), "aria-multiline": "true", "data-testid": "rich-note-content" } },
     onUpdate: ({ editor: active }) => onChange(active.getJSON() as NoteNode),
   });
   useEffect(() => { editor?.setEditable(editable); }, [editor, editable]);

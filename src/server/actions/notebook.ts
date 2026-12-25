@@ -1,6 +1,8 @@
 "use server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma/client";
+import { Prisma } from "@/generated/prisma/client";
+import { lockPage } from "@/server/notes/sync";
 import { requireAccess } from "@/server/workspace-access";
 import { revalidatePath } from "next/cache";
 import { documentText, textDocument } from "@/lib/workspace";
@@ -30,7 +32,8 @@ export async function fetchNoteHistory(pageId: string, personal: boolean) {
   });
   if (!page) throw new Error("Note not found.");
   const versions = await prisma.notebookPageVersion.findMany({
-    where: { pageId },
+    // The app cannot open what was locked.
+    where: { pageId, sealed: { equals: Prisma.DbNull }, page: { sealed: { equals: Prisma.DbNull } } },
     select: { id: true, content: true, createdAt: true },
     orderBy: { createdAt: "desc" },
     take: 30,
@@ -51,18 +54,20 @@ export async function restoreNoteVersion(
   const { access, notebook } = await scope(personal === true, true);
   try {
     await prisma.$transaction(async (tx) => {
+      await lockPage(tx, pageId);
       const page = await tx.notebookPage.findFirst({
         where: { id: pageId, notebook, deletedAt: null },
       });
       const version = await tx.notebookPageVersion.findFirst({
         where: { id: versionId, pageId },
       });
-      if (!page || !version) throw new Error("Version not found.");
+      if (!page || !version || page.sealed || version.sealed) throw new Error("Version not found.");
       await tx.notebookPageVersion.create({
         data: {
           pageId,
           editorMemberId: access.memberId,
           content: page.content ?? textDocument(""),
+          rev: page.rev,
         },
       });
       await tx.notebookPage.update({

@@ -12,7 +12,7 @@ export const TOOL_APPS = [
 
 export const TOOL_SETTINGS_PATH = "/tools/settings";
 /** Pages the service worker keeps for offline use; the same list is in public/sw.js. */
-export const OFFLINE_PATHS: readonly string[] = [...TOOL_APPS.map((tool) => tool.path), TOOL_SETTINGS_PATH];
+export const OFFLINE_PATHS: readonly string[] = [...TOOL_APPS.map((tool) => tool.path), TOOL_SETTINGS_PATH, "/notebook", "/notebook/personal"];
 
 /** Every setting on the settings page. A tool adds its own group here. */
 export const SETTING_GROUPS: readonly { title: string; defs: SettingDefs }[] = [

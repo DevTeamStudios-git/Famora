@@ -101,7 +101,7 @@ beforeEach(() => {
   mocks.db.familyFeature.findUnique.mockResolvedValue(null);
   mocks.db.familySettings.findUnique.mockResolvedValue(null);
   mocks.transaction.mockImplementation(
-    async (callback: (db: typeof mocks.db) => unknown) => callback(mocks.db),
+    async (callback: (db: unknown) => unknown) => callback({ ...mocks.db, $queryRaw: vi.fn() }),
   );
 });
 describe("workspace mutations and authorization", () => {
@@ -204,7 +204,7 @@ describe("workspace mutations and authorization", () => {
   });
   it("snapshots note content before editing", async () => {
     const old = { type: "doc", content: [] };
-    mocks.db.notebookPage.findFirst.mockResolvedValue({ content: old });
+    mocks.db.notebookPage.findFirst.mockResolvedValue({ content: old, sealed: null, rev: 3 });
     expect(
       (
         await saveWorkspaceItem(
@@ -215,7 +215,7 @@ describe("workspace mutations and authorization", () => {
       ).success,
     ).toBeTruthy();
     expect(mocks.db.notebookPageVersion.create).toHaveBeenCalledWith({
-      data: { pageId: id, editorMemberId: mocks.access.memberId, content: old },
+      data: { pageId: id, editorMemberId: mocks.access.memberId, content: old, rev: 3 },
     });
   });
   it("blocks deletion when the role lacks tasks.delete", async () => {

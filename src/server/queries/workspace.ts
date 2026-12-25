@@ -12,6 +12,8 @@ import {
 import { getSupabaseServerClient } from "@/lib/supabase/server";
 import { preferencesForUser } from "@/server/queries/preferences";
 import { formatPreferredDate } from "@/lib/preferences";
+import { getT } from "@/lib/i18n/server";
+import { LOCKED_NOTE } from "@/server/notes/text";
 
 export async function loadWorkspace(kind: ModuleKey) {
   const config = modules[kind];
@@ -65,6 +67,7 @@ export async function loadWorkspace(kind: ModuleKey) {
     }
     case "notebook":
     case "personal": {
+      const t = await getT();
       const rows = await prisma.notebookPage.findMany({
         where: {
           deletedAt: null,
@@ -77,12 +80,19 @@ export async function loadWorkspace(kind: ModuleKey) {
         orderBy: { updatedAt: "desc" },
         take: 200,
       });
-      items = rows.map((r) => ({
-        id: r.id,
-        title: r.title,
-        body: documentText(r.content),
-        values: { title: r.title, body: documentText(r.content) },
-      }));
+      items = rows.map((r) => {
+        // Android has no way to open a locked note yet.
+        const body = r.sealed ? t(LOCKED_NOTE) : documentText(r.content);
+        return {
+          id: r.id,
+          title: r.title,
+          body,
+          // The app sends every value back when it saves; `rev` tells the
+          // server which version the member was editing.
+          values: { title: r.title, body, rev: String(r.rev) },
+          ...(r.sealed ? { canEdit: false } : {}),
+        };
+      });
       break;
     }
     case "contacts": {
