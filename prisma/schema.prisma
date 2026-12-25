@@ -253,6 +253,7 @@ model User {
   notebooks           Notebook[]
   notifications       Notification[]
   pushes              PushOutbox[]
+  toolRecords         ToolRecord[]
 
   @@map("users")
 }
@@ -2244,4 +2245,31 @@ model GameBlock {
   @@unique([hostMemberId, memberId])
   @@index([memberId])
   @@map("game_blocks")
+}
+
+// ---------------------------------------------------------------------------
+// Personal tools: Calculator, Clock and the settings they share
+// ---------------------------------------------------------------------------
+
+/// One thing a member keeps in a tool: an alarm, a calculation, their settings.
+/// Devices make changes offline and send them later, so the id comes from the
+/// device and `rev` counts up for each member. Read and written only through
+/// src/server/tools/sync.ts, which is what keeps `rev` in order. A deleted
+/// record stays as an empty row, or other devices would never hear about it.
+model ToolRecord {
+  userId    String    @db.Uuid
+  id        String    @db.Uuid
+  tool      String    @db.VarChar(16) // TOOLS in src/lib/tools/records.ts
+  kind      String    @db.VarChar(32)
+  data      Json
+  rev       Int
+  editedAt  DateTime // when the device made the change
+  deletedAt DateTime?
+  updatedAt DateTime  @updatedAt @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, id])
+  @@unique([userId, rev])
+  @@map("tool_records")
 }
