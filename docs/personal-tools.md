@@ -37,6 +37,14 @@ browser. Changes that were never sent stay for the same member's next sign-in.
 `supabase/migrations/20261229090100_tool_records_server_only.sql`. Both only add.
 Apply them before deploying code that uses them.
 
+## Calculator
+
+`src/lib/tools/calculator` has no browser code. `syntax.ts` is the only parser, for
+the keypads, the graphs and the programmer calculator; text is never run as code.
+`number.ts` keeps exact fractions and falls back to 60 digits. `keypad.ts` decides
+what every key does, so the page, the keyboard and the floating window agree.
+`regressions.test.ts` has one test for each bug of the old Calc.mini.
+
 ## Tests
 
 - `pnpm exec vitest run src/lib/tools`
