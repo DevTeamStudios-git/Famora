@@ -62,7 +62,9 @@ export async function proxy(request: NextRequest) {
   const isAuthRoute =
     pathname.startsWith("/login") || pathname.startsWith("/auth");
   const isPublicRoute =
-    pathname.startsWith("/setup") || pathname.startsWith("/access-denied");
+    pathname.startsWith("/setup") ||
+    pathname.startsWith("/access-denied") ||
+    pathname.startsWith("/download");
 
   if (!user && !isPublicRoute && !isAuthRoute) {
     const url = request.nextUrl.clone();
