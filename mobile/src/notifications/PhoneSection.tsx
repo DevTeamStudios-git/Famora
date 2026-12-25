@@ -1,13 +1,13 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Alert, AppState, View } from 'react-native';
 import { useAction, useClient } from '../client';
 import { AppText, Button, ListGroup, ListRow, SectionHeader, SwitchRow } from '../components';
 import { t } from '../i18n';
-import { pushNative, type PushState } from '../native';
+import { pushNative } from '../native';
 import { installId } from '../status/device';
 import { space } from '../theme';
 import { notifyError } from '../ui';
-import { askPermission, savePhone, turnOff, turnOn } from './phone';
+import { askPermission, changeAlerts, choosePhone, lookAtPhone, usePhone } from './phone';
 
 /** Asks for the permission in our own words first; Android only asks twice. */
 const explain = () =>
@@ -28,41 +28,50 @@ export function PhoneSection({ onChange }: { onChange: () => Promise<unknown> })
   const { session } = useClient();
   const action = useAction();
   const userId = session?.user.id;
-  const [state, setState] = useState<PushState | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [tested, setTested] = useState(false);
-  const look = useCallback(async () => setState(await pushNative.state()), []);
+  const { state, wish } = usePhone();
+  const asking = useRef(false);
+  const [test, setTest] = useState<'sending' | 'sent' | null>(null);
   useEffect(() => {
-    void look();
+    void lookAtPhone();
     // Back from Android's settings, the permission may be another.
     const app = AppState.addEventListener('change', next => {
-      if (next === 'active') void look();
+      if (next === 'active') void lookAtPhone();
     });
     return () => app.remove();
-  }, [look]);
+  }, []);
   if (!state?.supported || !userId) return null;
 
-  const on = state.user === userId;
-  const run = (work: () => Promise<unknown>) => {
-    setBusy(true);
-    void work()
-      .catch(notifyError)
-      .then(look)
-      .finally(() => setBusy(false));
-  };
-  const toggle = (next: boolean) =>
-    run(async () => {
-      if (!next) await turnOff(action);
-      else {
-        if (!state.allowed) {
-          if (!(await explain())) return;
-          // Still turned on when refused: it works as soon as Android allows it.
-          await askPermission();
-        }
-        await turnOn(userId, action);
+  const pending = wish?.userId === userId ? wish : null;
+  // The switch follows the finger. It is never greyed out: a second tap takes the first one back.
+  const on = pending ? pending.on : state.user === userId;
+  const ready = on && !pending && state.allowed;
+  const toggle = async (next: boolean) => {
+    if (asking.current) return;
+    if (next && !state.allowed) {
+      asking.current = true;
+      try {
+        if (!(await explain())) return;
+        // Still turned on when refused: it works as soon as Android allows it.
+        await askPermission();
+        await lookAtPhone();
+      } finally {
+        asking.current = false;
       }
-      await onChange();
-    });
+    }
+    setTest(null);
+    await choosePhone(userId, next, action);
+    await onChange();
+  };
+  const sendTest = async () => {
+    setTest('sending');
+    try {
+      await action('notification-test', undefined, await installId());
+      setTest('sent');
+    } catch (problem) {
+      setTest(null);
+      notifyError(problem);
+    }
+  };
   return (
     <View style={{ gap: space.sm }}>
       <SectionHeader title={t('This phone')} />
@@ -70,44 +79,42 @@ export function PhoneSection({ onChange }: { onChange: () => Promise<unknown> })
         <SwitchRow
           testID="phone-push"
           title={t('Notify me while Famora is closed')}
+          detail={pending?.on ? t('Turning on… This can take a few seconds.') : undefined}
           value={on}
-          disabled={busy}
-          onChange={toggle}
+          onChange={next => void toggle(next).catch(notifyError)}
         />
-        {on && state.allowed ? (
+        {ready ? (
           <SwitchRow
             testID="phone-sound"
             title={t('Sound')}
             value={state.sound}
-            disabled={busy}
-            onChange={sound => run(() => savePhone(state, { sound }))}
+            onChange={sound => void changeAlerts({ sound }).catch(notifyError)}
           />
         ) : null}
-        {on && state.allowed ? (
+        {ready ? (
           <SwitchRow
             testID="phone-vibrate"
             title={t('Vibration')}
             value={state.vibrate}
-            disabled={busy}
-            onChange={vibrate => run(() => savePhone(state, { vibrate }))}
+            onChange={vibrate => void changeAlerts({ vibrate }).catch(notifyError)}
           />
         ) : null}
-        {on && state.allowed ? (
+        {ready ? (
           <ListRow
             testID="phone-test"
             title={t('Send a test notification')}
-            detail={tested ? t('Sent. It should appear within a few seconds.') : undefined}
-            disabled={busy}
-            onPress={() =>
-              run(async () => {
-                setTested(false);
-                await action('notification-test', undefined, await installId());
-                setTested(true);
-              })
+            detail={
+              test === 'sending'
+                ? t('Sending…')
+                : test === 'sent'
+                ? t('Sent. It should appear within a few seconds.')
+                : undefined
             }
+            disabled={test === 'sending'}
+            onPress={() => void sendTest()}
           />
         ) : null}
-        {on && state.allowed ? (
+        {ready ? (
           <ListRow
             testID="phone-settings"
             title={t('More options in Android settings')}
@@ -115,7 +122,7 @@ export function PhoneSection({ onChange }: { onChange: () => Promise<unknown> })
           />
         ) : null}
       </ListGroup>
-      {on && !state.allowed ? (
+      {on && !pending && !state.allowed ? (
         <View style={{ gap: space.sm }}>
           <AppText role="secondary" tone="danger">
             {t('Android is blocking notifications from Famora. Allow them in the settings of this phone.')}

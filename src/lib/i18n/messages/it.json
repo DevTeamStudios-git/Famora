@@ -3238,5 +3238,7 @@
   "GitHub did not answer the release check. You can still download Famora directly from GitHub Releases.": "GitHub non ha risposto al controllo delle versioni. Puoi comunque scaricare Famora direttamente da GitHub Releases.",
   "Open GitHub Releases": "Apri GitHub Releases",
   "This release has no downloadable files yet.": "Questa versione non contiene ancora file scaricabili.",
-  "Download apps": "Scarica le app"
+  "Download apps": "Scarica le app",
+  "Turning on… This can take a few seconds.": "Attivazione… Può richiedere qualche secondo.",
+  "Could not turn on notifications. Check your connection and try again.": "Impossibile attivare le notifiche. Controlla la connessione e riprova."
 }

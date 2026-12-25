@@ -3160,5 +3160,7 @@
   "GitHub did not answer the release check. You can still download Famora directly from GitHub Releases.": "GitHub did not answer the release check. You can still download Famora directly from GitHub Releases.",
   "Open GitHub Releases": "Open GitHub Releases",
   "This release has no downloadable files yet.": "This release has no downloadable files yet.",
-  "Download apps": "Download apps"
+  "Download apps": "Download apps",
+  "Turning on… This can take a few seconds.": "Turning on… This can take a few seconds.",
+  "Could not turn on notifications. Check your connection and try again.": "Could not turn on notifications. Check your connection and try again."
 }

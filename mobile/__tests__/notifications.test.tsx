@@ -11,7 +11,8 @@ import { NotificationBanner } from '../src/notifications/NotificationBanner';
 import { NotificationProvider } from '../src/notifications/NotificationProvider';
 import { NotificationSettingsScreen } from '../src/notifications/NotificationSettings';
 import { NotificationsScreen } from '../src/notifications/NotificationsScreen';
-import { checkIn, leavePhone, openedNotification } from '../src/notifications/phone';
+import { checkIn, choosePhone, leavePhone, openedNotification } from '../src/notifications/phone';
+import { getToken } from '@react-native-firebase/messaging';
 
 const mockAction = jest.fn();
 const mockApi = jest.fn();
@@ -221,7 +222,8 @@ describe('this phone', () => {
       muted: [],
     };
   });
-  afterEach(() => {
+  afterEach(async () => {
+    await act(async () => view.unmount());
     Platform.OS = os;
     Object.defineProperty(Platform, 'Version', version!);
     jest.restoreAllMocks();
@@ -270,6 +272,68 @@ describe('this phone', () => {
     mockAction.mockRejectedValue(new Error('offline'));
     jest.spyOn(Alert, 'alert').mockImplementation(() => {});
     await press('phone-push');
+    expect(mockPhone.current.user).toBeNull();
+  });
+  test('the switch answers at once, also after leaving the settings', async () => {
+    mockPhone.current.allowed = true;
+    let arrive = (_token: string) => {};
+    jest.mocked(getToken).mockImplementationOnce(() => new Promise(done => (arrive = done)));
+    const row = () => byId('phone-push').props;
+    await render(<NotificationSettingsScreen />);
+    expect(row().accessibilityState).toEqual({ checked: false, disabled: false });
+    await press('phone-push');
+    expect(row().accessibilityState).toEqual({ checked: true, disabled: false });
+    expect(row().accessibilityLabel).toContain('Turning on…');
+    expect(byId('phone-test')).toBeUndefined();
+    await act(async () => view.unmount());
+    await render(<NotificationSettingsScreen />);
+    expect(row().accessibilityState.checked).toBe(true);
+    await act(async () => arrive('phone-address-0123456789'));
+    await settle(10);
+    expect(mockPhone.current.user).toBe('u1');
+    expect(row().accessibilityLabel).not.toContain('Turning on…');
+    expect(byId('phone-test')).toBeDefined();
+  });
+  test('tries again when Google has no answer, and says so when nothing helps', async () => {
+    mockPhone.current.allowed = true;
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    jest.mocked(getToken).mockRejectedValueOnce(new Error('SERVICE_NOT_AVAILABLE')).mockImplementationOnce(() => new Promise(() => {}));
+    await render(<NotificationSettingsScreen />);
+    await press('phone-push');
+    await settle(20000);
+    expect(mockPhone.current.user).toBe('u1');
+    expect(alert).not.toHaveBeenCalled();
+    await press('phone-push');
+    await settle(10);
+    expect(mockPhone.current.user).toBeNull();
+    mockAction.mockRejectedValue(new Error('offline'));
+    await press('phone-push');
+    await settle(5000);
+    expect(alert).toHaveBeenCalledTimes(1);
+    expect(byId('phone-push').props.accessibilityState.checked).toBe(false);
+  });
+  test('the last of several taps counts, whatever else is going on', async () => {
+    mockPhone.current = { ...mockPhone.current, allowed: true, user: 'u1' };
+    let answered = () => {};
+    mockAction.mockImplementationOnce(() => new Promise(done => (answered = () => done({ on: true }))));
+    const start = checkIn('u1', mockAction);
+    const off = choosePhone('u1', false, mockAction);
+    const on = choosePhone('u1', true, mockAction);
+    const last = choosePhone('u1', false, mockAction);
+    await settle(10);
+    answered();
+    await Promise.all([start, off, on, last]);
+    expect(actions().map(([name]) => name)).toEqual(['notification-phone-on', 'notification-phone-off']);
+    expect(mockPhone.current.user).toBeNull();
+  });
+  test('signing out stops what was still being turned on', async () => {
+    let answered = () => {};
+    mockAction.mockImplementationOnce(() => new Promise(done => (answered = () => done({ on: true }))));
+    const on = choosePhone('u1', true, mockAction);
+    await settle(10);
+    await leavePhone();
+    answered();
+    await on;
     expect(mockPhone.current.user).toBeNull();
   });
   test('says nothing of phones without Firebase or with an older server', async () => {
