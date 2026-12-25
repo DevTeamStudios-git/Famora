@@ -1102,6 +1102,7 @@ model Notebook {
   family Family?        @relation(fields: [familyId], references: [id], onDelete: Cascade)
   owner  User?          @relation(fields: [ownerId], references: [id], onDelete: Cascade)
   pages  NotebookPage[]
+  groups NotebookGroup[]
 
   @@index([familyId, type])
   @@index([ownerId, type])
@@ -1112,7 +1113,13 @@ model NotebookPage {
   id                String     @id @default(uuid()) @db.Uuid
   notebookId        String     @db.Uuid
   title             String
-  content           Json // structured editor JSON (Tiptap)
+  content           Json // structured editor JSON (Tiptap); blank while locked
+  // Goes up by itself with every update (a trigger in the notebook_sync migration).
+  rev               Int        @default(1)
+  sealed            Json? // a locked note's encrypted title, tags and text (src/lib/notes/seal.ts)
+  textRev           Int? // the rev at which the text last changed; null before notebook_editor
+  kind              String     @default("document") // "document" or "quick"
+  props             Json       @default("{}") // folder, colour, reminder, page layout (src/lib/notes/props.ts)
   status            PageStatus @default(ACTIVE)
   isFavorite        Boolean    @default(false)
   isPinned          Boolean    @default(false)
@@ -1127,6 +1134,9 @@ model NotebookPage {
   versions NotebookPageVersion[]
   tags     PageTag[]
   shares   SharedPageGrant[]
+  comments NotebookComment[]
+  media    NotebookMedia[]
+  presence NotebookPresence[]
 
   @@index([notebookId, status])
   @@index([isFavorite])
@@ -1138,6 +1148,11 @@ model NotebookPageVersion {
   pageId         String   @db.Uuid
   editorMemberId String   @db.Uuid
   content        Json
+  sealed         Json?
+  rev            Int? // the page's last rev with this content; null for older versions
+  fromRev        Int? // the page's first rev with this content
+  title          String?
+  name           String? // given by a member who saved this version on purpose
   createdAt      DateTime @default(now())
 
   page NotebookPage @relation(fields: [pageId], references: [id], onDelete: Cascade)
@@ -1146,11 +1161,73 @@ model NotebookPageVersion {
   @@map("notebook_page_versions")
 }
 
+/// A folder, or the colour of a label. Labels themselves are page tags.
+model NotebookGroup {
+  id         String   @id @db.Uuid
+  notebookId String   @db.Uuid
+  kind       String // "folder" or "label"
+  name       String
+  color      String
+  updatedAt  DateTime @updatedAt @default(now())
+
+  notebook Notebook @relation(fields: [notebookId], references: [id], onDelete: Cascade)
+
+  @@index([notebookId])
+  @@map("notebook_groups")
+}
+
+/// Comments are kept apart from the text, so commenting needs no right to edit.
+model NotebookComment {
+  id         String    @id @db.Uuid
+  pageId     String    @db.Uuid
+  memberId   String    @db.Uuid
+  parentId   String?   @db.Uuid
+  text       Json? // body and the words it is about; null in a locked note
+  sealed     Json?
+  resolvedAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  page NotebookPage @relation(fields: [pageId], references: [id], onDelete: Cascade)
+
+  @@index([pageId, createdAt])
+  @@map("notebook_comments")
+}
+
+/// Pictures in notes, made small by the browser. Encrypted when `lock` is set.
+model NotebookMedia {
+  id                String   @id @db.Uuid
+  pageId            String   @db.Uuid
+  mime              String
+  size              Int
+  bytes             Bytes
+  lock              Json?
+  createdByMemberId String   @db.Uuid
+  createdAt         DateTime @default(now())
+
+  page NotebookPage @relation(fields: [pageId], references: [id], onDelete: Cascade)
+
+  @@index([pageId])
+  @@map("notebook_media")
+}
+
+/// Who has a shared note open right now.
+model NotebookPresence {
+  pageId   String   @db.Uuid
+  memberId String   @db.Uuid
+  seenAt   DateTime
+
+  page NotebookPage @relation(fields: [pageId], references: [id], onDelete: Cascade)
+
+  @@id([pageId, memberId])
+  @@map("notebook_presence")
+}
+
 model SharedPageGrant {
   id       String  @id @default(uuid()) @db.Uuid
   pageId   String  @db.Uuid
   memberId String  @db.Uuid
   canEdit  Boolean @default(false)
+  canComment Boolean @default(false) // for members who cannot edit
 
   page   NotebookPage @relation(fields: [pageId], references: [id], onDelete: Cascade)
   member FamilyMember @relation(fields: [memberId], references: [id], onDelete: Cascade)

@@ -46,10 +46,13 @@ export function Providers({
   children,
   locale,
   messages,
+  nonce,
 }: {
   children: React.ReactNode;
   locale: Locale;
   messages: Messages;
+  /** Lets the small theme script run under the page's security policy. */
+  nonce?: string;
 }) {
   const [queryClient] = React.useState(makeQueryClient);
 
@@ -60,6 +63,7 @@ export function Providers({
         defaultTheme="system"
         enableSystem
         disableTransitionOnChange
+        nonce={nonce}
       >
         <QueryClientProvider client={queryClient}>
           <TooltipProvider delayDuration={200}>

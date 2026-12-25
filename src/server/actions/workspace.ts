@@ -6,8 +6,7 @@ import { fileTypeFromBuffer } from "file-type";
 import { prisma } from "@/lib/prisma/client";
 import { requireAccess } from "@/server/workspace-access";
 import { modules, textDocument, type ModuleKey } from "@/lib/workspace";
-import { mergeNoteText } from "@/lib/note-merge";
-import type { Prisma } from "@/generated/prisma/client";
+import { saveNoteText } from "@/server/notes/text";
 import {
   taskSchema,
   contactSchema,
@@ -175,24 +174,9 @@ export async function saveWorkspaceItem(
             : { type: "FAMILY" as const, familyId };
         await prisma.$transaction(async (tx) => {
           if (id) {
-            const page = await tx.notebookPage.findFirst({
-              where: { id, deletedAt: null, notebook: notebookWhere },
-            });
-            if (!page) throw new Error("Note not found.");
-            await tx.notebookPageVersion.create({
-              data: {
-                pageId: id,
-                editorMemberId: memberId,
-                content: page.content ?? textDocument(""),
-              },
-            });
-            await tx.notebookPage.update({
-              where: { id },
-              data: {
-                title,
-                content: mergeNoteText(page.content, body) as Prisma.InputJsonValue,
-                updatedByMemberId: memberId,
-              },
+            await saveNoteText(tx, {
+              id, notebook: notebookWhere, memberId, title, body,
+              rev: z.coerce.number().int().positive().safeParse(form.get("rev")).data ?? null,
             });
           } else {
             const notebook =

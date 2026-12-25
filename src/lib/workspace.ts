@@ -235,9 +235,11 @@ export function textDocument(body: string) {
 export function documentText(value: unknown): string {
   if (typeof value === "string") return value;
   if (!value || typeof value !== "object") return "";
-  const node = value as { text?: string; type?: string; content?: unknown[] };
-  if (node.text) return node.text;
+  const node = value as { text?: string; type?: string; content?: unknown[]; marks?: { type?: string }[]; attrs?: { label?: string } };
+  // Words someone suggested to remove are not part of the text any more.
+  if (node.text) return node.marks?.some((mark) => mark.type === "deletion") ? "" : node.text;
+  if (node.type === "wikiLink") return node.attrs?.label ?? "";
   return (node.content ?? [])
     .map(documentText)
-    .join(node.type === "doc" ? "\n" : "");
+    .join(node.type === "doc" || node.type === "table" || node.type === "textBox" ? "\n" : node.type === "tableRow" ? " | " : "");
 }

@@ -109,7 +109,7 @@ export default async function Page({
     ...notes.map((r) => ({
       id: r.id,
       title: r.title,
-      href: r.notebook.type === "PERSONAL" ? "/notebook/personal" : "/notebook",
+      href: `${r.notebook.type === "PERSONAL" ? "/notebook/personal" : "/notebook"}?note=${r.id}`,
       type: t("Note"),
     })),
     ...recipes.map((r) => ({ ...r, href: "/tools/recipes", type: t("Recipe") })),

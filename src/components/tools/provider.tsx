@@ -38,7 +38,8 @@ async function send(userId: string, request: SyncRequest): Promise<SyncResponse>
 }
 
 type ToolsContextValue = {
-  store: ToolStore;
+  /** Null when this browser refuses to save and the tool works without. */
+  store: ToolStore | null;
   look: Look;
   profile: Profile;
   profiles: Profile[];
@@ -58,7 +59,8 @@ function useTools() {
   return value;
 }
 
-export function ToolsProvider({ userId, fallback, children }: { userId: string; fallback: React.ReactNode; children: React.ReactNode }) {
+/** `optional`: the tool keeps its own data and also works where settings cannot be saved. */
+export function ToolsProvider({ userId, fallback, optional = false, children }: { userId: string; fallback: React.ReactNode; optional?: boolean; children: React.ReactNode }) {
   const t = useT();
   const [store, setStore] = React.useState<ToolStore | null>(null);
   const [failed, setFailed] = React.useState(false);
@@ -92,6 +94,7 @@ export function ToolsProvider({ userId, fallback, children }: { userId: string; 
     };
   }, [userId, attempt]);
 
+  if (failed && optional) return <Unsaved>{children}</Unsaved>;
   if (failed)
     return (
       <div role="alert" className="grid flex-1 place-content-center gap-3 p-6 text-center">
@@ -105,15 +108,32 @@ export function ToolsProvider({ userId, fallback, children }: { userId: string; 
   return <Profiles store={store} fallback={fallback}>{children}</Profiles>;
 }
 
-function useStoreVersion(store: ToolStore) {
-  return React.useSyncExternalStore(store.subscribe, () => store.version, () => 0);
+/** Settings that last as long as the page is open. */
+function Unsaved({ children }: { children: React.ReactNode }) {
+  const t = useT();
+  const { resolvedTheme } = useTheme();
+  const [stored, setStored] = React.useState<RecordData>({});
+  const profile = { id: FIRST_PROFILE, name: t("My settings") };
+  const nothing = () => {};
+  return (
+    <ToolsContext.Provider value={{
+      store: null, stored, change: (next) => setStored(next), undo: null, profile, profiles: [profile], background: null,
+      look: lookOf(readSettings(SUITE_SETTINGS, stored).theme, resolvedTheme === "dark"),
+      switchProfile: nothing, addProfile: nothing, renameProfile: nothing, removeProfile: nothing,
+    }}>{children}</ToolsContext.Provider>
+  );
 }
-function useStoreRecords(store: ToolStore, tool: ToolKey, kind: string) {
+
+const never = () => () => {};
+function useStoreVersion(store: ToolStore | null) {
+  return React.useSyncExternalStore(store?.subscribe ?? never, () => store?.version ?? 0, () => 0);
+}
+function useStoreRecords(store: ToolStore | null, tool: ToolKey, kind: string) {
   const version = useStoreVersion(store);
   const [records, setRecords] = React.useState<(LocalRecord & { data: RecordData })[]>();
   React.useEffect(() => {
     let current = true;
-    store.list(tool, kind).then((rows) => current && setRecords(rows), () => {});
+    void (store ? store.list(tool, kind) : Promise.resolve([])).then((rows) => current && setRecords(rows), () => {});
     return () => { current = false; };
   }, [store, tool, kind, version]);
   return records;
@@ -238,11 +258,17 @@ export async function saveBackground(store: ToolStore, file: File | null) {
 }
 
 /** The place where a tool keeps its data on this device. */
-export const useToolStore = () => useTools().store;
+export function useToolStore() {
+  const { store } = useTools();
+  if (!store) throw new Error("Nothing can be saved on this device.");
+  return store;
+}
+/** Null where nothing can be saved. */
+export const useOptionalStore = () => useTools().store;
 /** Saved records of one kind, up to date with other tabs and devices; undefined while they load. */
 export const useToolRecords = (tool: ToolKey, kind: string) => useStoreRecords(useTools().store, tool, kind);
 export function useSyncStatus(): StoreStatus {
-  const { store } = useTools();
+  const store = useToolStore();
   return React.useSyncExternalStore(store.subscribe, () => store.status, () => store.status);
 }
 export const useProfiles = () => {

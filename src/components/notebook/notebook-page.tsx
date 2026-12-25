@@ -1,5 +1,5 @@
-import { loadNotebook } from "@/server/queries/notebook";
-import { NotebookWorkspace } from "@/components/notebook/notebook-workspace";
+import { notebookAccess } from "@/server/notebook-access";
+import { NotebookApp } from "@/components/notebook/notebook-app";
 import type { NotebookScope } from "@/lib/notebook";
 import { getT } from "@/lib/i18n/server";
 
@@ -10,21 +10,23 @@ const UNAVAILABLE = [
 
 export async function NotebookPage({ scope }: { scope: NotebookScope }) {
   const t = await getT();
-  let data: Awaited<ReturnType<typeof loadNotebook>> | null = null;
+  // The notes themselves never travel in the page: a copy of it is kept for
+  // offline use, and a note locked later must not still be readable there.
+  let userId = "";
   let unavailable = "";
   try {
-    data = await loadNotebook(scope);
+    userId = (await notebookAccess(scope)).user.id;
   } catch (error) {
     if (!(error instanceof Error) || !UNAVAILABLE.includes(error.message))
       throw error;
     unavailable = error.message;
   }
-  if (!data)
+  if (!userId)
     return (
       <div className="max-w-xl space-y-2 rounded-2xl border border-border bg-card p-6">
         <h1 className="text-lg font-medium">{t("Notebook unavailable")}</h1>
         <p className="text-sm text-muted-foreground">{t(unavailable)}</p>
       </div>
     );
-  return <NotebookWorkspace initialData={data} />;
+  return <NotebookApp key={userId} userId={userId} scope={scope} />;
 }

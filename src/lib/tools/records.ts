@@ -3,7 +3,7 @@
  * device meets a change made on another. No browser or server code in here:
  * both sides and the tests use the same rules.
  */
-export const TOOLS = ["suite", "calculator", "clock"] as const; // "suite": shared settings
+export const TOOLS = ["suite", "calculator", "clock", "notebook"] as const; // "suite": shared settings
 export type ToolKey = (typeof TOOLS)[number];
 
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };

@@ -1,10 +1,10 @@
-/* Famora's service worker. It only makes the personal tools open without a
+/* Famora's service worker. It makes the personal tools and notebooks open without a
  * connection; every other page goes straight to the network.
  *   pages: the last good copy of each tool page, replaced on every visit
  *   files: the scripts, styles and fonts those pages need
  *   lists: which files belong to which page, to throw away the rest
  * Signing out deletes all three (src/components/tools/offline.ts). */
-const TOOL_PATHS = ["/tools/calculator", "/tools/clock", "/tools/settings"]; // as in src/lib/tools/catalog.ts
+const TOOL_PATHS = ["/tools/calculator", "/tools/clock", "/tools/settings", "/notebook", "/notebook/personal"]; // as in src/lib/tools/catalog.ts
 const PAGES = "famora-tools-pages-1";
 const FILES = "famora-tools-files-1";
 const LISTS = "famora-tools-lists-1";

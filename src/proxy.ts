@@ -1,6 +1,24 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
 import { env } from "@/lib/env";
+import { contentPolicies } from "@/lib/csp";
+
+/** Every page answers with a policy of its own; Next.js puts its nonce on the page's scripts. */
+export async function proxy(request: NextRequest) {
+  if (request.nextUrl.pathname.startsWith("/api/")) return route(request);
+  const nonce = Buffer.from(crypto.randomUUID()).toString("base64");
+  const { enforced, reportOnly } = contentPolicies(nonce, {
+    supabase: env.NEXT_PUBLIC_SUPABASE_URL,
+    tempo: process.env.NEXT_PUBLIC_TEMPO_URL ?? "https://agenda-kappa.vercel.app", // as in tempo-agenda-embed.tsx
+    development: process.env.NODE_ENV === "development",
+  });
+  request.headers.set("x-nonce", nonce);
+  request.headers.set("Content-Security-Policy", enforced);
+  const response = await route(request);
+  response.headers.set("Content-Security-Policy", enforced);
+  response.headers.set("Content-Security-Policy-Report-Only", reportOnly);
+  return response;
+}
 
 /**
  * Request proxy: refreshes the Auth session and performs coarse-grained
@@ -8,7 +26,7 @@ import { env } from "@/lib/env";
  * membership, roles) is enforced server-side in layouts/pages and server
  * actions — middleware is never the sole gate.
  */
-export async function proxy(request: NextRequest) {
+async function route(request: NextRequest) {
   let response = NextResponse.next({ request });
 
   if (!env.NEXT_PUBLIC_SUPABASE_URL || !env.NEXT_PUBLIC_SUPABASE_ANON_KEY) {

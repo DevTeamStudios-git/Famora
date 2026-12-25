@@ -78,13 +78,15 @@ export function Range({ value, min, max, step, unit = "", onChange, ...aria }: {
 
 const RootContext = React.createContext<HTMLElement | null>(null);
 export const SuiteRoot = RootContext.Provider;
+/** Where menus go, so they wear the theme too. */
+export const useSuiteRoot = () => React.useContext(RootContext);
 /**
  * A dialog inside the tool, so it wears the member's theme too. Mark the field
  * to start in with data-autofocus, not autoFocus: that would move the focus
  * before the dialog knows where to send it back to.
  */
-export function ToolDialog({ title, description, open, onClose, children }: {
-  title: string; description?: string; open: boolean; onClose: () => void; children: React.ReactNode;
+export function ToolDialog({ title, description, open, onClose, className, children }: {
+  title: string; description?: string; open: boolean; onClose: () => void; className?: string; children: React.ReactNode;
 }) {
   const t = useT();
   const root = React.useContext(RootContext);
@@ -94,7 +96,7 @@ export function ToolDialog({ title, description, open, onClose, children }: {
       <Dialog.Portal container={root}>
         <Dialog.Overlay className="t-over" />
         <Dialog.Content
-          className="t-dialog"
+          className={cx("t-dialog", className)}
           onOpenAutoFocus={(event) => {
             opener.current = document.activeElement;
             const field = (event.currentTarget as HTMLElement).querySelector<HTMLElement>("[data-autofocus]");
