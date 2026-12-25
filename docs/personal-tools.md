@@ -45,9 +45,21 @@ the keypads, the graphs and the programmer calculator; text is never run as code
 what every key does, so the page, the keyboard and the floating window agree.
 `regressions.test.ts` has one test for each bug of the old Calc.mini.
 
+`src/components/tools/calculator/state.tsx` holds the one line, memory, history and
+names that every mode, the palette and the floating window use. `keys.ts` lists
+every key once; keypads are only lists of its names, which is why members can make
+their own. The programmer calculator has a line of its own, because its numbers
+are whole words of bits. Modes and panels load on demand and are fetched while idle
+so they also work offline. Saved kinds: `history`, `definition` and `memory`.
+
+`src/lib/tools/paths.ts` names the pages the app never refreshes by itself: without
+a connection a refresh becomes a reload and what is on screen would be lost.
+
 ## Tests
 
 - `pnpm exec vitest run src/lib/tools`
 - `TOOLS_TEST_DATABASE_URL=… pnpm exec vitest run -c vitest.integration.config.ts src/integration/tool-sync.test.ts`
   against a throwaway Postgres with the Prisma migrations. Skipped without the variable.
-- `e2e-auth/tools.spec.ts`. The offline test skips itself on a development server.
+- `e2e-auth/tools.spec.ts` and `e2e-auth/calculator.spec.ts`. The offline tests skip
+  themselves on a development server. Both change the member's settings, so run them
+  one after the other or with different members.

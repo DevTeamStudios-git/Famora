@@ -1,4 +1,4 @@
-import { scaled, toDecimal, isZero, isWhole, signOf, type Num, type RoundingMode } from "./number";
+import { isExact, scaled, toDecimal, isZero, isWhole, signOf, type Num, type RoundingMode } from "./number";
 
 export type NumberFormat = {
   /** Most decimals to show, 0 to 15. Left out: as many as 16 digits allow. */
@@ -64,4 +64,10 @@ export function formatNumber(value: Num, format: NumberFormat = {}): Formatted {
 export function exactText(value: Num): string | null {
   const { text, rounded } = formatNumber(value);
   return rounded ? null : text;
+}
+
+/** "1/3", or 30 digits when there is no short fraction. */
+export function longText(value: Num): string {
+  if (isExact(value) && `${value.n}/${value.d}`.length <= 24) return `${value.n}/${value.d}`;
+  return toDecimal(value).toSignificantDigits(30).toString().toUpperCase();
 }

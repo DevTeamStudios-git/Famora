@@ -75,7 +75,7 @@ export const UNIT_CATEGORIES: readonly UnitCategory[] = [
     ["ha", "Hectare", "ha", "10000"],
     ["mi2", "Square mile", "mi²", "1609.344*1609.344"],
   ]),
-  category("volume", "Volume", [
+  category("volume", "Capacity", [
     ["ml", "Millilitre", "ml", "0.001"],
     ["l", "Litre", "L", "1"],
     ["m3", "Cubic metre", "m³", "1000"],

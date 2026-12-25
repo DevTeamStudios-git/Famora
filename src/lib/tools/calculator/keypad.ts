@@ -7,7 +7,7 @@
  */
 import { attempt, CalcError } from "./errors";
 import { evaluate, type Scope } from "./evaluate";
-import { exactText } from "./format";
+import { exactText, longText } from "./format";
 import { ZERO, type Num } from "./number";
 import { canType, evaluateWord, toBase, type Word } from "./programmer";
 import type { Base } from "./syntax";
@@ -21,6 +21,8 @@ export type Engine<V> = {
   evaluate(text: string, ans: V): V;
   /** The value written out in full, or null when only "ans" is exact. */
   write(value: V): string | null;
+  /** The value as closely as text can hold it, for when `write` has none. */
+  approximate(value: V): string;
   zero: V;
 };
 
@@ -60,6 +62,7 @@ export const calcEngine = (scope: Scope): Engine<Num> => ({
   decimals: true,
   evaluate: (text, ans) => evaluate(text, { ...scope, ans }),
   write: exactText,
+  approximate: longText,
   zero: ZERO,
 });
 export const programmerEngine = (base: Base, word: Word): Engine<bigint> => ({
@@ -68,6 +71,7 @@ export const programmerEngine = (base: Base, word: Word): Engine<bigint> => ({
   decimals: false,
   evaluate: (text) => evaluateWord(text, base, word),
   write: (value) => toBase(value, base, word),
+  approximate: (value) => toBase(value, base, word),
   zero: BigInt(0),
 });
 
@@ -131,11 +135,11 @@ export function press<V>(engine: Engine<V>, state: Keypad<V>, key: Key<V>): Keyp
     case "name":
       return value(key.text);
     case "open":
-      return value("(");
+      // "sin" may have been typed letter by letter.
+      return /[\p{L}_][\p{L}\p{N}_]*$/u.test(before) && engine.decimals ? put(`${before}(`) : value("(");
     case "recall": {
-      const text = written(engine, key.value);
       // The value itself has to go in: "ans" is another number.
-      if (text === null) return state;
+      const text = written(engine, key.value) ?? `(${engine.approximate(key.value)})`;
       const start = numberStart(before, engine);
       return start >= 0 ? put(before.slice(0, start) + text) : value(text);
     }
