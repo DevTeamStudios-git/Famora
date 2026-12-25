@@ -2,12 +2,15 @@ package com.famora.mobile
 
 import android.os.Bundle
 import com.facebook.react.ReactActivity
+import com.famora.mobile.clock.ClockNotices
+import com.famora.mobile.clock.ClockRingService
 import com.facebook.react.ReactActivityDelegate
 import com.facebook.react.defaults.DefaultReactActivityDelegate
 
 class MainActivity : ReactActivity() {
 
   override fun onCreate(savedInstanceState: Bundle?) {
+    (application as MainApplication).begin()
     super.onCreate(savedInstanceState)
     UpdateManager.cancelRelaunchNotification(this)
   }
@@ -15,6 +18,8 @@ class MainActivity : ReactActivity() {
   override fun onResume() {
     super.onResume()
     PushNotifications.onScreen = true
+    // Without notifications an alarm has no screen of its own to be stopped on.
+    if (ClockRingService.ringing.isNotEmpty()) startActivity(ClockNotices.screen(this))
   }
 
   override fun onPause() {

@@ -8,8 +8,13 @@ import com.facebook.react.module.model.ReactModuleInfoProvider
 
 class FamoraNativePackage : BaseReactPackage() {
   override fun getModule(name: String, reactContext: ReactApplicationContext): NativeModule? =
-    if (name == "FamoraNative") FamoraNativeModule(reactContext) else null
+    when (name) {
+      "FamoraNative" -> FamoraNativeModule(reactContext)
+      "FamoraTools" -> ToolsNativeModule(reactContext)
+      else -> null
+    }
   override fun getReactModuleInfoProvider(): ReactModuleInfoProvider = ReactModuleInfoProvider {
-    mapOf("FamoraNative" to ReactModuleInfo("FamoraNative", FamoraNativeModule::class.java.name, false, false, false, false))
+    mapOf("FamoraNative" to FamoraNativeModule::class.java.name, "FamoraTools" to ToolsNativeModule::class.java.name)
+      .mapValues { (name, type) -> ReactModuleInfo(name, type, false, false, false, false) }
   }
 }

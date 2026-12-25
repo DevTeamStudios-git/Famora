@@ -1,4 +1,12 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
   <!-- Android 17 protects LAN requests, including the emulator test backend. -->
   <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
+  <application>
+    <!-- For scripts/android-clock-test.mjs: only adb holds this permission. -->
+    <receiver
+      android:name=".ClockTestReceiver"
+      android:permission="android.permission.DUMP"
+      android:directBootAware="true"
+      android:exported="true" />
+  </application>
 </manifest>

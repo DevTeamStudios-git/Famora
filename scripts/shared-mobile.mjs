@@ -10,6 +10,8 @@
 //   src/lib/games/uno     -> mobile/src/uno      (options, card codes and card art)
 //   src/lib/status        -> mobile/src/status/common (what a status means)
 //   src/lib/notifications -> mobile/src/notifications/common (settings and quiet hours)
+//   src/lib/tools         -> mobile/src/personal/common (records of the personal tools)
+//   src/lib/tools/clock   -> mobile/src/clock/common (when alarms ring, timers)
 // Both apps then validate and edit with exactly the same code.
 //   node scripts/shared-mobile.mjs          write the copies
 //   node scripts/shared-mobile.mjs --check  fail if a copy is out of date
@@ -27,6 +29,8 @@ const FOLDERS = [
   { name: "uno", source: "src/lib/games/uno", files: ["art.ts", "cards.ts", "options.ts", "index.ts"] },
   { name: "status/common", source: "src/lib/status", files: ["status.ts"] },
   { name: "notifications/common", source: "src/lib/notifications", files: ["settings.ts"] },
+  { name: "personal/common", source: "src/lib/tools", files: ["records.ts"] },
+  { name: "clock/common", source: "src/lib/tools/clock", files: ["zone.ts", "alarms.ts", "timers.ts", "sounds.ts", "index.ts"] },
 ];
 const check = process.argv.includes("--check");
 

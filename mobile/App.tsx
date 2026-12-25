@@ -4,6 +4,7 @@ import { ClientProvider } from './src/client';
 import { SnackbarProvider } from './src/components';
 import { NotificationProvider } from './src/notifications/NotificationProvider';
 import { StatusProvider } from './src/status/StatusProvider';
+import { PersonalProvider } from './src/personal/PersonalProvider';
 import { AppTheme } from './src/theme';
 import { UpdateProvider } from './src/updater';
 import Famora from './src/Famora';
@@ -17,7 +18,9 @@ export default function App() {
             <UpdateProvider>
               <StatusProvider>
                 <NotificationProvider>
-                  <Famora />
+                  <PersonalProvider>
+                    <Famora />
+                  </PersonalProvider>
                 </NotificationProvider>
               </StatusProvider>
             </UpdateProvider>
