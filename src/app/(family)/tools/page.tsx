@@ -4,6 +4,7 @@ import { requireAccess } from "@/server/workspace-access";
 import { hasPermission } from "@/lib/authorization/authorization";
 import { prisma } from "@/lib/prisma/client";
 import { getT } from "@/lib/i18n/server";
+import { TOOL_APPS } from "@/lib/tools/catalog";
 
 const playroom = {
   title: "Playroom",
@@ -28,10 +29,11 @@ export default async function Page() {
     <div className="space-y-5">
       <h1 className="text-[26px] font-medium leading-tight">{t("Family Tools")}</h1>
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        {[...Object.values(modules), shared, playroom]
+        {[...TOOL_APPS.filter((tool) => tool.ready), ...Object.values(modules), shared, playroom]
           .filter(
             (m) =>
-              hasPermission(access.membership, m.read) &&
+              // The personal tools hold only a member's own things.
+              (!("read" in m) || hasPermission(access.membership, m.read)) &&
               !flags.some((f) => f.key === m.feature),
           )
           .map((m) => (

@@ -60,7 +60,9 @@ export class ToolStore {
   private channel: BroadcastChannel | null;
   private running: Promise<void> | null = null;
   private again = false;
-  status: StoreStatus = { sync: "idle", pending: 0 };
+  status: StoreStatus = { sync: "syncing", pending: 0 };
+  /** Goes up whenever saved data may have changed. */
+  version = 0;
 
   private constructor(
     readonly userId: string,
@@ -68,7 +70,7 @@ export class ToolStore {
     private send: Send,
   ) {
     this.channel = typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel(databaseName(userId));
-    if (this.channel) this.channel.onmessage = () => void this.refresh();
+    if (this.channel) this.channel.onmessage = () => void this.reload().catch(() => {});
   }
 
   static async open(userId: string, send: Send) {
@@ -87,6 +89,12 @@ export class ToolStore {
     this.listeners.add(listener);
     return () => void this.listeners.delete(listener);
   };
+
+  /** Every record that is not deleted, for a backup. */
+  async all() {
+    const rows: LocalRecord[] = await wait(this.database.transaction(RECORDS).objectStore(RECORDS).getAll());
+    return rows.filter((row) => row.data !== null);
+  }
 
   /** Records that are not deleted. */
   async list(tool: ToolKey, kind: string) {
@@ -107,6 +115,8 @@ export class ToolStore {
       for (const { id, tool, kind, change } of items) {
         const current: LocalRecord | undefined = await wait(records.get(id));
         const data = change(current?.data ?? null);
+        // The server would refuse it, and everything queued behind it.
+        if (data && !fits(data)) throw new Error("This item is too large to save.");
         if (!current && data === null) continue;
         records.put(editRecord(current, { id, tool, kind, data }, Date.now()));
       }
@@ -134,21 +144,21 @@ export class ToolStore {
       return this.running;
     }
     this.running = (async () => {
-      try {
-        do {
-          this.again = false;
+      do {
+        this.again = false;
+        try {
           // Two tabs share the queue; only one may empty it at a time.
           if (globalThis.navigator?.locks)
             await navigator.locks.request(databaseName(this.userId), () => this.exchange());
           else await this.exchange();
-        } while (this.again);
-        await this.refresh("idle");
-      } catch (error) {
-        const failure = error instanceof SyncFailure ? error : new SyncFailure("error");
-        await this.refresh(failure.state, failure.message).catch(() => {});
-      } finally {
-        this.running = null;
-      }
+          await this.refresh("idle");
+        } catch (error) {
+          const failure = error instanceof SyncFailure ? error : new SyncFailure("error");
+          await this.refresh(failure.state, failure.message).catch(() => {});
+        }
+        // Asked again meanwhile, perhaps because the connection came back.
+      } while (this.again);
+      this.running = null;
     })();
     return this.running;
   }
@@ -206,6 +216,10 @@ export class ToolStore {
 
   private async changed() {
     this.channel?.postMessage(0);
+    await this.reload();
+  }
+  private async reload() {
+    this.version++;
     await this.refresh();
   }
 
@@ -222,6 +236,11 @@ export class ToolStore {
 function keep(records: IDBObjectStore, record: LocalRecord) {
   if (record.data === null && !record.dirty) records.delete(record.id);
   else records.put(record);
+}
+
+function fits(data: RecordData) {
+  const text = JSON.stringify(data);
+  return new TextEncoder().encode(text).length <= RECORD_LIMITS.dataBytes && !text.includes("\\u0000");
 }
 
 /** As many changes as one request may hold. */

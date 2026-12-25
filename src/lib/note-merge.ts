@@ -13,8 +13,8 @@ import type { NoteNode } from "@/lib/notebook";
 export function mergeNoteText(content: unknown, text: string): NoteNode {
   const blocks = blocksOf(content);
   if (!blocks) return textDocument(text) as NoteNode;
-  const before = blocks.map((block) => documentText(block).split("\n"));
-  const after = text.split("\n");
+  const before = blocks.map((block) => linesOf(documentText(block)));
+  const after = linesOf(text);
 
   // Forms trim the text, so blank blocks at either end are not a deletion.
   const blank = (index: number) => before[index].every((line) => !line.trim());
@@ -38,6 +38,9 @@ export function mergeNoteText(content: unknown, text: string): NoteNode {
   result.push(...blocks.slice(last));
   return { type: "doc", content: result.length ? result : [{ type: "paragraph" }] };
 }
+
+/** Form uploads turn every line break into \r\n, and older notes have kept some. */
+const linesOf = (text: string) => text.replace(/\r+(?=\n|$)/g, "").split(/\r|\n/);
 
 function blocksOf(content: unknown): NoteNode[] | null {
   if (!content || typeof content !== "object") return null;

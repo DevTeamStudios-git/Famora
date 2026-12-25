@@ -225,7 +225,8 @@ export type WorkspaceItem = {
 export function textDocument(body: string) {
   return {
     type: "doc",
-    content: body.split("\n").map((text) => ({
+    // Form uploads turn every line break into \r\n.
+    content: body.split(/\r\n?|\n/).map((text) => ({
       type: "paragraph",
       ...(text ? { content: [{ type: "text", text }] } : {}),
     })),

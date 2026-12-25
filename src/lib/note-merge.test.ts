@@ -56,6 +56,13 @@ describe("mergeNoteText", () => {
       expect(() => normalizeNoteContent(result)).not.toThrow();
     }
   });
+  it("understands the line breaks of a form upload", () => {
+    expect(mergeNoteText(note, documentText(note).replaceAll("\n", "\r\n"))).toEqual(note);
+    expect(textDocument("a\r\nb")).toEqual(textDocument("a\nb"));
+    // Saved by the app before this was handled.
+    const older = { type: "doc", content: [p(text("a\r", "bold")), p(text("b"))] };
+    expect(mergeNoteText(older, "a\r\nc").content).toEqual([older.content[0], p(text("c"))]);
+  });
   it("starts a document for content it cannot read", () => {
     expect(mergeNoteText("old text", "new")).toEqual(textDocument("new"));
     expect(mergeNoteText(null, "new")).toEqual(textDocument("new"));

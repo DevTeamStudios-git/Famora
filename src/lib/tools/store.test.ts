@@ -1,7 +1,7 @@
 import "fake-indexeddb/auto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { forgetToolStores, SyncFailure, ToolStore } from "@/lib/tools/store";
-import type { RecordData, RemoteRecord, SyncRequest, SyncResponse } from "@/lib/tools/records";
+import { sameJson, type RecordData, type RemoteRecord, type SyncRequest, type SyncResponse } from "@/lib/tools/records";
 
 /** The server's rules in a few lines; the real ones are tested on Postgres. */
 function fakeServer() {
@@ -17,7 +17,7 @@ function fakeServer() {
       const row = rows.get(change.id);
       if (!row && !change.data) accepted.push({ id: change.id, rev: 0 });
       else if (row && row.rev !== base) {
-        if (row.editedAt === change.editedAt) accepted.push({ id: change.id, rev: row.rev });
+        if (row.editedAt === change.editedAt && sameJson(row.data, change.data)) accepted.push({ id: change.id, rev: row.rev });
         else conflicts.push(change.id);
       } else {
         rows.set(change.id, { ...change, rev: ++rev });
@@ -91,6 +91,19 @@ describe("ToolStore", () => {
     await deleting; await store.sync();
     expect(await data(store)).toEqual([]);
     expect(server.rows.get("a")?.data).toBeNull();
+  });
+  it("tries again when asked to while an attempt is failing", async () => {
+    const server = fakeServer();
+    server.set(false);
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const store = await device(async (request: SyncRequest) => { try { return await server.send(request); } catch (error) { await gate; throw error; } });
+    await put(store, "a", { n: 1 });
+    server.set(true);
+    const online = store.sync();
+    release();
+    await online;
+    expect(store.status).toMatchObject({ sync: "idle", pending: 0 });
   });
   it("sends a long queue in parts", async () => {
     const server = fakeServer();
