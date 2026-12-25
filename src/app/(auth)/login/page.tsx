@@ -1,6 +1,8 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
+import { Download } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
@@ -96,6 +98,15 @@ export default function LoginPage() {
         ) : null}
         <p className="text-center text-xs text-muted-foreground">
           {t("Famora is private: only Google accounts approved by your Family Chief can access this family.")}</p>
+        <div className="border-t border-border pt-4">
+          <Link
+            href="/download"
+            className="flex items-center justify-center gap-2 rounded-md text-sm font-medium text-primary underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+          >
+            <Download className="size-4" aria-hidden />
+            {t("Download apps")}
+          </Link>
+        </div>
       </CardContent>
     </Card>
   );
