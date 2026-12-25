@@ -70,7 +70,15 @@ export type IconName =
   | 'phone'
   | 'link'
   | 'code'
-  | 'shared';
+  | 'shared'
+  | 'alarm'
+  | 'hourglass'
+  | 'stopwatch'
+  | 'globe'
+  | 'sun'
+  | 'moon'
+  | 'flag'
+  | 'reset';
 
 /** The icon of each family tool, by its server key. */
 export const toolIcons: Record<string, IconName | undefined> = {
@@ -126,6 +134,14 @@ const PATHS: Partial<Record<IconName, string>> = {
   phone:
     'M4 3h3l1.5 4-2 1.4a10 10 0 0 0 5.1 5.1l1.4-2 4 1.5v3a1.3 1.3 0 0 1-1.4 1.3A13.2 13.2 0 0 1 2.7 4.4 1.3 1.3 0 0 1 4 3Z',
   code: 'M7 5.5 2.5 10 7 14.5M13 5.5l4.5 4.5-4.5 4.5',
+  alarm: 'M10 17a6 6 0 1 0 0-12 6 6 0 0 0 0 12ZM10 8v3.2l2 1.3M2.8 6 5.5 3.4M17.2 6l-2.7-2.6',
+  hourglass: 'M5 3h10M5 17h10M6 3v2.2c0 2 4 3.3 4 4.8s-4 2.8-4 4.8V17M14 3v2.2c0 2-4 3.3-4 4.8s4 2.8 4 4.8V17',
+  stopwatch: 'M10 17.2a6.2 6.2 0 1 0 0-12.4 6.2 6.2 0 0 0 0 12.4ZM8 2.5h4M10 2.5v2.3M10 11l2.4-2.4',
+  globe: 'M10 17.2a7.2 7.2 0 1 0 0-14.4 7.2 7.2 0 0 0 0 14.4ZM2.8 10h14.4M10 2.8c2.2 2 3.2 4.5 3.2 7.2s-1 5.2-3.2 7.2c-2.2-2-3.2-4.5-3.2-7.2s1-5.2 3.2-7.2Z',
+  sun: 'M10 13.3a3.3 3.3 0 1 0 0-6.6 3.3 3.3 0 0 0 0 6.6ZM10 2v1.5M10 16.5V18M2 10h1.5M16.5 10H18M4.3 4.3l1.1 1.1M14.6 14.6l1.1 1.1M4.3 15.7l1.1-1.1M14.6 5.4l1.1-1.1',
+  moon: 'M16.5 11.8A7 7 0 0 1 8.2 3.5a7 7 0 1 0 8.3 8.3Z',
+  flag: 'M5 17.5V3.5M5 4h9.5l-2 3.3 2 3.3H5',
+  reset: 'M4 4v4h4M4.3 8A6.5 6.5 0 1 1 3.5 11',
   shared: 'M2.5 15.5v-11h5l2 2h8v9zM8 11h5M11 9l2 2-2 2',
   link: 'M8.3 11.7a3 3 0 0 0 4.3 0l3-3a3 3 0 0 0-4.3-4.3l-1 1M11.7 8.3a3 3 0 0 0-4.3 0l-3 3a3 3 0 0 0 4.3 4.3l1-1',
 };

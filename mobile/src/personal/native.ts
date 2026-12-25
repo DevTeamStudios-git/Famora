@@ -5,6 +5,7 @@ import type { LocalRecord } from './common/records';
 type Native = {
   open(user: string, device: string, timeFormat: string, words: string): Promise<void>;
   leave(): Promise<void>;
+  member(): Promise<string | null>;
   list(user: string, tool: string, kind: string): Promise<string>;
   find(user: string, ids: string): Promise<string>;
   waiting(user: string, limit: number): Promise<string>;

@@ -50,6 +50,9 @@ class ToolsNativeModule(private val context: ReactApplicationContext) : ReactCon
     user?.let { database.forget(it) }
   }
 
+  /** Whose alarms ring on this phone, for opening them without a connection; null after signing out. */
+  @ReactMethod fun member(promise: Promise) = work(promise) { ClockStore(context).user }
+
   @ReactMethod fun list(user: String, tool: String, kind: String, promise: Promise) = work(promise) { JSONArray(database.list(user, tool, kind)).toString() }
   @ReactMethod fun find(user: String, ids: String, promise: Promise) = work(promise) {
     val wanted = JSONArray(ids)
@@ -77,6 +80,7 @@ class ToolsNativeModule(private val context: ReactApplicationContext) : ReactCon
       .put("exact", ClockAlarms.mayBeExact(context))
       .put("fullScreen", Build.VERSION.SDK_INT < 34 || manager.canUseFullScreenIntent())
       .put("volume", (context.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager).getStreamVolume(android.media.AudioManager.STREAM_ALARM))
+      .put("hours24", android.text.format.DateFormat.is24HourFormat(context))
       .toString()
   }
   @ReactMethod fun openClockSetting(name: String, promise: Promise) {

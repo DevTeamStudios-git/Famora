@@ -6,22 +6,17 @@ import { useLocale } from '../i18n';
 import { installId } from '../status/device';
 import type { LocalRecord, RecordData, SyncResponse, ToolKey } from './common/records';
 import { diskOf, toolsNative } from './native';
+import { activeProfile } from './settings';
 import { PhoneStore } from './store';
 
 const StoreContext = createContext<PhoneStore | null>(null);
 /** Every minute while the app is open, as on the web. */
 const EVERY = 60_000;
-// The same ids as in src/components/tools/provider.tsx.
-const FIRST_PROFILE = '00000000-0000-4000-8000-000000000001';
-const PROFILE_STATE = '00000000-0000-4000-8000-000000000002';
 
 /** "12h" or "24h" when the member chose one for the tools, otherwise "auto". */
 async function timeFormat(store: PhoneStore) {
-  const state = await store.list('suite', 'state');
-  const chosen = state.find(row => row.id === PROFILE_STATE)?.data.profile;
-  const profiles = await store.list('suite', 'profile');
-  const active = profiles.find(row => row.id === chosen) ?? profiles.find(row => row.id === FIRST_PROFILE);
-  const format = active?.data.timeFormat;
+  const profile = activeProfile(await store.list('suite', 'state'), await store.list('suite', 'profile'));
+  const format = profile.data.timeFormat;
   return format === '12h' || format === '24h' ? format : 'auto';
 }
 
@@ -30,10 +25,25 @@ async function timeFormat(store: PhoneStore) {
  * devices. Alarms ring from what is saved here, without the app or a connection.
  */
 export function PersonalProvider({ children }: { children: React.ReactNode }) {
-  const { api, session } = useClient();
+  const { api, session, loading } = useClient();
   const locale = useLocale();
-  const user = session?.user.id;
+  const [kept, setKept] = useState<string | null>(null);
+  const user = session?.user.id ?? kept;
   const [store, setStore] = useState<PhoneStore | null>(null);
+
+  // Without a connection there is no session, but the alarms are here all the same.
+  const signedIn = !!session;
+  useEffect(() => {
+    if (signedIn || loading) return setKept(null);
+    let current = true;
+    toolsNative?.member().then(
+      member => current && setKept(member),
+      () => {},
+    );
+    return () => {
+      current = false;
+    };
+  }, [signedIn, loading]);
 
   useEffect(() => {
     if (!user || !toolsNative) return;
@@ -85,7 +95,7 @@ export function PersonalProvider({ children }: { children: React.ReactNode }) {
   return <StoreContext.Provider value={store}>{children}</StoreContext.Provider>;
 }
 
-/** Null until someone is signed in. */
+/** Null until it is known whose tools these are. */
 export const usePhoneStore = () => useContext(StoreContext);
 
 type Saved = LocalRecord & { data: RecordData };

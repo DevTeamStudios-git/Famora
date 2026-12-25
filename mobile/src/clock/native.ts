@@ -25,6 +25,8 @@ export type ClockState = {
   fullScreen: boolean;
   /** The phone's alarm volume. */
   volume: number;
+  /** The phone itself shows 24 hours. */
+  hours24: boolean;
 };
 export const clockState = async (): Promise<ClockState | null> =>
   toolsNative ? JSON.parse(await toolsNative.clockState()) : null;

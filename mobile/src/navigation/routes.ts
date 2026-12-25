@@ -52,6 +52,8 @@ export function titleFor(route: Route, session: Session): string {
       return t('Family chat');
     case 'workspace':
       return (route.kind && session.modules[route.kind]?.title) || t('Your workspace');
+    case 'clock':
+      return t('Clock');
     case 'dms':
       return route.id ? t('Direct message') : t('Direct messages');
     case 'notifications':
