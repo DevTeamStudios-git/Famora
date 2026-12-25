@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  ACCENTS, LOOKS, SUITE_SETTINGS, accentOf, comboConflicts, comboOf, contrast, formatDate, formatDecimal, lookOf,
+  ACCENTS, LOOKS, SUITE_SETTINGS, accentOf, readSetting, comboConflicts, comboOf, contrast, formatDate, formatDecimal, lookOf,
   normalizeCombo, numberStyle, readSettings, readable, resetSection, searchSettings, timeOptions, writeSetting, type Look, type SettingDefs,
 } from "@/lib/tools/settings";
 import { BackupError, makeBackup, readBackup } from "@/lib/tools/backup";
@@ -132,5 +132,14 @@ describe("backup", () => {
     expect(readBackup(JSON.stringify({ format: "famora-tools", version: 1, records }))).toMatchObject({ skipped: 6 });
     for (const bad of ["", "[]", "null", "{}", '{"format":"famora-tools","version":1}']) expect(() => readBackup(bad)).toThrow(BackupError);
     expect(() => readBackup('{"format":"famora-tools","version":2,"records":[]}')).toThrow("newer");
+  });
+});
+
+describe("a list setting", () => {
+  const def = { type: "list", section: "s", label: "l", min: 1, default: "a,b", options: [["a", "A"], ["b", "B"], ["c", "C"]] } as const;
+  it("keeps the order and drops what is unknown or double", () => {
+    expect(readSetting(def, "c,a,x,c")).toBe("c,a");
+    expect(readSetting(def, "")).toBe("a,b");
+    expect(readSetting(def, 5)).toBe("a,b");
   });
 });

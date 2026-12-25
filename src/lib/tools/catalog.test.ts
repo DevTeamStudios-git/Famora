@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { LOCALE_CODES } from "@/lib/i18n/config";
 import { FEATURE_KEYS_LIST } from "@/lib/realtime/registry";
 import { OFFLINE_PATHS, SETTING_GROUPS, TOOL_APPS } from "@/lib/tools/catalog";
+import { LOCAL_PATHS } from "@/lib/tools/paths";
 import { SECTIONS, readSetting } from "@/lib/tools/settings";
 
 const messages = Object.fromEntries(
@@ -33,5 +34,6 @@ describe("the tool catalog", () => {
   it("lists the same offline pages as the service worker", () => {
     const worker = readFileSync("public/sw.js", "utf8");
     expect(JSON.parse(/TOOL_PATHS = (\[.*?\])/.exec(worker)![1])).toEqual(OFFLINE_PATHS);
+    expect(LOCAL_PATHS).toEqual(OFFLINE_PATHS);
   });
 });

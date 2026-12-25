@@ -25,7 +25,7 @@ test.beforeEach(async ({ page }) => {
   await open(page);
   await saved(page);
   // Start from the first profile with nothing changed.
-  const picker = page.locator("select").last();
+  const picker = page.getByRole("combobox", { name: "Profile", exact: true });
   await picker.selectOption("00000000-0000-4000-8000-000000000001");
   await page.getByRole("button", { name: "Reset all settings" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Reset" }).click();
@@ -41,7 +41,7 @@ test("a setting shows at once, survives a reload and can be undone", async ({ pa
   await expect(surface(page)).toHaveAttribute("data-look", "amoled");
   await theme(page, "Light");
   await expect(surface(page)).toHaveAttribute("data-look", "light");
-  await page.getByRole("button", { name: "Undo" }).click();
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
   await expect(surface(page)).toHaveAttribute("data-look", "amoled");
 });
 
@@ -52,7 +52,7 @@ test("one drag of a slider is one undo", async ({ page }) => {
   await expect(size).toHaveValue("130");
   await page.waitForTimeout(500);
   await expect(size).toHaveValue("130");
-  await page.getByRole("button", { name: "Undo" }).click();
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
   await expect(size).toHaveValue("100");
 });
 
@@ -91,7 +91,7 @@ test("profiles keep their own settings", async ({ page }) => {
   await page.getByRole("textbox", { name: "Name" }).fill("<img src=x onerror=alert(1)>");
   await page.getByRole("button", { name: "Save" }).click();
   await expect(surface(page)).toHaveAttribute("data-look", "light");
-  await expect(page.locator("select option:checked").last()).toHaveText("<img src=x onerror=alert(1)>");
+  await expect(page.getByRole("combobox", { name: "Profile", exact: true }).locator("option:checked")).toHaveText("<img src=x onerror=alert(1)>");
   await page.getByRole("button", { name: "Delete" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Delete" }).click();
   await expect(surface(page)).toHaveAttribute("data-look", "dark");

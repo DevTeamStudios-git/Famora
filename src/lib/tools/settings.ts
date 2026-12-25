@@ -7,7 +7,11 @@
  */
 import type { Json, RecordData } from "@/lib/tools/records";
 
-type Common = { section: string; label: string; hint?: string; words?: string };
+type Common = {
+  section: string; label: string; hint?: string; words?: string;
+  /** Only shown while another setting of the same tool has one of these values. */
+  when?: readonly [key: string, ...values: (string | boolean)[]];
+};
 export type SettingDef = Common &
   (
     | { type: "choice"; options: readonly (readonly [value: string, label: string])[]; default: string }
@@ -15,11 +19,13 @@ export type SettingDef = Common &
     | { type: "range"; min: number; max: number; step: number; unit?: string; default: number }
     | { type: "color"; presets: readonly (readonly [value: string, label: string])[]; default: string }
     | { type: "shortcut"; default: string }
+    /** Some of the options, in the member's order: "a,b,c". */
+    | { type: "list"; options: readonly (readonly [value: string, label: string])[]; min: number; default: string }
   );
 export type SettingDefs = Record<string, SettingDef>;
 export type SettingValue = string | number | boolean;
 export type SettingValues<T extends SettingDefs> = {
-  [K in keyof T]: T[K] extends { options: readonly (readonly [infer V, string])[] }
+  [K in keyof T]: T[K] extends { type: "list" } ? string : T[K] extends { options: readonly (readonly [infer V, string])[] }
     ? V
     : T[K] extends { type: "toggle" }
       ? boolean
@@ -28,6 +34,7 @@ export type SettingValues<T extends SettingDefs> = {
         : string;
 };
 
+export const readList = (value: string) => (value ? value.split(",") : []);
 const HEX = /^#[0-9a-f]{6}$/i;
 /** The stored value when it is a valid one, otherwise the default. */
 export function readSetting(def: SettingDef, stored: Json | undefined): SettingValue {
@@ -44,6 +51,11 @@ export function readSetting(def: SettingDef, stored: Json | undefined): SettingV
     case "color":
       if (typeof stored !== "string") return def.default;
       return HEX.test(stored) || def.presets.some(([value]) => value === stored) ? stored : def.default;
+    case "list": {
+      if (typeof stored !== "string") return def.default;
+      const known = [...new Set(readList(stored))].filter((item) => def.options.some(([value]) => value === item));
+      return known.length >= def.min ? known.join(",") : def.default;
+    }
     case "shortcut":
       return stored === "" ? "" : typeof stored === "string" ? (normalizeCombo(stored) ?? def.default) : def.default;
   }
@@ -254,7 +266,7 @@ export function timeOptions(settings: Pick<SuiteSettings, "timeFormat">): Intl.D
 
 /* ------------------------------------------------------------- shortcuts */
 const MODIFIERS = ["Ctrl", "Alt", "Shift"] as const;
-type KeyPress = Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "altKey" | "shiftKey">;
+type KeyPress = Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "altKey" | "shiftKey"> & { code?: string };
 const NAMED: Record<string, string> = { " ": "Space", "+": "Plus", esc: "Escape", del: "Delete" };
 const keyName = (key: string) => NAMED[key] ?? NAMED[key.toLowerCase()] ?? (key.length === 1 ? key.toUpperCase() : key[0].toUpperCase() + key.slice(1));
 /** "ctrl+shift+z" as "Ctrl+Shift+Z"; null when it is not a key. */
@@ -269,10 +281,13 @@ export function normalizeCombo(combo: string): string | null {
 }
 /** The combination just pressed. ⌘ on a Mac counts as Ctrl. */
 export function comboOf(event: KeyPress): string | null {
+  // Alt+H is "˙" on a Mac, and Alt+1 is "Alt+&" on a French keyboard.
+  const place = event.altKey ? /^(?:Key([A-Z])|(?:Digit|Numpad)(\d))$/.exec(event.code ?? "") : null;
+  const key = place?.[2] ?? (place && /[^\x20-\x7e]/.test(event.key) ? place[1] : event.key);
   // Shift only counts where it does not already change the character.
-  const shift = event.shiftKey && (event.key.length > 1 || /\p{L}/u.test(event.key) || event.key === " ");
+  const shift = event.shiftKey && (key.length > 1 || /\p{L}/u.test(key) || key === " ");
   return normalizeCombo(
-    [event.ctrlKey || event.metaKey ? "Ctrl" : "", event.altKey ? "Alt" : "", shift ? "Shift" : "", event.key === "+" ? "Plus" : event.key === " " ? "Space" : event.key]
+    [event.ctrlKey || event.metaKey ? "Ctrl" : "", event.altKey ? "Alt" : "", shift ? "Shift" : "", key === "+" ? "Plus" : key === " " ? "Space" : key]
       .filter(Boolean)
       .join("+"),
   );

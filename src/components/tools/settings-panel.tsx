@@ -11,6 +11,7 @@ import {
   type SettingDef, type SettingDefs, type SettingValue,
 } from "@/lib/tools/settings";
 import { isFirstProfile, saveBackground, useLook, useProfiles, useSuiteSettings, useToolSettings, useToolStore } from "@/components/tools/provider";
+import { ListChoice } from "@/components/tools/list-choice";
 import { ToolSurface } from "@/components/tools/surface";
 import { Button, IconButton, Range, Segmented, Switch, ToolDialog } from "@/components/tools/ui";
 
@@ -62,7 +63,7 @@ function SettingSection({ group, section, defs, found, index }: { group: string;
   const { values, set, resetSection } = useToolSettings(defs);
   const heading = React.useId();
   const all = values as Record<string, SettingValue>;
-  const keys = Object.keys(defs).filter((key) => defs[key].section === section && found.has(key) && applies(key, all));
+  const keys = Object.keys(defs).filter((key) => defs[key].section === section && found.has(key) && applies(key, all, defs[key]));
   if (!keys.length) return null;
   const changed = Object.keys(defs).some((key) => defs[key].section === section && all[key] !== defs[key].default);
   return (
@@ -79,7 +80,8 @@ function SettingSection({ group, section, defs, found, index }: { group: string;
   );
 }
 /** Settings that do nothing for the current choice stay out of the way. */
-function applies(key: string, values: Record<string, SettingValue>) {
+function applies(key: string, values: Record<string, SettingValue>, { when }: SettingDef) {
+  if (when) return (when.slice(1) as SettingValue[]).includes(values[when[0]]);
   if (key === "gradient") return values.background === "gradient";
   if (key === "backgroundBlur" || key === "backgroundDim") return values.background === "image";
   if (key === "soundPack" || key === "volume") return values.sound === true;
@@ -92,7 +94,7 @@ function SettingRow({ name, def, value, defs, values, onChange }: {
   const t = useT();
   const id = React.useId();
   const label = t(def.label);
-  const wide = def.type === "color" || (def.type === "choice" && def.options.length > 3);
+  const wide = def.type === "color" || def.type === "list" || (def.type === "choice" && def.options.length > 3);
   return (
     <div className={`t-row${wide ? " wide" : ""}`} data-setting={name}>
       <div>
@@ -107,6 +109,7 @@ function SettingRow({ name, def, value, defs, values, onChange }: {
           : <select className="t-field" aria-labelledby={id} value={value as string} onChange={(event) => onChange(event.target.value)}>{def.options.map(([option, text]) => <option key={option} value={option}>{t(text)}</option>)}</select>
       )}
       {def.type === "color" && <ColorChoice def={def} value={value as string} onChange={onChange} label={label} />}
+      {def.type === "list" && <ListChoice label={label} value={value as string} options={def.options} min={def.min} onChange={onChange} />}
       {def.type === "shortcut" && <ShortcutChoice name={name} def={def} value={value as string} defs={defs} values={values} onChange={onChange} label={label} />}
     </div>
   );

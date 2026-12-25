@@ -153,8 +153,10 @@ function Profiles({ store, fallback, children }: { store: ToolStore; fallback: R
         return next;
       } }])
       .catch(() => toast.error(t("Your change could not be saved on this device.")))
+      // The hook above reads the saved records again before this draft goes; reads
+      // are answered in order, so once this one is, that one is too.
+      .then(() => store.list("suite", "profile").catch(() => {}))
       .finally(() => {
-        // The hook above reads the saved records again before this draft goes.
         if (--writing.current === 0) window.setTimeout(() => { if (writing.current === 0) setDraft(null); }, 250);
       });
   };
@@ -256,6 +258,9 @@ export function useToolSettings<const T extends SettingDefs>(defs: T) {
     values,
     set: <K extends keyof T & string>(key: K, value: SettingValues<T>[K]) =>
       change((current) => writeSetting(defs, current, key, value as SettingValue), key),
+    /** Several settings as one change; calling `set` twice in a row would lose the first. */
+    setAll: (next: Partial<SettingValues<T>>) =>
+      change((current) => Object.entries(next).reduce<RecordData>((data, [key, value]) => writeSetting(defs, data, key, value as SettingValue), current)),
     resetSection: (section: string) => change((current) => resetSection(defs, current, section)),
     resetAll: () => change((current): RecordData => (NAME in current ? { [NAME]: current[NAME] } : {})),
     undo,

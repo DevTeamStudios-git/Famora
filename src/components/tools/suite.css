@@ -108,6 +108,7 @@
 .suite .t-swatch.on i { transform: scale(1.16); box-shadow: 0 0 0 2px var(--t-surface), 0 0 0 4px var(--t-ring); }
 .suite .t-swatch:has(:focus-visible) { outline: 3px solid var(--t-ring); border-radius: var(--t-r-sm); }
 
+.suite .t-list { display: flex; flex-wrap: wrap; gap: 6px; }
 .suite .t-note { display: flex; gap: 10px; align-items: flex-start; padding: 10px 14px; border-radius: var(--t-r-sm); border: 1px solid var(--t-line); background: var(--t-surface); }
 .suite .t-note svg { flex: none; margin-top: .15em; }
 
