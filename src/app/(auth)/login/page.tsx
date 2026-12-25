@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Download } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -16,12 +16,15 @@ import {
 import { isSupabaseConfigured } from "@/lib/env";
 import { FamoraMark } from "@/components/layout/famora-mark";
 import { useT } from "@/lib/i18n/client";
+import { forgetTools } from "@/components/tools/offline";
 
 export default function LoginPage() {
   const t = useT();
   const router = useRouter();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Every way of signing out ends on this page.
+  useEffect(() => void forgetTools().catch(() => {}), []);
 
   async function signInWithGoogle() {
     setLoading(true);

@@ -49,6 +49,8 @@ const FEATURE_KEYS = [
   "agenda",
   "games",
   "shared",
+  "calculator",
+  "clock",
   "games.quizora",
   "games.chess",
   "games.uno",

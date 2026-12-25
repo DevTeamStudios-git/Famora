@@ -6,6 +6,8 @@ import { fileTypeFromBuffer } from "file-type";
 import { prisma } from "@/lib/prisma/client";
 import { requireAccess } from "@/server/workspace-access";
 import { modules, textDocument, type ModuleKey } from "@/lib/workspace";
+import { mergeNoteText } from "@/lib/note-merge";
+import type { Prisma } from "@/generated/prisma/client";
 import {
   taskSchema,
   contactSchema,
@@ -166,7 +168,7 @@ export async function saveWorkspaceItem(
       case "notebook":
       case "personal": {
         const title = titleSchema.parse(value(form, "title"));
-        const content = textDocument(bodySchema.parse(value(form, "body")));
+        const body = bodySchema.parse(value(form, "body"));
         const notebookWhere =
           kind === "personal"
             ? { type: "PERSONAL" as const, ownerId: access.user.id }
@@ -186,7 +188,11 @@ export async function saveWorkspaceItem(
             });
             await tx.notebookPage.update({
               where: { id },
-              data: { title, content, updatedByMemberId: memberId },
+              data: {
+                title,
+                content: mergeNoteText(page.content, body) as Prisma.InputJsonValue,
+                updatedByMemberId: memberId,
+              },
             });
           } else {
             const notebook =
@@ -196,7 +202,7 @@ export async function saveWorkspaceItem(
               data: {
                 notebookId: notebook.id,
                 title,
-                content,
+                content: textDocument(body),
                 createdByMemberId: memberId,
               },
             });

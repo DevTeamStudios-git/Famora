@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { LOCAL_PATHS } from "@/lib/tools/paths";
 export function Refresh() {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -8,6 +9,8 @@ export function Refresh() {
     const refresh = () => {
       if (
         pending ||
+        !navigator.onLine ||
+        LOCAL_PATHS.includes(window.location.pathname) ||
         document.visibilityState !== "visible" ||
         document.querySelector('[role="dialog"]')
       )

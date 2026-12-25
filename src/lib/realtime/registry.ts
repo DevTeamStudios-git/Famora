@@ -18,6 +18,8 @@ export const FEATURE_KEYS = {
   ANNOUNCEMENTS: "announcements",
   GAMES: "games",
   SHARED: "shared",
+  CALCULATOR: "calculator",
+  CLOCK: "clock",
   // One switch per Playroom game; `games` above turns the whole section off.
   GAME_QUIZORA: "games.quizora",
   GAME_CHESS: "games.chess",
@@ -30,6 +32,8 @@ export const FEATURE_KEYS_LIST: readonly string[] = Object.values(FEATURE_KEYS);
 
 /** Readable names for switches whose key is not a plain word. */
 export const FEATURE_LABELS: Partial<Record<string, string>> = {
+  [FEATURE_KEYS.CALCULATOR]: "Calculator",
+  [FEATURE_KEYS.CLOCK]: "Clock",
   [FEATURE_KEYS.GAME_QUIZORA]: GAME_NAMES.QUIZORA,
   [FEATURE_KEYS.GAME_CHESS]: GAME_NAMES.CHESS,
   [FEATURE_KEYS.GAME_UNO]: GAME_NAMES.UNO,

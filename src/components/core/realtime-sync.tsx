@@ -10,6 +10,7 @@
 import { useEffect, useRef } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
+import { LOCAL_PATHS } from "@/lib/tools/paths";
 import { REALTIME_CHANNELS, STATUS_EVENT } from "@/lib/realtime/channels";
 
 export const FAMILY_CHANGE_EVENT = "famora:change";
@@ -18,7 +19,7 @@ export const STATUS_CHANGE_EVENT = "famora:status";
 export type FamilyChange = { table: string; op: string };
 
 /** Routes whose components already apply live updates themselves. */
-const SELF_SYNCING = ["/chat"];
+const SELF_SYNCING = ["/chat", ...LOCAL_PATHS];
 
 function userIsBusy() {
   if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return true;
