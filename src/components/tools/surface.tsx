@@ -13,21 +13,15 @@ import "./suite.css";
 
 const DENSITY = { compact: 0.7, comfortable: 1, spacious: 1.35 };
 
-/** The frame of every tool: the member's theme, a title bar and the page. */
-export function ToolSurface({ title, back = "/tools", actions, settingsLink = true, children }: {
-  title: string; back?: string; actions?: React.ReactNode; settingsLink?: boolean; children: React.ReactNode;
-}) {
-  const t = useT();
+/** The member's theme as attributes for an element with the class "suite". */
+export function useSuiteLook() {
   const { values } = useSuiteSettings();
   const { look, background } = useLook();
-  const [root, setRoot] = React.useState<HTMLElement | null>(null);
-  React.useEffect(() => keepPageOffline(), []);
-
   const colors = LOOKS[look];
   const accent = accentOf(values.accent, look);
   // High contrast means just that: nothing behind the words.
-  const back_ = look === "contrast" || (values.background === "image" && !background) ? "solid" : values.background;
-  const glass = values.glass && look !== "contrast" && back_ !== "solid";
+  const back = look === "contrast" || (values.background === "image" && !background) ? "solid" : values.background;
+  const glass = values.glass && look !== "contrast" && back !== "solid";
   const style = {
     "--t-bg": colors.bg, "--t-surface": colors.surface, "--t-ink": colors.ink, "--t-muted": colors.muted,
     "--t-line": colors.line, "--t-danger": colors.danger,
@@ -36,14 +30,27 @@ export function ToolSurface({ title, back = "/tools", actions, settingsLink = tr
     "--t-round": values.radius / 100, "--t-density": DENSITY[values.density], "--t-text": values.textSize / 100,
     "--t-back-blur": `${values.backgroundBlur}px`, "--t-back-dim": values.backgroundDim / 100,
   } as React.CSSProperties;
+  return { style, "data-look": look, "data-font": values.font, "data-motion": values.motion, "data-back": back, "data-glass": glass ? "" : undefined };
+}
+
+/** The frame of every tool: the member's theme, a title bar and the page. */
+export function ToolSurface({ title, back = "/tools", actions, settingsLink = true, children }: {
+  title: string; back?: string; actions?: React.ReactNode; settingsLink?: boolean; children: React.ReactNode;
+}) {
+  const t = useT();
+  const { values } = useSuiteSettings();
+  const { background } = useLook();
+  const theme = useSuiteLook();
+  const [root, setRoot] = React.useState<HTMLElement | null>(null);
+  React.useEffect(() => keepPageOffline(), []);
 
   return (
     <div className="agenda-full-bleed">
-      <div ref={setRoot} className="suite" style={style} data-look={look} data-font={values.font} data-motion={values.motion} data-back={back_} data-glass={glass ? "" : undefined}>
+      <div ref={setRoot} className="suite" {...theme}>
         <div className="t-back" aria-hidden data-gradient={values.gradient}>
           {/* eslint-disable-next-line @next/next/no-img-element -- a picture from this device */}
-          {back_ === "image" && background && <><img src={background} alt="" /><span /></>}
-          {back_ === "gradient" && <><i /><i /><i /></>}
+          {theme["data-back"] === "image" && background && <><img src={background} alt="" /><span /></>}
+          {theme["data-back"] === "gradient" && <><i /><i /><i /></>}
         </div>
         <SuiteRoot value={root}>
           <div className="t-page">

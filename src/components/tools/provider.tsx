@@ -256,6 +256,9 @@ export function useToolSettings<const T extends SettingDefs>(defs: T) {
     values,
     set: <K extends keyof T & string>(key: K, value: SettingValues<T>[K]) =>
       change((current) => writeSetting(defs, current, key, value as SettingValue), key),
+    /** Several at once: one change, and one undo. */
+    setAll: (next: Partial<Record<keyof T & string, SettingValue>>) =>
+      change((current) => Object.entries(next).reduce((data, [key, value]) => writeSetting(defs, data, key, value as SettingValue), current)),
     resetSection: (section: string) => change((current) => resetSection(defs, current, section)),
     resetAll: () => change((current): RecordData => (NAME in current ? { [NAME]: current[NAME] } : {})),
     undo,
