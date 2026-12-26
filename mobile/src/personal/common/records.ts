@@ -18,6 +18,8 @@ export const RECORD_LIMITS = {
   requestBytes: 1024 * 1024,
   perMember: 20_000,
   page: 500,
+  /** A page of large records ends sooner. */
+  pageBytes: 1024 * 1024,
 } as const;
 
 /** A change a device sends. `data: null` deletes. `base` is the rev it knew. */

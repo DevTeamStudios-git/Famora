@@ -96,6 +96,11 @@ export class ToolStore {
     return rows.filter((row) => row.data !== null);
   }
 
+  /** One record; null when it is not here. */
+  async get(id: string): Promise<RecordData | null> {
+    const row: LocalRecord | undefined = await wait(this.database.transaction(RECORDS).objectStore(RECORDS).get(id));
+    return row?.data ?? null;
+  }
   /** Records that are not deleted. */
   async list(tool: ToolKey, kind: string) {
     const index = this.database.transaction(RECORDS).objectStore(RECORDS).index("place");
