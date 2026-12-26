@@ -11,12 +11,21 @@ export const CLOCK_SETTINGS = {
     options: [["0", "Off"], ["5", "5 min"], ["10", "10 min"], ["15", "15 min"], ["20", "20 min"]],
     hint: "Each alarm can have its own.",
   },
-  "clock.sound": {
-    type: "choice", section: "New alarms", label: "Sound", default: "digital",
-    options: [["digital", "Digital"], ["classic", "Classic"], ["gentle", "Gentle"], ["loud", "Loud"]],
-  },
   "clock.vibrate": { type: "toggle", section: "New alarms", label: "Vibrate", default: true, words: "vibration haptic" },
   "clock.challenge": { type: "toggle", section: "New alarms", label: "Solve a sum to stop", default: false, words: "math maths challenge" },
+  "clock.volume": {
+    type: "range", section: "Alarm sound", label: "Alarm volume", min: 10, max: 100, step: 10, unit: "%", default: 80, words: "loud quiet louder",
+    hint: "On an Android phone, alarms use this instead of the phone's own alarm volume.",
+  },
+  "clock.sound": {
+    type: "choice", section: "Alarm sound", label: "Sound for new alarms", default: "digital", words: "ringtone music upload own",
+    // The same as SOUND_NAMES in clock/sounds.ts, which a test compares.
+    options: [
+      ["digital", "Digital"], ["classic", "Classic"], ["gentle", "Gentle"], ["loud", "Loud"], ["siren", "Siren"], ["bell", "Bell"],
+      ["chime", "Chime"], ["marimba", "Marimba"], ["birds", "Birds"], ["pulse", "Pulse"], ["sunrise", "Sunrise"], ["telephone", "Telephone"],
+    ],
+    other: (value): value is `own:${string}` => typeof value === "string" && /^own:[0-9a-f-]{36}$/.test(value),
+  },
   "clock.awake": {
     type: "choice", section: "In the browser", label: "Keep the screen on", default: "timers", words: "wake lock awake sleep",
     options: [["off", "Never"], ["timers", "While a timer runs"], ["always", "While an alarm or timer waits"]],

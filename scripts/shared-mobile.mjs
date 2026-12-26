@@ -30,7 +30,7 @@ const FOLDERS = [
   { name: "status/common", source: "src/lib/status", files: ["status.ts"] },
   { name: "notifications/common", source: "src/lib/notifications", files: ["settings.ts"] },
   { name: "personal/common", source: "src/lib/tools", files: ["records.ts", "settings.ts", "clock-settings.ts"] },
-  { name: "clock/common", source: "src/lib/tools/clock", files: ["zone.ts", "alarms.ts", "timers.ts", "sounds.ts", "ids.ts", "cities.ts", "entry.ts", "desk.ts", "index.ts"] },
+  { name: "clock/common", source: "src/lib/tools/clock", files: ["zone.ts", "alarms.ts", "timers.ts", "sounds.ts", "own-sounds.ts", "ids.ts", "cities.ts", "entry.ts", "desk.ts", "index.ts"] },
 ];
 const check = process.argv.includes("--check");
 

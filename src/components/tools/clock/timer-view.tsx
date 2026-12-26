@@ -5,8 +5,8 @@ import { Pause, Play, RotateCcw } from "lucide-react";
 import { toast } from "sonner";
 import { useT } from "@/lib/i18n/client";
 import {
-  LABEL_LIMIT, MAIN_TIMER, TIMER_PRESETS, countdown, fromParts, pauseTimer, readTimer, resetTimer, setDuration, snoozeTimer,
-  startTimer, timeLeft, timerFraction, timerPhase, toParts, type Timer,
+  LABEL_LIMIT, MAIN_TIMER, TIMER_PRESETS, countdown, draftLength, fromParts, nextDraft, pauseTimer, readTimer, resetTimer, setDuration, snoozeTimer,
+  startTimer, timeLeft, timerFraction, timerPhase, toParts, type LengthDraft, type Timer,
 } from "@/lib/tools/clock";
 import { CLOCK_SETTINGS } from "@/lib/tools/clock-settings";
 import { useToolSettings, useToolStore } from "@/components/tools/provider";
@@ -34,13 +34,13 @@ export function TimerView() {
   const phase = timerPhase(timer, now);
   const ready = phase === "ready";
   // Kept here while typing: 0:00:00 on the way to another time cannot be saved.
-  const [draft, setDraft] = React.useState<{ of: number; ms: number } | null>(null);
-  const length = draft?.of === timer.duration ? draft.ms : timer.duration;
+  const [draft, setDraft] = React.useState<LengthDraft | null>(null);
+  const length = draftLength(draft, timer.duration);
 
   const edit = (change: (timer: Timer) => Timer) =>
     void store.edit([{ id: MAIN_TIMER, tool: "clock", kind: "timer", change: (data) => ({ ...data, ...change(readTimer(data) ?? fresh) }) }])
       .catch(() => toast.error(t("Your change could not be saved on this device.")));
-  const setLength = (ms: number) => { setDraft({ of: timer.duration, ms }); if (ms > 0) edit((current) => setDuration(current, ms, pressedAt())); };
+  const setLength = (ms: number) => { setDraft((current) => nextDraft(current, timer.duration, ms)); if (ms > 0) edit((current) => setDuration(current, ms, pressedAt())); };
   const start = () => { void ringer.unlock(); const at = pressedAt(); edit((current) => startTimer(current, at, device)); };
   const pause = () => { const at = pressedAt(); edit((current) => pauseTimer(current, at)); };
 

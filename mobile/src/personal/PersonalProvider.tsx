@@ -5,6 +5,8 @@ import { ringWords } from '../clock/native';
 import { useLocale } from '../i18n';
 import { installId } from '../status/device';
 import type { LocalRecord, RecordData, SyncResponse, ToolKey } from './common/records';
+import { CLOCK_SETTINGS } from './common/clock-settings';
+import { SUITE_SETTINGS, readSettings } from './common/settings';
 import { diskOf, toolsNative } from './native';
 import { activeProfile } from './settings';
 import { PhoneStore } from './store';
@@ -13,11 +15,10 @@ const StoreContext = createContext<PhoneStore | null>(null);
 /** Every minute while the app is open, as on the web. */
 const EVERY = 60_000;
 
-/** "12h" or "24h" when the member chose one for the tools, otherwise "auto". */
-async function timeFormat(store: PhoneStore) {
-  const profile = activeProfile(await store.list('suite', 'state'), await store.list('suite', 'profile'));
-  const format = profile.data.timeFormat;
-  return format === '12h' || format === '24h' ? format : 'auto';
+/** The settings an alarm needs while the app is closed. */
+async function ringSettings(store: PhoneStore) {
+  const { data } = activeProfile(await store.list('suite', 'state'), await store.list('suite', 'profile'));
+  return { format: readSettings(SUITE_SETTINGS, data).timeFormat, volume: readSettings(CLOCK_SETTINGS, data)['clock.volume'] };
 }
 
 /**
@@ -78,10 +79,11 @@ export function PersonalProvider({ children }: { children: React.ReactNode }) {
     let told = '';
     let current = true;
     const tell = async () => {
-      const format = await timeFormat(store);
-      if (!current || told === format) return;
-      told = format;
-      await toolsNative?.open(user, await installId(), format, JSON.stringify(ringWords()));
+      const { format, volume } = await ringSettings(store);
+      const next = `${format} ${volume}`;
+      if (!current || told === next) return;
+      told = next;
+      await toolsNative?.open(user, await installId(), format, volume, JSON.stringify(ringWords()));
     };
     const start = () => void tell().catch(() => (told = '')); // The next change tries again.
     start();

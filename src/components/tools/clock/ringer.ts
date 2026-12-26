@@ -1,32 +1,22 @@
-import { LOOP_GAP, NOTE_GAP, SOUND_NOTES, VIBRATION, type Sound } from "@/lib/tools/clock";
+import { isOwnSound, PATTERNS, renderPattern, VIBRATION, type BuiltInSound, type OwnSound, type Sound } from "@/lib/tools/clock";
 
 /**
  * Making itself heard from a browser tab. Each part can be refused by the
  * browser, and says so, because a silent alarm must not look like a loud one.
  */
 const RATE = 22050;
-/** One round of a sound with the silence after it, played as a loop: no timer has to be on time. */
-export function renderSound(sound: Sound, rate = RATE): Float32Array<ArrayBuffer> {
-  const frames = (ms: number) => Math.round((ms * rate) / 1000);
-  const notes = SOUND_NOTES[sound];
-  const samples = new Float32Array(notes.reduce((sum, note) => sum + frames(note.ms) + frames(NOTE_GAP), frames(LOOP_GAP[sound])));
-  let start = 0;
-  for (const { freq, ms, wave } of notes) {
-    const length = frames(ms);
-    for (let i = 0; i < length; i++) {
-      const sine = Math.sin((2 * Math.PI * freq * i) / rate);
-      const attack = Math.min(1, i / (rate * 0.005));
-      samples[start + i] = (wave === "sine" ? sine : sine >= 0 ? 0.6 : -0.6) * attack * 0.02 ** (i / length);
-    }
-    start += length + frames(NOTE_GAP);
-  }
-  return samples;
-}
+export const renderSound = (sound: BuiltInSound, rate = RATE) => renderPattern(PATTERNS[sound], rate);
+/** What a percentage is for the ear: half the slider sounds about half as loud. */
+export const loudness = (percent: number) => (percent / 100) ** 1.7;
 
 export class Ringer {
   private audio: AudioContext | null = null;
   private source: AudioBufferSourceNode | null = null;
   private buzz: ReturnType<typeof setInterval> | undefined;
+  private turn = 0;
+
+  /** `load` finds a sound of the member, or null when this device does not have it. */
+  constructor(private load: (sound: OwnSound) => Promise<Float32Array<ArrayBuffer> | null> = async () => null) {}
 
   /**
    * Browsers only let a page make noise after a tap or a key. Call this from
@@ -53,7 +43,15 @@ export class Ringer {
       again();
       this.buzz = setInterval(again, VIBRATION.reduce((sum, ms) => sum + ms));
     }
-    const samples = renderSound(sound);
+    const { turn } = this;
+    let samples: Float32Array<ArrayBuffer> | null = null;
+    if (isOwnSound(sound)) {
+      // Now, while the browser still counts the tap.
+      void this.unlock();
+      samples = await this.load(sound).catch(() => null);
+      if (turn !== this.turn) return true;
+    }
+    samples ??= renderSound(isOwnSound(sound) ? "digital" : sound);
     try {
       this.audio ??= new AudioContext();
       const buffer = this.audio.createBuffer(1, samples.length, RATE);
@@ -74,6 +72,7 @@ export class Ringer {
   }
 
   stop() {
+    this.turn++;
     clearInterval(this.buzz);
     if (this.buzz !== undefined) navigator.vibrate?.(0);
     this.buzz = undefined;

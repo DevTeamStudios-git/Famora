@@ -1,3 +1,4 @@
+import { readSound, type Sound } from "./sounds";
 import { addDays, dayKey, momentOf, parseDay, wallAt, weekday, type Day } from "./zone";
 
 /**
@@ -8,8 +9,6 @@ import { addDays, dayKey, momentOf, parseDay, wallAt, weekday, type Day } from "
  */
 export const REPEATS = ["once", "daily", "weekdays", "weekends", "custom"] as const;
 export type Repeat = (typeof REPEATS)[number];
-export const SOUNDS = ["digital", "classic", "gentle", "loud"] as const;
-export type Sound = (typeof SOUNDS)[number];
 export const SNOOZES = [0, 5, 10, 15, 20] as const;
 export const CHALLENGES = ["none", "maths"] as const;
 export type Challenge = (typeof CHALLENGES)[number];
@@ -60,7 +59,7 @@ export function readAlarm(data: Record<string, unknown> | null | undefined): Ala
     days,
     date: parseDay(data.date) ? (data.date as string) : null,
     on: data.on === true,
-    sound: oneOf(SOUNDS, data.sound, "digital"),
+    sound: readSound(data.sound),
     snooze: whole(data.snooze, 0, 60) ? (data.snooze as number) : 10,
     vibrate: data.vibrate !== false,
     challenge: oneOf(CHALLENGES, data.challenge, "none"),

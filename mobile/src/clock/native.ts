@@ -23,8 +23,6 @@ export type ClockState = {
   channel: boolean;
   exact: boolean;
   fullScreen: boolean;
-  /** The phone's alarm volume. */
-  volume: number;
   /** The phone itself shows 24 hours. */
   hours24: boolean;
 };
@@ -32,7 +30,7 @@ export const clockState = async (): Promise<ClockState | null> =>
   toolsNative ? JSON.parse(await toolsNative.clockState()) : null;
 
 export type ClockProblem = {
-  setting: 'notifications' | 'channel' | 'exact' | 'fullScreen' | 'volume';
+  setting: 'notifications' | 'channel' | 'exact' | 'fullScreen';
   /** Without it an alarm may not be noticed at all. */
   serious: boolean;
   title: string;
@@ -64,12 +62,6 @@ export function clockProblems(state: ClockState): ClockProblem[] {
       serious: false,
       title: t('Alarms cannot fill the locked screen'),
       text: t('They ring, and show as a notification only. Allow full-screen notifications for Famora.'),
-    },
-    state.volume === 0 && {
-      setting: 'volume',
-      serious: true,
-      title: t('The alarm volume is at zero'),
-      text: t('Alarms only vibrate. Turn up the alarm volume of this phone.'),
     },
   ];
   return problems.filter(problem => problem !== false);

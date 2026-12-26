@@ -4,6 +4,7 @@ import android.os.Bundle
 import com.facebook.react.ReactActivity
 import com.famora.mobile.clock.ClockNotices
 import com.famora.mobile.clock.ClockRingService
+import com.famora.mobile.clock.ClockVolume
 import com.facebook.react.ReactActivityDelegate
 import com.facebook.react.defaults.DefaultReactActivityDelegate
 
@@ -20,6 +21,7 @@ class MainActivity : ReactActivity() {
     PushNotifications.onScreen = true
     // Without notifications an alarm has no screen of its own to be stopped on.
     if (ClockRingService.ringing.isNotEmpty()) startActivity(ClockNotices.screen(this))
+    else ClockVolume.release(this)
   }
 
   override fun onPause() {

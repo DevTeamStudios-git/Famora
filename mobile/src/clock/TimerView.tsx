@@ -9,11 +9,12 @@ import { CLOCK_SETTINGS } from '../personal/common/clock-settings';
 import { installId } from '../status/device';
 import { space, usePalette } from '../theme';
 import {
-  LABEL_LIMIT, MAIN_TIMER, TIMER_PRESETS, countdown, deviceZone, fromParts, pauseTimer, readTimer, resetTimer, setDuration, snoozeTimer, startTimer, timeLeft,
-  timerFraction, timerPhase, toParts, typedNumber, type Timer,
+  LABEL_LIMIT, MAIN_TIMER, TIMER_PRESETS, countdown, deviceZone, draftLength, fromParts, nextDraft, pauseTimer, readTimer, resetTimer, setDuration, snoozeTimer, startTimer, timeLeft,
+  timerFraction, timerPhase, toParts, typedNumber, type LengthDraft, type Timer,
 } from './common';
 import { useNow, type ClockFormat } from './format';
-import { Card, Choice, Digits, Part, SoundChoice, snoozeOptions } from './parts';
+import { Card, Choice, Digits, Part, snoozeOptions } from './parts';
+import { SoundChoice } from './sounds';
 
 const SIZE = 264;
 const ROUND = 2 * Math.PI * 122;
@@ -37,14 +38,14 @@ export function TimerView({ format }: { format: ClockFormat }) {
   const phase = timerPhase(timer, now);
   const ready = phase === 'ready';
   // Kept here while typing: 0:00:00 on the way to another time cannot be saved.
-  const [draft, setDraft] = useState<{ of: number; ms: number } | null>(null);
-  const length = draft?.of === timer.duration ? draft.ms : timer.duration;
+  const [draft, setDraft] = useState<LengthDraft | null>(null);
+  const length = draftLength(draft, timer.duration);
   const edit = (change: (timer: Timer) => Timer) =>
     void store!
       .edit([{ id: MAIN_TIMER, tool: 'clock', kind: 'timer', change: data => ({ ...data, ...change(readTimer(data) ?? fresh) }) }])
       .catch(() => show({ message: t('Your change could not be saved on this device.') }));
   const setLength = (ms: number) => {
-    setDraft({ of: timer.duration, ms });
+    setDraft(current => nextDraft(current, timer.duration, ms));
     if (ms > 0) edit(current => setDuration(current, ms, Date.now()));
   };
   if (!timers) return null;

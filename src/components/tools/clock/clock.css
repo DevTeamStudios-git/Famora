@@ -83,6 +83,12 @@
 .suite .c-field { display: grid; gap: 6px; justify-items: start; min-width: 0; }
 .suite .c-field > span:first-child { font-weight: 600; }
 .suite .t-dialog .c-field .t-actions, .suite .c-field .t-actions { justify-content: flex-start; }
+.suite .c-sound .t-field { flex: 1 1 180px; width: auto; }
+.suite .t-actions.c-sound { width: 100%; max-width: 420px; }
+.suite .c-sounds { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.suite .c-sounds li { display: flex; align-items: center; gap: 4px; }
+.suite .c-sounds .t-field { flex: 1; }
+.suite .c-sounds .t-muted { flex: none; padding-inline: 6px; }
 .suite .c-entry { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px; }
 .suite .c-entry > b { font-size: 2.2em; translate: 0 -.35em; }
 .suite .c-part { display: grid; justify-items: center; }

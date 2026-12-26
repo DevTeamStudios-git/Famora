@@ -10,14 +10,15 @@ import { useToolSettings } from '../personal/settings';
 import { CLOCK_SETTINGS } from '../personal/common/clock-settings';
 import { SUITE_SETTINGS } from '../personal/common/settings';
 import { CONTENT_WIDTH, radius, space, TARGET, usePalette } from '../theme';
-import { SOUNDS, countdown, deviceZone, greetingAt, nextRing, offsetLabel, timeLeft, timerPhase, wallAt, type Sound } from './common';
+import { countdown, deviceZone, greetingAt, nextRing, offsetLabel, timeLeft, timerPhase, wallAt } from './common';
 import { AlarmsView, useAlarms } from './AlarmsView';
 import { StopwatchView } from './StopwatchView';
 import { TimerView, useTimers } from './TimerView';
 import { WorldView } from './WorldView';
 import { leftText, useClockFormat, useClockState, useNow, type ClockFormat } from './format';
 import { clockProblems, openClockSetting, type ClockState } from './native';
-import { Card, Choice, Digits, SoundChoice, useMotion } from './parts';
+import { Card, Choice, Digits, useMotion } from './parts';
+import { AlarmVolume, OwnSounds, SoundChoice } from './sounds';
 
 const TABS = ['clock', 'alarms', 'timer', 'stopwatch', 'world', 'more'] as const;
 type Tab = (typeof TABS)[number];
@@ -191,7 +192,6 @@ function More() {
   const save = (change: Promise<void>) => void change.catch(notifyError);
   const options = <T extends string>(list: readonly (readonly [T, string])[]) => list.map(([value, label]) => [value, t(label)] as const);
   const { values } = clock;
-  const sound = SOUNDS.find(name => name === values['clock.sound']) as Sound;
   return (
     <>
       <Card index={1}>
@@ -202,13 +202,18 @@ function More() {
       <Card index={2}>
         <AppText role="heading" accessibilityRole="header">{t('New alarms')}</AppText>
         <Choice label={t('Snooze')} value={values['clock.snooze']} options={options(CLOCK_SETTINGS['clock.snooze'].options)} onChange={value => save(clock.set('clock.snooze', value))} />
-        <SoundChoice value={sound} onChange={value => save(clock.set('clock.sound', value))} />
         <View style={{ marginHorizontal: -space.lg }}>
           <SwitchRow title={t('Vibrate')} value={values['clock.vibrate']} onChange={value => save(clock.set('clock.vibrate', value))} />
           <SwitchRow title={t('Solve a sum to stop')} value={values['clock.challenge']} onChange={value => save(clock.set('clock.challenge', value))} />
         </View>
       </Card>
       <Card index={3}>
+        <AppText role="heading" accessibilityRole="header">{t('Alarm sound')}</AppText>
+        <AlarmVolume value={values['clock.volume']} onChange={value => save(clock.set('clock.volume', value))} />
+        <SoundChoice label={t('Sound for new alarms')} value={values['clock.sound']} onChange={value => save(clock.set('clock.sound', value))} />
+        <OwnSounds />
+      </Card>
+      <Card index={4}>
         <AppText role="heading" accessibilityRole="header">{t('About')}</AppText>
         <AppText tone="muted">{t("Clock is one of Famora's personal tools. Only you can see your alarms, timers and cities. They work without a connection and follow you to your other devices.")}</AppText>
         <AppText tone="muted">{t('To bring over the old Clock app, open Clock in Famora on the web.')}</AppText>

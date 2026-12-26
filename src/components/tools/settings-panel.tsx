@@ -11,6 +11,8 @@ import {
   type SettingDef, type SettingDefs, type SettingValue,
 } from "@/lib/tools/settings";
 import { isFirstProfile, saveBackground, useLook, useProfiles, useSuiteSettings, useToolSettings, useToolStore } from "@/components/tools/provider";
+import type { Sound } from "@/lib/tools/clock";
+import { OwnSounds, SoundSelect } from "@/components/tools/clock/sound-choice";
 import { ListChoice } from "@/components/tools/list-choice";
 import { ToolSurface } from "@/components/tools/surface";
 import { Button, IconButton, Range, Segmented, Switch, ToolDialog } from "@/components/tools/ui";
@@ -75,6 +77,7 @@ export function SettingSection({ group, section, defs, found, index }: { group: 
       {keys.map((key) => (
         <SettingRow key={key} name={key} def={defs[key]} value={all[key]} defs={defs} values={all} onChange={(value) => set(key, value as never)} />
       ))}
+      {keys.includes("clock.sound") && <OwnSounds />}
       {section === "Background" && all.background === "image" && <PictureRow />}
     </section>
   );
@@ -94,7 +97,7 @@ function SettingRow({ name, def, value, defs, values, onChange }: {
   const t = useT();
   const id = React.useId();
   const label = t(def.label);
-  const wide = def.type === "color" || def.type === "list" || (def.type === "choice" && def.options.length > 3);
+  const wide = name === "clock.sound" || def.type === "color" || def.type === "list" || (def.type === "choice" && def.options.length > 3);
   return (
     <div className={`t-row${wide ? " wide" : ""}`} data-setting={name}>
       <div>
@@ -103,7 +106,8 @@ function SettingRow({ name, def, value, defs, values, onChange }: {
       </div>
       {def.type === "toggle" && <Switch checked={value as boolean} onChange={onChange} aria-labelledby={id} aria-describedby={def.hint ? `${id}h` : undefined} />}
       {def.type === "range" && <Range value={value as number} min={def.min} max={def.max} step={def.step} unit={def.unit} onChange={onChange} aria-labelledby={id} />}
-      {def.type === "choice" && (
+      {name === "clock.sound" && <SoundSelect value={value as Sound} onChange={onChange} aria-labelledby={id} />}
+      {def.type === "choice" && name !== "clock.sound" && (
         def.options.length <= 6
           ? <Segmented label={label} value={value as string} options={def.options.map(([option, text]) => [option, t(text)] as const)} onChange={onChange} />
           : <select className="t-field" aria-labelledby={id} value={value as string} onChange={(event) => onChange(event.target.value)}>{def.options.map(([option, text]) => <option key={option} value={option}>{t(text)}</option>)}</select>

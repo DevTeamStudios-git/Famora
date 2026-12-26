@@ -10,7 +10,8 @@ import { CLOCK_SETTINGS } from "@/lib/tools/clock-settings";
 import { useToolRecords, useToolSettings, useToolStore } from "@/components/tools/provider";
 import { useClockFormat } from "./format";
 import { RingScreen } from "./ring-screen";
-import { Ringer, closeNotice, showNotice } from "./ringer";
+import { loadOwnSound } from "./own-sound";
+import { Ringer, closeNotice, loudness, showNotice } from "./ringer";
 
 const DESK = "clock.desk";
 const DEVICE = "clock.device";
@@ -29,6 +30,8 @@ type Keeper = {
   /** What rings next, snoozed alarms included. */
   next: { alarm: SavedAlarm; at: number } | null;
   ringer: Ringer;
+  /** How loud alarms are, for the ringer. */
+  volume: number;
   forgetMissed: () => void;
 };
 const KeeperContext = React.createContext<Keeper | null>(null);
@@ -51,7 +54,8 @@ export function ClockKeeper({ children }: { children: React.ReactNode }) {
   const timerRows = useToolRecords("clock", "timer");
   const alarms = React.useMemo(() => alarmRows?.flatMap(({ id, data }): SavedAlarm[] => { const alarm = readAlarm(data); return alarm ? [{ id, ...alarm }] : []; }), [alarmRows]);
   const timers = React.useMemo(() => timerRows?.flatMap(({ id, data }) => { const timer = readTimer(data); return timer ? [{ id, ...timer }] : []; }), [timerRows]);
-  const [ringer] = React.useState(() => new Ringer());
+  const ringer = React.useMemo(() => new Ringer((own) => loadOwnSound(store, own)), [store]);
+  const volume = loudness(values["clock.volume"]);
   const [now, setNow] = React.useState(() => Date.now());
   const [silent, setSilent] = React.useState(false);
   const leads = useLeader(`famora-clock-${store.userId}`);
@@ -95,9 +99,9 @@ export function ClockKeeper({ children }: { children: React.ReactNode }) {
   React.useEffect(() => {
     if (!leads || !key || !sound) return;
     let current = true;
-    void ringer.start(sound, { vibrate }).then((heard) => { if (current) setSilent(!heard); });
+    void ringer.start(sound, { vibrate, volume }).then((heard) => { if (current) setSilent(!heard); });
     return () => { current = false; ringer.stop(); setSilent(false); };
-  }, [ringer, leads, key, sound, vibrate]);
+  }, [ringer, leads, key, sound, vibrate, volume]);
   // Browsers allow sound only after a tap or a key, so every one of them counts.
   React.useEffect(() => {
     const unlock = () => void ringer.unlock().then((heard) => { if (heard) setSilent(false); });
@@ -135,9 +139,9 @@ export function ClockKeeper({ children }: { children: React.ReactNode }) {
   useScreenAwake(items.length > 0 || (mode !== "off" && counting) || (mode === "always" && next !== null));
 
   const value = React.useMemo((): Keeper => ({
-    alarms, timers, desk, device, next, ringer,
+    alarms, timers, desk, device, next, ringer, volume,
     forgetMissed: () => void store.editLocal<Desk>(DESK, (saved) => ({ ...readDesk(saved, Date.now()), missed: [] })),
-  }), [alarms, timers, desk, device, next, ringer, store]);
+  }), [alarms, timers, desk, device, next, ringer, volume, store]);
   return (
     <KeeperContext.Provider value={value}>
       {children}

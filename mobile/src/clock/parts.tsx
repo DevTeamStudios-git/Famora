@@ -4,8 +4,7 @@ import { AppText, Chip } from '../components';
 import { Icon, type IconName } from '../icons';
 import { t } from '../i18n';
 import { radius, space, TARGET, usePalette } from '../theme';
-import { SNOOZES, SOUNDS, step, type Sound } from './common';
-import { toolsNative } from '../personal/native';
+import { SNOOZES, step } from './common';
 
 /** Off when the member or the phone asks for less movement. */
 export function useMotion() {
@@ -137,28 +136,3 @@ export function Choice<T extends string | number>({ label, options, value, disab
 }
 export const snoozeOptions = (current: number) =>
   [...new Set<number>([...SNOOZES, current])].sort((a, b) => a - b).map(minutes => [minutes, minutes ? t('{minutes} min', { minutes }) : t('Off')] as const);
-
-/** Plays each sound when it is chosen, for a moment. */
-export function SoundChoice({ value, onChange }: { value: Sound; onChange: (sound: Sound) => void }) {
-  const names: Record<Sound, string> = { digital: t('Digital'), classic: t('Classic'), gentle: t('Gentle'), loud: t('Loud') };
-  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const quiet = () => void toolsNative?.previewSound('').catch(() => {});
-  useEffect(
-    () => () => {
-      clearTimeout(timer.current);
-      void toolsNative?.previewSound('').catch(() => {});
-    },
-    [],
-  );
-  return (
-    <Choice
-      label={t('Sound')} value={value} options={SOUNDS.map(sound => [sound, names[sound]] as const)}
-      onChange={sound => {
-        onChange(sound);
-        clearTimeout(timer.current);
-        void toolsNative?.previewSound(sound).catch(() => {});
-        timer.current = setTimeout(quiet, 3000);
-      }}
-    />
-  );
-}
