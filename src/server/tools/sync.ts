@@ -105,7 +105,8 @@ export async function syncToolRecords(userId: string, raw: unknown): Promise<Syn
       orderBy: { rev: "asc" },
       take: RECORD_LIMITS.page + 1,
     });
-    const page = rows.slice(0, RECORD_LIMITS.page);
+    let room: number = RECORD_LIMITS.pageBytes;
+    const page = rows.slice(0, RECORD_LIMITS.page).filter((row, index) => (room -= size(row.data)) > 0 || !index);
     const included = new Set(page.map((row) => row.id));
     return {
       accepted,

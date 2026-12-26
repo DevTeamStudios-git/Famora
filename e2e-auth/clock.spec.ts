@@ -61,7 +61,7 @@ test.beforeEach(async ({ page }) => {
   // Everything earlier tests left has to be here before it can be cleared.
   await expect(page.getByRole("button", { name: "Up to date" })).toBeVisible();
   const rows = await records(page);
-  await records(page, rows.filter((row) => ["alarm", "timer", "city", "stopwatch"].includes(row.kind)).map((row) => ({ ...row, data: null, dirty: 1, editedAt: Date.now() })));
+  await records(page, rows.filter((row) => ["alarm", "timer", "city", "stopwatch", "sound", "sound-part"].includes(row.kind)).map((row) => ({ ...row, data: null, dirty: 1, editedAt: Date.now() })));
   await setDesk(page, Date.now());
   await page.reload();
   await expect(page.locator(".c-tabs")).toBeVisible();
@@ -99,7 +99,7 @@ test("an alarm is made with the keyboard, edited, turned off, deleted and brough
   await dialog.getByRole("button", { name: "Save" }).click();
   await expect(dialog.getByRole("alert")).toHaveText("Choose at least one day.");
   await dialog.getByRole("button", { name: "Monday" }).click();
-  await dialog.getByText("Loud", { exact: true }).click();
+  await dialog.getByRole("combobox", { name: "Sound" }).selectOption("Loud");
   await dialog.getByText("15 min", { exact: true }).click();
   await dialog.getByRole("switch", { name: "Solve a sum to stop" }).click();
   await dialog.getByRole("button", { name: "Save" }).click();
@@ -250,6 +250,93 @@ test("cities are found, added, removed and brought back", async ({ page }) => {
   await expect(page.locator(".c-city")).toHaveCount(1);
   await page.getByRole("button", { name: "Undo" }).click();
   await expect(page.locator(".c-city")).toHaveCount(2);
+});
+
+/** A tone as a WAV file. */
+const wav = (seconds: number, strength: number) => {
+  const rate = 8000;
+  const file = Buffer.alloc(44 + seconds * rate * 2);
+  file.write("RIFF", 0); file.writeUInt32LE(file.length - 8, 4); file.write("WAVEfmt ", 8); file.writeUInt32LE(16, 16); file.writeUInt16LE(1, 20); file.writeUInt16LE(1, 22);
+  file.writeUInt32LE(rate, 24); file.writeUInt32LE(rate * 2, 28); file.writeUInt16LE(2, 32); file.writeUInt16LE(16, 34); file.write("data", 36); file.writeUInt32LE(file.length - 44, 40);
+  for (let i = 0; i < seconds * rate; i++) file.writeInt16LE(Math.round(strength * 32767 * Math.sin(i / 3)), 44 + i * 2);
+  return file;
+};
+/** Listens in on what the page plays: how long, how strong and how loud. */
+const listenIn = (page: Page) => page.evaluate(() => {
+  const heard: { seconds: number; peak: number; gain: number }[] = [];
+  (window as unknown as { heard: typeof heard }).heard = heard;
+  let gain = 0;
+  const createGain = AudioContext.prototype.createGain;
+  let node: GainNode;
+  AudioContext.prototype.createGain = function () { return (node = createGain.call(this)); };
+  const start = AudioBufferSourceNode.prototype.start;
+  AudioBufferSourceNode.prototype.start = function (...all) {
+    gain = node?.gain.value ?? 0;
+    if (this.loop) heard.push({ seconds: this.buffer!.duration, peak: this.buffer!.getChannelData(0).reduce((max, value) => Math.max(max, Math.abs(value)), 0), gain });
+    return start.apply(this, all);
+  };
+});
+const heard = (page: Page) => page.evaluate(() => (window as unknown as { heard: { seconds: number; peak: number; gain: number }[] }).heard);
+
+test("own sounds are taken in, ring, can be renamed and deleted; the volume is a setting", async ({ page }) => {
+  await part(page, "More");
+  await listenIn(page);
+  const sounds = page.getByRole("region", { name: "Alarm sound" });
+  const volume = sounds.getByRole("slider", { name: "Alarm volume" });
+  // Left over from a run that was stopped.
+  const reset = sounds.getByRole("button", { name: /Reset/ });
+  if (await reset.isVisible()) await reset.click();
+  await expect(volume).toHaveValue("80");
+  await volume.focus();
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowRight");
+  await expect(volume).toHaveValue("100");
+  await expect(sounds.getByRole("combobox").locator("option")).toHaveCount(12);
+  await sounds.getByRole("combobox").selectOption("Siren");
+  await expect.poll(() => heard(page)).toHaveLength(1);
+  expect((await heard(page))[0].gain).toBe(1);
+
+  const file = sounds.locator("input[type=file]");
+  await file.setInputFiles({ name: "notes.mp3", mimeType: "audio/mpeg", buffer: Buffer.from("no sound") });
+  await expect(page.getByText("This file is not a sound Famora can read.")).toBeVisible();
+  await file.setInputFiles({ name: "silence.wav", mimeType: "audio/wav", buffer: wav(2, 0) });
+  await expect(page.getByText("There is no sound in this file.")).toBeVisible();
+  await file.setInputFiles({ name: "Morning_<b>song</b>.wav", mimeType: "audio/wav", buffer: wav(40, 0.05) });
+  await expect(page.getByText("Sound added. Only its first 30 seconds are used.")).toBeVisible();
+  const name = sounds.getByRole("textbox", { name: "Name" });
+  await expect(name).toHaveValue("Morning <b>song</b>");
+  await name.fill("Sunny");
+  await page.keyboard.press("Enter");
+  await sounds.getByRole("combobox").selectOption("Sunny");
+  await expect.poll(async () => (await heard(page)).length).toBe(2);
+  const own = (await heard(page))[1];
+  expect(own.seconds).toBeCloseTo(30, 1);
+  expect(own.peak).toBeGreaterThan(0.6);
+
+  // From the server, in a browser that has never seen it, a new alarm rings with it.
+  await expect(page.getByRole("button", { name: "Up to date" })).toBeVisible({ timeout: 15_000 });
+  const sound = (await records(page)).find((row) => row.kind === "sound")!;
+  expect((sound.data as { parts: string[] }).parts).toHaveLength(8);
+  const other = await (await page.context().browser()!.newContext({ storageState: await page.context().storageState() })).newPage();
+  await open(other);
+  await expect(other.getByRole("button", { name: "Up to date" })).toBeVisible({ timeout: 20_000 });
+  await expect.poll(() => desk(other)).toBeTruthy();
+  await listenIn(other);
+  await expect.poll(async () => (await records(other)).filter((row) => row.kind === "sound-part").length, { timeout: 20_000 }).toBe(8);
+  await due(other, { label: "Mine", sound: `own:${sound.id}` } as never);
+  await expect.poll(() => heard(other)).toHaveLength(1);
+  expect((await heard(other))[0].seconds).toBeCloseTo(30, 1);
+  await other.context().close();
+  await records(page, (await records(page)).filter((row) => row.kind === "alarm").map((row) => ({ ...row, data: null })));
+
+  // Deleted while a setting still names it: the first sound takes its place.
+  if (await ring(page).isVisible()) await ring(page).getByRole("button", { name: "Stop" }).click();
+  await sounds.getByRole("button", { name: "Delete: Sunny" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Delete" }).click();
+  await expect(sounds.getByRole("combobox")).toHaveValue("digital");
+  expect((await records(page)).filter((row) => row.kind.startsWith("sound"))).toEqual([]);
+  await reset.click();
+  await expect(volume).toHaveValue("80");
 });
 
 test("brings over the old app once, and refuses rubbish", async ({ page }) => {

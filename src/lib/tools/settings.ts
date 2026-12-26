@@ -14,7 +14,7 @@ type Common = {
 };
 export type SettingDef = Common &
   (
-    | { type: "choice"; options: readonly (readonly [value: string, label: string])[]; default: string }
+    | { type: "choice"; options: readonly (readonly [value: string, label: string])[]; default: string; /** Values that are not in the list, like an uploaded sound. */ other?: (value: unknown) => value is string }
     | { type: "toggle"; default: boolean }
     | { type: "range"; min: number; max: number; step: number; unit?: string; default: number }
     | { type: "color"; presets: readonly (readonly [value: string, label: string])[]; default: string }
@@ -25,7 +25,7 @@ export type SettingDef = Common &
 export type SettingDefs = Record<string, SettingDef>;
 export type SettingValue = string | number | boolean;
 export type SettingValues<T extends SettingDefs> = {
-  [K in keyof T]: T[K] extends { type: "list" } ? string : T[K] extends { options: readonly (readonly [infer V, string])[] }
+  [K in keyof T]: T[K] extends { type: "list" } ? string : T[K] extends { options: readonly (readonly [infer V, string])[]; other: (value: unknown) => value is infer O } ? V | O : T[K] extends { options: readonly (readonly [infer V, string])[] }
     ? V
     : T[K] extends { type: "toggle" }
       ? boolean
@@ -40,7 +40,7 @@ const HEX = /^#[0-9a-f]{6}$/i;
 export function readSetting(def: SettingDef, stored: Json | undefined): SettingValue {
   switch (def.type) {
     case "choice":
-      return def.options.some(([value]) => value === stored) ? (stored as string) : def.default;
+      return def.options.some(([value]) => value === stored) || def.other?.(stored) ? (stored as string) : def.default;
     case "toggle":
       return typeof stored === "boolean" ? stored : def.default;
     case "range": {

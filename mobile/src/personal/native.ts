@@ -3,7 +3,7 @@ import type { LocalRecord } from './common/records';
 
 /** ToolsNativeModule.kt: the records of the personal tools on this phone, and its alarm clock. */
 type Native = {
-  open(user: string, device: string, timeFormat: string, words: string): Promise<void>;
+  open(user: string, device: string, timeFormat: string, volume: number, words: string): Promise<void>;
   leave(): Promise<void>;
   member(): Promise<string | null>;
   list(user: string, tool: string, kind: string): Promise<string>;
@@ -12,7 +12,9 @@ type Native = {
   write(user: string, rows: string, cursor: number): Promise<boolean>;
   clockState(): Promise<string>;
   openClockSetting(name: string): Promise<void>;
-  previewSound(sound: string): Promise<void>;
+  previewSound(sound: string, volume: number): Promise<void>;
+  /** JSON of { ms, cut, parts }; rejects with the code UNREADABLE or SILENT. */
+  readSound(uri: string, partBytes: number): Promise<string>;
   addListener(eventName: string): void;
   removeListeners(count: number): void;
 };

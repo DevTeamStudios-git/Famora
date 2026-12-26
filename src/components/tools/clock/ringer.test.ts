@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { renderSound, Ringer, showNotice } from "@/components/tools/clock/ringer";
+import { loudness, renderSound, Ringer, showNotice } from "@/components/tools/clock/ringer";
 import { SOUNDS } from "@/lib/tools/clock";
 
 const sources: { loop: boolean; start: () => void; stop: () => void }[] = [];
@@ -8,7 +8,7 @@ function fakeAudio(allowed: boolean) {
     state = "suspended";
     destination = {};
     resume = () => (allowed ? Promise.resolve(void (this.state = "running")) : new Promise(() => {}));
-    createBuffer = () => ({ copyToChannel: vi.fn() });
+    createBuffer: (...size: number[]) => { copyToChannel: () => void } = () => ({ copyToChannel: vi.fn() });
     createGain = () => ({ gain: { value: 0 }, connect: vi.fn() });
     createBufferSource = () => {
       const source = { loop: false, start: vi.fn(), stop: vi.fn(), disconnect: vi.fn(), connect: (next: unknown) => next };
@@ -30,12 +30,11 @@ afterEach(() => {
 });
 
 describe("ringing in a browser", () => {
-  it("makes a sound that can be heard and then pauses", () => {
+  it("makes a sound that can be heard", () => {
     for (const sound of SOUNDS) {
       const samples = renderSound(sound, 8000);
       expect(Math.max(...samples)).toBeGreaterThan(0.4);
       expect(Math.max(...samples.map(Math.abs))).toBeLessThanOrEqual(1);
-      expect(samples.slice(-1000).every((sample) => sample === 0)).toBe(true);
     }
   });
   // Old bug: the browser blocked the sound, and nobody was told.
@@ -47,6 +46,34 @@ describe("ringing in a browser", () => {
     vi.stubGlobal("AudioContext", fakeAudio(true));
     expect(await new Ringer().start("loud")).toBe(true);
     expect(sources.at(-1)).toMatchObject({ loop: true });
+  });
+  it("plays a sound of the member, and a built-in one when it is not here", async () => {
+    const played: number[] = [];
+    vi.stubGlobal("AudioContext", class extends fakeAudio(true) {
+      createBuffer = (...size: number[]) => { played.push(size[1]); return { copyToChannel: vi.fn() }; };
+    } as never);
+    const own = "own:0f0e0d0c-0b0a-4908-8706-050403020100";
+    expect(await new Ringer(async () => new Float32Array(1234)).start(own)).toBe(true);
+    await new Ringer(async () => null).start(own);
+    await new Ringer(async () => { throw new Error("no storage"); }).start(own);
+    const digital = renderSound("digital").length;
+    expect(played).toEqual([1234, digital, digital]);
+  });
+  it("does not start any more when it was stopped while the sound loaded", async () => {
+    vi.stubGlobal("AudioContext", fakeAudio(true));
+    let ready: (samples: Float32Array<ArrayBuffer>) => void = () => {};
+    const ringer = new Ringer(() => new Promise((done) => { ready = done; }));
+    const heard = ringer.start("own:0f0e0d0c-0b0a-4908-8706-050403020100");
+    ringer.stop();
+    ready(new Float32Array(100));
+    await heard;
+    expect(sources).toHaveLength(0);
+  });
+  it("turns a percentage into loudness", () => {
+    expect(loudness(100)).toBe(1);
+    expect(loudness(50)).toBeGreaterThan(0.25);
+    expect(loudness(10)).toBeGreaterThan(0.01);
+    expect(loudness(10)).toBeLessThan(0.05);
   });
   it("still buzzes where there is no sound at all", async () => {
     vi.stubGlobal("AudioContext", undefined);

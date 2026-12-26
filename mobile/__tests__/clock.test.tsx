@@ -1,5 +1,5 @@
 import React from 'react';
-import { TextInput } from 'react-native';
+import { Alert, TextInput } from 'react-native';
 import TestRenderer, { act, type ReactTestRenderer } from 'react-test-renderer';
 import { SnackbarProvider } from '../src/components';
 import { ClockScreen } from '../src/clock/ClockScreen';
@@ -9,15 +9,20 @@ import { PhoneStore } from '../src/personal/store';
 
 // Just enough of a phone: records in memory, and what the system allows.
 const mockRows = new Map<string, LocalRecord>();
-const mockPhone = { state: { notifications: true, channel: true, exact: true, fullScreen: true, volume: 5, hours24: true }, opened: [] as string[], sounds: [] as string[] };
+const mockPhone = { state: { notifications: true, channel: true, exact: true, fullScreen: true, hours24: true }, files: [] as object[], opened: [] as string[], sounds: [] as string[], reading: null as object | null };
 let mockStore: PhoneStore | null = null;
 jest.mock('../src/personal/native', () => ({
   toolsNative: {
     clockState: async () => JSON.stringify(mockPhone.state),
     openClockSetting: async (name: string) => void mockPhone.opened.push(name),
-    previewSound: async (sound: string) => void mockPhone.sounds.push(sound),
+    previewSound: async (sound: string, volume: number) => void mockPhone.sounds.push(sound && `${sound} ${volume}`),
+    readSound: async () => {
+      if (!mockPhone.reading) throw Object.assign(new Error('x'), { code: 'UNREADABLE' });
+      return JSON.stringify(mockPhone.reading);
+    },
   },
 }));
+jest.mock('../src/native', () => ({ ...jest.requireActual('../src/native'), pickFiles: jest.fn(async () => mockPhone.files) }));
 jest.mock('../src/status/device', () => ({ installId: async () => 'this-phone' }));
 jest.mock('../src/personal/PersonalProvider', () => {
   const { useEffect, useState } = jest.requireActual('react');
@@ -97,7 +102,7 @@ test('an alarm is made without a connection, and keeps 18:30 and "off" when edit
   expect(saved('alarm')).toEqual([]);
   await press('Monday');
   await press('Sound: Loud');
-  expect(mockPhone.sounds).toContain('loud');
+  expect(mockPhone.sounds).toContain('loud 80');
   await press('alarm-save');
   expect(saved('alarm')).toMatchObject([{ hour: 18, minute: 30, label: '<b>Study</b>', repeat: 'custom', days: [1], sound: 'loud', on: true }]);
   expect(shows('<b>Study</b>')).toBe(true);
@@ -171,4 +176,66 @@ test('settings are saved where the web reads them, and the face follows', async 
   await press('clock-tab-clock');
   expect(shows('RNSVGSvgView')).toBe(true); // Icons only; the round face is gone.
   expect(app.root.findAll(item => item.props.viewBox === '0 0 200 200')).toHaveLength(0);
+});
+
+describe('sounds', () => {
+  const part = 'QUJD';
+  const add = async () => {
+    mockPhone.files = [{ uri: 'file:///x/Morning_song.mp3', name: 'Morning_song.mp3', size: 5 }];
+    mockPhone.reading = { ms: 30_000, cut: true, parts: [part, part] };
+    await press('Add your own sound');
+    await settle();
+  };
+  it('changes how loud alarms are, and lets it be heard', async () => {
+    await open('more');
+    expect(shows('80%')).toBe(true);
+    await press('Louder');
+    expect(shows('90%')).toBe(true);
+    expect(mockPhone.sounds.at(-1)).toBe('digital 90');
+    expect(saved('profile')).toMatchObject([{ 'clock.volume': 90 }]);
+    await press('Louder');
+    await press('Louder');
+    expect(saved('profile')).toMatchObject([{ 'clock.volume': 100 }]);
+    const bar = node(props => props.testID === 'alarm-volume' && props.onAccessibilityAction);
+    await act(async () => bar.props.onAccessibilityAction({ nativeEvent: { actionName: 'decrement' } }));
+    await settle();
+    expect(saved('profile')).toMatchObject([{ 'clock.volume': 90 }]);
+  });
+  it('takes in, names, uses and deletes an own sound', async () => {
+    await open('more');
+    await add();
+    const [sound] = saved('sound');
+    expect(sound).toMatchObject({ name: 'Morning song', ms: 30_000 });
+    expect(sound.parts).toHaveLength(2);
+    expect(saved('sound-part')).toEqual([{ data: part }, { data: part }]);
+    const id = [...mockRows.values()].find(row => row.kind === 'sound')!.id;
+    expect(saved('profile')).toMatchObject([{ 'clock.sound': `own:${id}` }]);
+    const name = field('Name: Morning song');
+    await act(async () => name.props.onChangeText('Wake <b>up</b>'));
+    await act(async () => name.props.onEndEditing());
+    await settle();
+    expect(saved('sound')).toMatchObject([{ name: 'Wake <b>up</b>', parts: sound.parts }]);
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    await press('Delete: Wake <b>up</b>');
+    await act(async () => alert.mock.calls[0][2]!.find(button => button.style === 'destructive')!.onPress!());
+    await settle();
+    expect([saved('sound'), saved('sound-part')]).toEqual([[], []]);
+    // The setting still names it; what rings and what is shown is the first sound.
+    expect(app.root.findAll(item => item.props.accessibilityLabel === 'Sound for new alarms: Digital' && item.props.selected)).not.toHaveLength(0);
+    alert.mockRestore();
+  });
+  it('says why a file cannot be used', async () => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    await open('more');
+    mockPhone.reading = null;
+    mockPhone.files = [{ uri: 'file:///x/a.pdf', name: 'a.pdf', size: 5 }];
+    await press('Add your own sound');
+    mockPhone.files = [{ uri: null, name: 'long.wav', size: 1e9 }];
+    await press('Add your own sound');
+    mockPhone.files = [];
+    await press('Add your own sound');
+    expect(alert.mock.calls.map(call => call[1])).toEqual(['This file is not a sound Famora can read.', 'This file is too large.']);
+    expect(saved('sound')).toEqual([]);
+    alert.mockRestore();
+  });
 });

@@ -157,11 +157,11 @@ describe('personal tools on the phone', () => {
 });
 
 describe('the alarm clock on the phone', () => {
-  const fine: ClockState = { notifications: true, channel: true, exact: true, fullScreen: true, volume: 5, hours24: true };
+  const fine: ClockState = { notifications: true, channel: true, exact: true, fullScreen: true, hours24: true };
   it('says what is in the way of an alarm, and nothing when all is well', () => {
     expect(clockProblems(fine)).toEqual([]);
     const settings = (over: Partial<ClockState>) => clockProblems({ ...fine, ...over }).map(problem => problem.setting);
-    expect(settings({ exact: false, volume: 0 })).toEqual(['exact', 'volume']);
+    expect(settings({ exact: false })).toEqual(['exact']);
     // One thing at a time: the rest follows from notifications being off.
     expect(settings({ notifications: false, channel: false, fullScreen: false })).toEqual(['notifications']);
     expect(settings({ fullScreen: false })).toEqual(['fullScreen']);

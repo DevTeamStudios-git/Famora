@@ -1,4 +1,5 @@
-import { cleanLabel, SNOOZES, SOUNDS, type Sound } from "./alarms";
+import { cleanLabel, SNOOZES } from "./alarms";
+import { readSound, type Sound } from "./sounds";
 
 /**
  * Timers and the stopwatch. Both save moments, never a count of seconds: what
@@ -38,11 +39,20 @@ export function readTimer(data: Record<string, unknown> | null | undefined): Tim
     left: endsAt === null && amount(data.left, TIMER_LIMIT) ? data.left : null,
     span: amount(data.span, TIMER_LIMIT) ? data.span : data.duration,
     snooze: (SNOOZES as readonly unknown[]).includes(data.snooze) ? (data.snooze as number) : 5,
-    sound: SOUNDS.includes(data.sound as Sound) ? (data.sound as Sound) : "digital",
+    sound: readSound(data.sound),
     vibrate: data.vibrate !== false,
     device: typeof data.device === "string" ? data.device.slice(0, 64) : null,
   };
 }
+/**
+ * A length someone is typing. `over` are the saved lengths it stands in front
+ * of: the one from before, and those that are still on their way to being saved.
+ */
+export type LengthDraft = { over: number[]; ms: number };
+export const draftLength = (draft: LengthDraft | null, saved: number) => (draft?.over.includes(saved) ? draft.ms : saved);
+export const nextDraft = (draft: LengthDraft | null, saved: number, ms: number): LengthDraft => ({
+  over: [...(draft?.over.includes(saved) ? draft.over.slice(-5) : [saved]), ms], ms,
+});
 export const timerPhase = (timer: Timer, now: number): TimerPhase =>
   timer.endsAt !== null ? (timer.endsAt > now ? "running" : "done") : timer.left !== null ? "paused" : "ready";
 export const timeLeft = (timer: Timer, now: number) =>

@@ -44,6 +44,8 @@ object ClockAlarms {
   fun mayBeExact(context: Context) = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || manager(context).canScheduleExactAlarms()
 
   @Synchronized fun tick(context: Context, clockWasSet: Boolean = false) {
+    // Still raised from before Android ended the app.
+    if (ClockRingService.ringing.isEmpty()) ClockVolume.release(context)
     val store = ClockStore(context)
     if (store.user == null) { arm(context, null); silence(context, store); return }
     store.refresh()

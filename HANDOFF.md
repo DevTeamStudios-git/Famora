@@ -45,7 +45,8 @@ internal name for the same work.
 - **Android auto-updater:** the app reads the latest GitHub Release of
   `DevTeamStudios-git/Famora`, downloads `Famora.apk`, verifies checksum,
   package, signer and version, and installs it through Android's installer.
-  Automatic checks run on launch and every six hours, are on by default, and
+  Automatic checks run whenever the app is opened, on return after 15 minutes
+  and every six hours in the background; they are on by default and
   can be turned off in Settings; the manual "Download and Install app update(s)"
   button still works. A cancelled install is not offered again automatically for
   that version, and interrupted checks restart on the next launch. Pushing a `v*`

@@ -11,7 +11,8 @@ import {
   type Alarm, type Repeat, type SavedAlarm,
 } from './common';
 import { leftText, useNow, type ClockFormat } from './format';
-import { Choice, Part, SoundChoice, snoozeOptions, useMotion } from './parts';
+import { Choice, Part, snoozeOptions, useMotion } from './parts';
+import { SoundChoice } from './sounds';
 
 const repeatNames = (): Record<Repeat, string> => ({
   once: t('Once'), daily: t('Every day'), weekdays: t('Weekdays'), weekends: t('Weekends'), custom: t('Custom'),

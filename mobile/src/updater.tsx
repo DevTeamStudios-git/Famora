@@ -14,7 +14,13 @@ import { AppText, ListGroup, ListRow, SectionHeader, SwitchRow } from './compone
 import { radius, space } from './theme';
 import { Button, usePalette } from './ui';
 
-const AUTO_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
+/**
+ * Opening the app always looks for a new version. Coming back to it looks again
+ * after a while, so switching between apps does not use up GitHub's hourly limit.
+ */
+const RETURN_CHECK_INTERVAL_MS = 15 * 60 * 1000;
+/** The least time between two automatic checks, also when the last one failed. */
+const RETRY_INTERVAL_MS = 60 * 1000;
 const emptyUpdateState = (): AppUpdateState => ({
   supported: false,
   currentVersion: '',
@@ -34,8 +40,15 @@ const emptyUpdateState = (): AppUpdateState => ({
 });
 
 /** A downloaded update installs by itself unless the user cancelled that version. */
-const shouldAutoInstall = (state: Pick<AppUpdateState, 'state' | 'installDeclined'>) =>
-  state.state === 'READY_TO_INSTALL' && !state.installDeclined;
+const shouldAutoInstall = (
+  state: Pick<AppUpdateState, 'state' | 'installDeclined' | 'canInstall'>,
+) =>
+  !state.installDeclined &&
+  (state.state === 'READY_TO_INSTALL' ||
+    (state.state === 'PERMISSION_REQUIRED' && state.canInstall));
+
+/** Android shows its installer only over an app that is on screen. */
+const onScreen = () => AppState.currentState !== 'background';
 
 type UpdatesContextValue = {
   state: AppUpdateState;
@@ -86,7 +99,7 @@ export function updateStatusLabel(state: AppUpdateState): string {
 }
 
 export function UpdateProvider({ children }: { children: React.ReactNode }) {
-  useLocale();
+  const locale = useLocale();
   const updates = appUpdates as typeof appUpdates | undefined;
   const supported = !!updates && typeof updates.isSupported === 'function' && updates.isSupported();
   const [state, setState] = useState<AppUpdateState>(emptyUpdateState);
@@ -95,6 +108,7 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
   const permissionPromptedRef = useRef<string | null>(null);
   const relaunchPromptedRef = useRef<string | null>(null);
   const resumeInstallRef = useRef(false);
+  const lastAttemptRef = useRef(0);
 
   const applyState = useCallback((next: AppUpdateState) => {
     setState(next);
@@ -200,6 +214,7 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
     async (auto: boolean, manual: boolean) => {
       if (!supported || !updates || busyRef.current) return null;
       setBusyState(true);
+      lastAttemptRef.current = Date.now();
       try {
         const next = await updates.checkForUpdate(auto);
         applyState(next);
@@ -231,6 +246,31 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
     [applyState, setBusyState, showPermissionAlert, supported, updates],
   );
 
+  /** What automatic updates do next. `interval` is how old the last check may be. */
+  const proceed = useCallback(
+    (next: AppUpdateState, interval: number) => {
+      if (next.pendingRelaunch || !next.autoUpdates) return;
+      if (shouldAutoInstall(next)) {
+        if (onScreen()) void installInternal(false);
+        return;
+      }
+      if (next.state === 'PERMISSION_REQUIRED') {
+        showPermissionAlert(next.latestVersion, false);
+        return;
+      }
+      // An installer left without an answer reports nothing, so it only waits its turn.
+      if (['CHECKING', 'DOWNLOADING'].includes(next.state)) return;
+      if (next.state === 'INSTALLING' && interval < RETURN_CHECK_INTERVAL_MS) return;
+      const now = Date.now();
+      const age = now - next.lastCheckedAt;
+      // A negative age means the phone's clock was set back since.
+      if (age >= 0 && age < interval) return;
+      if (now - lastAttemptRef.current < Math.min(interval, RETRY_INTERVAL_MS)) return;
+      void checkInternal(true, false);
+    },
+    [checkInternal, installInternal, showPermissionAlert],
+  );
+
   const refresh = useCallback(async () => {
     if (!supported || !updates) return;
     try {
@@ -256,22 +296,9 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
         }
         if (!next.canInstall) resumeInstallRef.current = false;
       }
-      if (!next.autoUpdates) return;
-      if (shouldAutoInstall(next)) {
-        void installInternal(false);
-        return;
-      }
-      if (next.state === 'PERMISSION_REQUIRED' && !next.canInstall) {
-        showPermissionAlert(next.latestVersion, false);
-        return;
-      }
-      const stale =
-        !next.lastCheckedAt || Date.now() - next.lastCheckedAt >= AUTO_CHECK_INTERVAL_MS;
-      if (stale && !['CHECKING', 'DOWNLOADING', 'INSTALLING'].includes(next.state)) {
-        void checkInternal(true, false);
-      }
+      proceed(next, RETURN_CHECK_INTERVAL_MS);
     } catch {}
-  }, [applyState, checkInternal, installInternal, showPermissionAlert, supported, updates]);
+  }, [applyState, installInternal, proceed, supported, updates]);
 
   const downloadAndInstall = useCallback(async () => {
     await checkInternal(false, true);
@@ -290,22 +317,7 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
         applyState(next);
         permissionPromptedRef.current = null;
         resumeInstallRef.current = false;
-        if (!enabled) return;
-        if (next.pendingRelaunch) return;
-        if (shouldAutoInstall(next)) {
-          if (next.canInstall) void installInternal(false);
-          else showPermissionAlert(next.latestVersion, false);
-          return;
-        }
-        if (next.state === 'PERMISSION_REQUIRED' && !next.canInstall) {
-          showPermissionAlert(next.latestVersion, false);
-          return;
-        }
-        const stale =
-          !next.lastCheckedAt || Date.now() - next.lastCheckedAt >= AUTO_CHECK_INTERVAL_MS;
-        if (stale && !['CHECKING', 'DOWNLOADING', 'INSTALLING'].includes(next.state)) {
-          void checkInternal(true, false);
-        }
+        proceed(next, 0);
       } catch (problem) {
         Alert.alert(
           t('Update failed'),
@@ -315,8 +327,13 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
         );
       }
     },
-    [applyState, checkInternal, installInternal, showPermissionAlert, supported, updates],
+    [applyState, proceed, supported, updates],
   );
+
+  useEffect(() => {
+    if (supported)
+      updates?.saveTexts(t('Update downloaded and ready to install.'), t('Install App Update(s)'));
+  }, [locale, supported, updates]);
 
   useEffect(() => {
     if (!supported || !updates) return;
@@ -329,21 +346,7 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
         const next = await updates.getState();
         if (cancelled) return;
         applyState(next);
-        if (next.pendingRelaunch) return;
-        if (!next.autoUpdates) return;
-        if (shouldAutoInstall(next)) {
-          void installInternal(false);
-          return;
-        }
-        if (next.state === 'PERMISSION_REQUIRED' && !next.canInstall) {
-          showPermissionAlert(next.latestVersion, false);
-          return;
-        }
-        const stale =
-          !next.lastCheckedAt || Date.now() - next.lastCheckedAt >= AUTO_CHECK_INTERVAL_MS;
-        if (stale && !['CHECKING', 'DOWNLOADING', 'INSTALLING'].includes(next.state)) {
-          void checkInternal(true, false);
-        }
+        proceed(next, RETRY_INTERVAL_MS);
       } catch {}
     };
     void load();
@@ -351,7 +354,7 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
       cancelled = true;
       unsubscribe();
     };
-  }, [applyState, checkInternal, installInternal, showPermissionAlert, supported, updates]);
+  }, [applyState, proceed, supported, updates]);
 
   useEffect(() => {
     if (!supported || !updates) return;
@@ -390,7 +393,9 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
       shouldAutoInstall({
         state: state.state,
         installDeclined: state.installDeclined,
+        canInstall: state.canInstall,
       }) &&
+      onScreen() &&
       !busyRef.current
     ) {
       void installInternal(false);
@@ -464,7 +469,11 @@ export function UpdateSettings() {
         />
         <ListRow
           testID="manual-update-button"
-          title={t('Download and Install app update(s)')}
+          title={
+            state.state === 'READY_TO_INSTALL'
+              ? t('Install App Update(s)')
+              : t('Download and Install app update(s)')
+          }
           detail={updateStatusLabel(state)}
           disabled={working}
           onPress={() => {

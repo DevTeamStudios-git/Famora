@@ -43,8 +43,8 @@ const check = (what, ok, detail = "") => {
 };
 const clock = () => Number(shell("date +%s%3N"));
 
-function state(records) {
-  const extra = records ? ` --es records ${Buffer.from(JSON.stringify(records)).toString("base64")}` : "";
+function state(records, more = "") {
+  const extra = `${records ? ` --es records ${Buffer.from(JSON.stringify(records)).toString("base64")}` : ""} ${more}`;
   const answer = shell(`am broadcast --receiver-foreground --include-stopped-packages -n ${APP}/.ClockTestReceiver${extra}`);
   const data = /data="([^]*)"\s*$/.exec(answer)?.[1];
   if (!data) throw new Error(`No answer from the app: ${answer}`);
@@ -59,6 +59,31 @@ function alarm(n, at, over = {}) {
 const timer = (n, endsAt, over = {}) => ({
   id: id(n), kind: "timer", data: { name: `Timer ${n}`, duration: 25 * MINUTE, endsAt, left: null, span: 25 * MINUTE, snooze: 5, sound: "gentle", vibrate: true, device: "test-device", ...over },
 });
+/** Seconds of a stereo tone as a WAV file. */
+function wav(seconds, strength) {
+  const rate = 44_100;
+  const file = Buffer.alloc(44 + seconds * rate * 4);
+  file.write("RIFF", 0); file.writeUInt32LE(file.length - 8, 4); file.write("WAVEfmt ", 8); file.writeUInt32LE(16, 16); file.writeUInt16LE(1, 20); file.writeUInt16LE(2, 22);
+  file.writeUInt32LE(rate, 24); file.writeUInt32LE(rate * 4, 28); file.writeUInt16LE(4, 32); file.writeUInt16LE(16, 34); file.write("data", 36); file.writeUInt32LE(file.length - 44, 40);
+  for (let i = 0; i < seconds * rate * 2; i++) file.writeInt16LE(Math.round(strength * 32767 * Math.sin((i >> 1) / 12)), 44 + i * 2);
+  return file;
+}
+/** Takes in a file the way the app does; gives back what became of it. */
+function upload(n, name, content) {
+  if (content) {
+    const local = path.join(SHOTS, name);
+    mkdirSync(SHOTS, { recursive: true });
+    writeFileSync(local, content);
+    run(["push", local, `/data/local/tmp/${name}`]);
+  }
+  const from = content ? `/data/local/tmp/${name}` : name;
+  shell(`cat ${from} | run-as ${APP} sh -c 'mkdir -p files; cat > files/test-sound'`);
+  return state(null, `--es sound test-sound --es as ${id(n)}`).read;
+}
+const setVolume = (level) => shell(`cmd audio set-volume 4 ${level}`);
+const volumeRange = () => /volume is (\d+) in range \[(\d+)\.\.(\d+)\]/.exec(shell("cmd media_session volume --stream 4 --get")).slice(1).map(Number);
+/** A sound that is played as a whole shows its length in samples. */
+const playing = (seconds) => new RegExp(`\\b${seconds * 22_050}\\b`).test(shell("dumpsys media.audio_flinger"));
 /** Nothing to do before the first unlock: the records cannot be read then. */
 function clear() {
   const { rows } = state();
@@ -180,9 +205,53 @@ const scenarios = {
     await until("silence", () => !state().ringing.length && !audible());
     console.log("  ok  deleting what rings stops it");
   },
+  async sounds() {
+    setVolume(1);
+    const [before, , most] = volumeRange();
+    state([], "--ei volume 100");
+    const quiet = upload(9000, "quiet.wav", wav(7, 0.05));
+    check("a quiet recording is taken in and made loud", quiet.ms === 7000 && !quiet.cut && quiet.loudest > 0.85, JSON.stringify(quiet));
+    const long = upload(9100, "long.wav", wav(40, 0.5));
+    check("a long one is cut to 30 seconds", long.ms === 30_000 && long.cut, JSON.stringify(long));
+    const ogg = shell("ls /system/media/audio/alarms/*.ogg /product/media/audio/alarms/*.ogg 2>/dev/null | head -1").split("\n")[0];
+    if (ogg) { const read = upload(9200, ogg); check("a compressed one too", read.ms >= 1000 && read.loudest > 0.5, `${path.basename(ogg)} ${JSON.stringify(read)}`); }
+    check("silence is refused", upload(9300, "silent.wav", wav(2, 0)) === "SILENT");
+    check("what is no sound is refused", upload(9300, "fake.mp3", Buffer.from("not a sound at all".repeat(500))) === "UNREADABLE");
+    check("they wait where an alarm can read them", state().ownSounds[id(9000)] === (7 * 22_050) / 2 && state().ownSounds[id(9100)] === (30 * 22_050) / 2);
+    let at = nextMinute(30_000);
+    state([alarm(1, at, { sound: `own:${id(9100)}` })], "--ei volume 100");
+    lock();
+    await rings(at);
+    check("with the member's own sound", playing(30));
+    check("at the volume of the setting", volumeRange()[0] === most, `${before} → ${most}`);
+    await until("the ring screen", front);
+    await tap("Stop");
+    await until("silence", () => !state().ringing.length && !audible());
+    check("the phone's own volume is back", volumeRange()[0] === before);
+    at = nextMinute(30_000);
+    state([alarm(1, at, { sound: "siren" })], "--ei volume 60");
+    await rings(at);
+    check("quieter when the member wants it", volumeRange()[0] === Math.ceil(most * 0.6), `${volumeRange()[0]} of ${most}`);
+    shell(`am force-stop ${APP}`);
+    await until("silence", () => !audible());
+    await unlock();
+    shell(`am start -n ${APP}/.MainActivity`);
+    await until("the old volume", () => volumeRange()[0] === before, 30_000);
+    console.log("  ok  the volume also comes back when the app was ended in the middle and is opened again");
+    state([{ id: id(9000), kind: "sound", data: null }]);
+    const left = Object.keys(state().ownSounds);
+    check("a deleted sound leaves the phone", !left.includes(id(9000)) && left.includes(id(9100)));
+    at = nextMinute(30_000);
+    state([alarm(1, at, { sound: `own:${id(9000)}` })]);
+    await rings(at);
+    check("an alarm with a deleted sound still rings", !playing(7));
+    clear();
+    await until("silence", () => !state().ringing.length && !audible());
+  },
   async restart() {
+    upload(9100, "long.wav", wav(40, 0.5));
     const at = nextMinute(150_000);
-    plan(at, [alarm(1, at)]);
+    plan(at, [alarm(1, at, { sound: `own:${id(9100)}` })]);
     console.log("  restarting…");
     run(["reboot"]);
     await sleep(8000);
@@ -193,6 +262,7 @@ const scenarios = {
     check("the alarm is planned again", now.plan[0]?.at === at, `${Math.round((at - clock()) / 1000)} s before its time`);
     shell("input keyevent KEYCODE_SLEEP");
     await rings(at);
+    check("with the member's own sound, before the first unlock", playing(30));
     await until("the ring screen", () => awake() && front());
     await button("Stop");
     shot("restart");
@@ -264,8 +334,10 @@ const scenarios = {
 };
 const wanted = process.argv.slice(2);
 const size = statSync(APK).size;
-if (!shell(`stat -c %s $(pm path ${APP} | head -1 | cut -d: -f2)`).startsWith(String(size)) || process.env.FAMORA_INSTALL) run(["install", "-r", "-t", APK]);
-shell(`pm grant ${APP} android.permission.POST_NOTIFICATIONS; svc power stayon false; settings put global hide_error_dialogs 1; cmd connectivity airplane-mode enable; cmd media_session volume --stream 4 --set 5`);
+if (!shell(`stat -c %s $(pm path ${APP} | head -1 | cut -d: -f2)`).startsWith(String(size)) || process.env.FAMORA_INSTALL) {
+  if (!/Success/.test(run(["install", "-r", "-t", APK]))) throw new Error("The app could not be installed. Is there room on the emulator?");
+}
+shell(`pm grant ${APP} android.permission.POST_NOTIFICATIONS; svc power stayon false; settings put global hide_error_dialogs 1; cmd connectivity airplane-mode enable; cmd audio set-volume 4 5`);
 shell(`locksettings clear --old ${PIN}; locksettings set-pin ${PIN}`);
 let failed = 0;
 try {

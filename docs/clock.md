@@ -46,6 +46,25 @@ A page that is closed cannot ring, and the Clock says so. While any personal too
 - Notifications go through the service worker (`sw.js` opens the Clock on a tap).
 - The screen can be kept on while a timer runs; that only works while the tab is visible.
 
+## Sounds
+
+- **Built in.** `sounds.ts` describes twelve sounds as notes; nothing is loaded. `ClockTones.kt`
+  has the same list for the phone. `sound-cases.json` holds samples of both: after a change
+  delete it, run `sounds.test.ts`, then the Kotlin test.
+- **Uploaded.** At most 10 of 30 seconds (`own-sounds.ts`). The file itself is never kept: the
+  browser or phone that takes it in decodes it, makes it mono and as loud as an alarm, and saves
+  it in our own small format (IMA ADPCM, 11 KB a second; `codec.ts`, `ClockTones.kt`). It is
+  saved as records, `sound` with its name and up to eight `sound-part`, so it syncs, works
+  offline and is in the backup like everything else. An alarm names it as `own:<id>`.
+- **Missing.** An alarm whose sound was deleted or has not arrived yet rings with "Digital". So
+  do versions that do not know a sound. A push message brings a new alarm, not a new sound: that
+  comes when the app is next open.
+- **Volume** is the setting `clock.volume`. A browser can only be as loud as the computer is set.
+  The phone's alarm volume is set to it while something rings and put back afterwards
+  (`ClockVolume.kt`). If Android ended the app in the middle, that happens after the next alarm
+  or when Famora is opened: from Android 17 on an app in the background cannot do it. Pressing the volume keys
+  while it rings wins. A change made on another device reaches the phone when the app is next open.
+
 ## The old Clock app
 
 It kept its data in its own page (`clk_cfg`, `clk_alarms`, `clk_world`). Clock → More has a
@@ -72,9 +91,9 @@ A phone gets the result by syncing.
 zone change. It rings what is due and asks Android for the next one (`setAlarmClock`).
 `ClockRingService` makes the noise; `ClockRingActivity` is the screen over the lock screen.
 
-- After a restart Android keeps the member's files closed until the first unlock. Alarms
-  and running timers are therefore copied to storage that can be read before that, and
-  nothing else is.
+- After a restart Android keeps the member's files closed until the first unlock. Alarms,
+  running timers and uploaded sounds are therefore copied to storage that can be read before
+  that, and nothing else is.
 - Alarms nobody answers stop after 10 minutes and are shown as missed.
 
 | Permission | When it is refused |

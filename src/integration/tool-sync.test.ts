@@ -53,6 +53,22 @@ describe.skipIf(!url)("tool sync on Postgres", () => {
     await reader();
     expect(ids.every((id) => seen.has(id))).toBe(true);
   });
+  it("sends large records in several answers, and forgets none", async () => {
+    const start = (await sync(me, { since: 0, changes: [] })).cursor;
+    const ids = Array.from({ length: 40 }, () => randomUUID());
+    for (let i = 0; i < ids.length; i += 10)
+      await sync(me, { since: start, changes: ids.slice(i, i + 10).map((id) => change(id, { data: "x".repeat(60_000) })) });
+    const seen: string[] = [];
+    let cursor = start;
+    for (let round = 0; round < 20; round++) {
+      const answer = await sync(me, { since: cursor, changes: [] });
+      expect(JSON.stringify(answer).length).toBeLessThan(1.2 * 1024 * 1024);
+      seen.push(...answer.records.map((record) => record.id));
+      cursor = answer.cursor;
+      if (!answer.more) break;
+    }
+    expect(seen).toEqual(ids);
+  });
   it("refuses another tool's record, oversized and odd data", async () => {
     const id = randomUUID();
     const { accepted } = await sync(me, { since: 0, changes: [change(id, { a: 1 })] });

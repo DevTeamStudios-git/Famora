@@ -1,9 +1,7 @@
 // @vitest-environment node
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  LOOP_GAP, NEW_STOPWATCH, NOTE_GAP, SOUND_NOTES, VIBRATION, addLap, countdown, elapsed, lapList, pauseTimer, readStopwatch, readTimer, resetTimer, setDuration,
+  NEW_STOPWATCH, addLap, countdown, draftLength, elapsed, lapList, nextDraft, pauseTimer, readStopwatch, readTimer, resetTimer, setDuration,
   snoozeTimer, startTimer, startWatch, stopWatch, stopwatchTime, timeLeft, timerFraction, timerPhase, type Timer,
 } from "@/lib/tools/clock";
 
@@ -105,14 +103,14 @@ describe("the stopwatch", () => {
   });
 });
 
-it("sounds the same on the phone", () => {
-  const kotlin = readFileSync(join(process.cwd(), "mobile/android/app/src/main/java/com/famora/mobile/clock/ClockSounds.kt"), "utf8");
-  for (const [name, notes] of Object.entries(SOUND_NOTES)) {
-    const line = kotlin.split("\n").find((text) => text.includes(`"${name}" to`))!;
-    expect(line).toContain(notes[0].wave === "square" ? "SQUARE" : "SINE");
-    expect([...line.matchAll(/(\d+) to (\d+)/g)].map((match) => [Number(match[1]), Number(match[2])])).toEqual(notes.map((note) => [note.freq, note.ms]));
-    expect(line).toContain(`gap = ${LOOP_GAP[name as keyof typeof LOOP_GAP]}`);
-  }
-  expect(kotlin).toContain(`NOTE_GAP = ${NOTE_GAP}`);
-  expect(kotlin).toContain(`longArrayOf(${VIBRATION.join(", ")})`);
+it("keeps what someone types while an earlier length is still being saved", () => {
+  const preset = nextDraft(null, 25, 5);
+  const typed = nextDraft(preset, 25, 0);
+  // The preset is saved only now, and the typing goes on.
+  expect(draftLength(typed, 5)).toBe(0);
+  expect(draftLength(nextDraft(typed, 5, 6), 5)).toBe(6);
+  expect(draftLength(nextDraft(typed, 5, 6), 6)).toBe(6);
+  // Another device changed it.
+  expect(draftLength(typed, 90)).toBe(90);
+  expect(nextDraft(typed, 90, 7).over).toEqual([90, 7]);
 });

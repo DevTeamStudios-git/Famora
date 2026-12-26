@@ -56,6 +56,7 @@ class UpdateManager(private val context: Context) {
     private val LOCK = Any()
     const val ACTION_INSTALL_STATUS = "com.famora.mobile.action.UPDATE_INSTALL_STATUS"
     const val EXTRA_UPDATE_RELAUNCH = "famora.update.relaunch"
+    const val EXTRA_UPDATE_INSTALL = "famora.update.install"
     const val REPOSITORY = "DevTeamStudios-git/Famora"
     private const val API_URL = "https://api.github.com/repos/$REPOSITORY/releases/latest"
     private const val RELEASE_DOWNLOAD_PREFIX = "https://github.com/$REPOSITORY/releases/download/"
@@ -74,6 +75,9 @@ class UpdateManager(private val context: Context) {
     private const val KEY_PENDING_RELAUNCH = "pendingRelaunch"
     private const val KEY_PENDING_VERSION = "pendingRelaunchVersion"
     private const val KEY_DECLINED_VERSION = "declinedVersion"
+    private const val KEY_TEXT_READY = "textReady"
+    private const val KEY_TEXT_INSTALL = "textInstall"
+    private const val KEY_SESSION = "installSession"
     private const val JOB_ID = 4817
     private const val INSTALL_REQUEST_CODE = 4818
     private const val UPDATE_NOTIFICATION_ID = 4819
@@ -108,17 +112,23 @@ class UpdateManager(private val context: Context) {
       return 0
     }
 
+    /** Says that a new version is downloaded, with a button that opens the app and installs it. */
     fun notifyUpdateReady(context: Context, version: String) {
-      val intent = Intent(context, MainActivity::class.java).apply {
-        addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-      }
-      val flags = PendingIntent.FLAG_UPDATE_CURRENT or mutableFlag()
-      val pending = PendingIntent.getActivity(context, UPDATE_NOTIFICATION_ID, intent, flags)
+      val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+      val intent = Intent(context, MainActivity::class.java)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        .putExtra(EXTRA_UPDATE_INSTALL, true)
+      val pending = PendingIntent.getActivity(
+        context, UPDATE_NOTIFICATION_ID, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+      )
+      val install = prefs.getString(KEY_TEXT_INSTALL, null) ?: "Install App Update(s)"
       val notification = builder(context, UPDATE_CHANNEL)
-        .setSmallIcon(android.R.drawable.stat_sys_download_done)
-        .setContentTitle("Famora update ready")
-        .setContentText("Version $version is downloaded. Tap to open Famora and install.")
+        .setSmallIcon(R.drawable.ic_notification)
+        .setContentTitle("Famora $version")
+        .setContentText(prefs.getString(KEY_TEXT_READY, null) ?: "Update downloaded and ready to install.")
         .setContentIntent(pending)
+        .addAction(Notification.Action.Builder(null, install, pending).build())
+        .setOnlyAlertOnce(true)
         .setAutoCancel(true)
         .build()
       post(context, UPDATE_NOTIFICATION_ID, notification)
@@ -240,6 +250,17 @@ class UpdateManager(private val context: Context) {
     editor.commit()
   }
 
+  /** The notification is made while the app is closed, so its words are kept in the member's language. */
+  fun saveTexts(ready: String, install: String) {
+    prefs.edit().putString(KEY_TEXT_READY, ready).putString(KEY_TEXT_INSTALL, install).apply()
+  }
+
+  /** The user tapped the notification: the app installs the update as it opens, even if it was cancelled before. */
+  fun installRequested() {
+    prefs.edit().remove(KEY_DECLINED_VERSION).commit()
+    cancelUpdateNotification(context)
+  }
+
   fun setAutoUpdates(enabled: Boolean): AppUpdateStatus {
     prefs.edit().putBoolean(KEY_AUTO, enabled).commit()
     if (enabled) schedulePeriodic() else {
@@ -266,8 +287,9 @@ class UpdateManager(private val context: Context) {
 
   /**
    * Checks GitHub Releases and, when a newer version exists, downloads and
-   * installs it. With [background] true the APK is only prepared and a
-   * notification asks the user to open the app to finish installing.
+   * installs it. With [background] true, or when an [auto] check ends after the
+   * user left the app, the APK is only prepared and a notification asks the
+   * user to open the app to finish installing.
    */
   fun checkForUpdate(auto: Boolean, background: Boolean = false): AppUpdateStatus =
     synchronized(LOCK) { checkForUpdateLocked(auto, background) }
@@ -278,6 +300,8 @@ class UpdateManager(private val context: Context) {
       if (background) notifyRelaunch(context, prefs.getString(KEY_PENDING_VERSION, null))
       return currentStatus()
     }
+    // Android's installer is open; preparing the same update again would open a second one.
+    if (background && prefs.getString(KEY_STATE, null) == "INSTALLING") return currentStatus()
     persistState("CHECKING", error = null, progress = 0)
     return try {
       val release = fetchLatestRelease()
@@ -306,9 +330,11 @@ class UpdateManager(private val context: Context) {
       }
       persistState("UPDATE_AVAILABLE", error = null, progress = 0)
       val file = ensureDownloaded(release)
-      if (background) {
+      // Android silently refuses to open its installer for an app that is no longer on screen.
+      if (background || (auto && !PushNotifications.onScreen)) {
         persistState("READY_TO_INSTALL", error = null, progress = 100)
-        notifyUpdateReady(context, release.version)
+        // An open app goes straight on to the installer.
+        if (!PushNotifications.onScreen) notifyUpdateReady(context, release.version)
         return currentStatus()
       }
       installDownloaded(file, release.version)
@@ -363,6 +389,10 @@ class UpdateManager(private val context: Context) {
 
   /** Entry point for the periodic JobScheduler check. */
   fun backgroundCheck(): AppUpdateStatus = checkForUpdate(auto = true, background = true)
+
+  /** Whether an installer result is about the install in progress, not one that a newer attempt replaced. */
+  fun isCurrentInstall(sessionId: Int): Boolean =
+    !prefs.contains(KEY_SESSION) || prefs.getInt(KEY_SESSION, -1) == sessionId
 
   fun handleInstallStatus(status: Int, message: String?) {
     when (status) {
@@ -671,13 +701,24 @@ class UpdateManager(private val context: Context) {
       return currentStatus()
     }
     prefs.edit().remove(KEY_DECLINED_VERSION).commit()
+    cancelUpdateNotification(context)
     persistState("INSTALLING", error = null, progress = 100)
     val installer = context.packageManager.packageInstaller
+    // An installer left without an answer keeps its own copy of the update, which can fill a phone.
+    // Android reports each as cancelled, which must not count as an answer for this one.
+    prefs.edit().putInt(KEY_SESSION, -1).commit()
+    installer.mySessions.forEach { old ->
+      try {
+        installer.abandonSession(old.sessionId)
+      } catch (_: Exception) {
+      }
+    }
     var sessionId = -1
     try {
       val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
       params.setSize(file.length())
       sessionId = installer.createSession(params)
+      prefs.edit().putInt(KEY_SESSION, sessionId).commit()
       val session = installer.openSession(sessionId)
       try {
         session.openWrite("base.apk", 0, file.length()).use { output ->
