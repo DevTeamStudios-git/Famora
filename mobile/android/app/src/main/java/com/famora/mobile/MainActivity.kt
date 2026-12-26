@@ -1,5 +1,6 @@
 package com.famora.mobile
 
+import android.content.Intent
 import android.os.Bundle
 import com.facebook.react.ReactActivity
 import com.famora.mobile.clock.ClockNotices
@@ -13,6 +14,19 @@ class MainActivity : ReactActivity() {
     (application as MainApplication).begin()
     super.onCreate(savedInstanceState)
     UpdateManager.cancelRelaunchNotification(this)
+    if (savedInstanceState == null) installRequested(intent)
+  }
+
+  override fun onNewIntent(intent: Intent) {
+    installRequested(intent)
+    super.onNewIntent(intent)
+  }
+
+  private fun installRequested(intent: Intent?) {
+    if (intent?.getBooleanExtra(UpdateManager.EXTRA_UPDATE_INSTALL, false) != true) return
+    // Opening the app from the recent apps repeats its last intent.
+    if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+    UpdateManager(this).installRequested()
   }
 
   override fun onResume() {

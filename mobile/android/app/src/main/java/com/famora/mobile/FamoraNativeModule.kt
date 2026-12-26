@@ -415,6 +415,8 @@ class FamoraNativeModule(private val context: ReactApplicationContext) : ReactCo
     }
   }
 
+  @ReactMethod fun saveUpdateTexts(ready: String, install: String) = updates.saveTexts(ready, install)
+
   @ReactMethod fun checkForUpdate(auto: Boolean, promise: Promise) {
     updateExecutor.execute {
       try {

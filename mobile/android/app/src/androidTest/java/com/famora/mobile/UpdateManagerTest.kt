@@ -18,7 +18,14 @@ class UpdateManagerTest {
   private val manager = UpdateManager(context)
   private lateinit var saved: Map<String, *>
 
-  @Before fun reset() { saved = prefs.all.toMap(); prefs.edit().clear().commit() }
+  @Before fun reset() {
+    saved = prefs.all.toMap()
+    // A new install checks at once. Keep that out of the way, and wait for one that is already running.
+    prefs.edit().putBoolean("autoUpdates", false).commit()
+    UpdateManager.schedulePeriodicIfEnabled(context)
+    manager.backgroundCheck()
+    prefs.edit().clear().commit()
+  }
 
   @After fun restore() {
     val editor = prefs.edit().clear()
@@ -31,6 +38,7 @@ class UpdateManagerTest {
       }
     }
     editor.commit()
+    UpdateManager.schedulePeriodicIfEnabled(context)
   }
 
   @Test fun cancellingRemembersOnlyThatVersion() {
@@ -67,5 +75,43 @@ class UpdateManagerTest {
     prefs.edit().putString("state", "READY_TO_INSTALL").commit()
     manager.recoverInterrupted()
     assertEquals("READY_TO_INSTALL", manager.currentStatus().state)
+  }
+
+  @Test fun aPreparedUpdateIsAnnouncedWithAnInstallButton() {
+    if (android.os.Build.VERSION.SDK_INT >= 33) InstrumentationRegistry.getInstrumentation().uiAutomation
+      .grantRuntimePermission(context.packageName, android.Manifest.permission.POST_NOTIFICATIONS)
+    val notices = context.getSystemService(android.app.NotificationManager::class.java)
+    fun shown() = notices.activeNotifications.firstOrNull { it.id == 4819 }?.notification
+    fun waitFor(wanted: Boolean) { repeat(50) { if ((shown() != null) != wanted) Thread.sleep(100) } }
+    manager.saveTexts("Prêt", "Installer")
+    UpdateManager.notifyUpdateReady(context, "99.0")
+    waitFor(true)
+    val notice = shown()!!
+    assertEquals("Famora 99.0", notice.extras.getString("android.title"))
+    assertEquals("Prêt", notice.extras.getString("android.text"))
+    assertEquals(listOf("Installer"), notice.actions.map { it.title.toString() })
+    prefs.edit().putString("latestVersion", "99.0").putString("declinedVersion", "99.0").commit()
+    manager.installRequested()
+    assertFalse(manager.currentStatus().installDeclined)
+    waitFor(false)
+    assertNull(shown())
+  }
+
+  @Test fun aReplacedInstallIsNotTakenForAnAnswer() {
+    fun cancelled(session: Int) = UpdateInstallReceiver().onReceive(context, android.content.Intent(UpdateManager.ACTION_INSTALL_STATUS)
+      .putExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE_ABORTED).putExtra(PackageInstaller.EXTRA_SESSION_ID, session))
+    prefs.edit().putString("latestVersion", "99.0").putString("state", "INSTALLING").putInt("installSession", 8).commit()
+    cancelled(7)
+    assertEquals("INSTALLING", manager.currentStatus().state)
+    assertFalse(manager.currentStatus().installDeclined)
+    cancelled(8)
+    assertTrue(manager.currentStatus().installDeclined)
+  }
+
+  @Test fun backgroundCheckLeavesAnOpenInstallerAlone() {
+    prefs.edit().putString("latestVersion", "99.0").putString("state", "INSTALLING").putLong("lastCheckedAt", 5L).commit()
+    manager.backgroundCheck()
+    assertEquals("INSTALLING", manager.currentStatus().state)
+    assertEquals(5L, manager.currentStatus().lastCheckedAt)
   }
 }

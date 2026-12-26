@@ -30,6 +30,7 @@ const mockUpdateApi = {
     mockState = { ...mockState, autoUpdates: enabled };
     return mockState;
   }),
+  saveTexts: jest.fn(),
   checkForUpdate: jest.fn(async (_auto: boolean) => mockState),
   installUpdate: jest.fn(async () => mockState),
   clearRelaunchPrompt: jest.fn(async () => {
@@ -290,6 +291,101 @@ test('choosing Later for the install permission is not asked again on every retu
   );
   for (let i = 0; i < 3; i++) await returnToApp(appState);
   expect(alert).toHaveBeenCalledTimes(1);
+});
+
+const HOUR = 60 * 60 * 1000;
+
+test('opening the app looks for updates even when one was looked for an hour ago', async () => {
+  mockState = { ...baseState(), state: 'UP_TO_DATE', lastCheckedAt: Date.now() - HOUR };
+  await mount();
+  expect(mockUpdateApi.checkForUpdate).toHaveBeenCalledTimes(1);
+  expect(mockUpdateApi.checkForUpdate).toHaveBeenCalledWith(true);
+});
+
+test('coming back to the app looks for updates after a while, not every time', async () => {
+  mockState = { ...baseState(), state: 'UP_TO_DATE' };
+  const appState = jest.spyOn(AppState, 'addEventListener');
+  await mount();
+  for (let i = 0; i < 3; i++) await returnToApp(appState);
+  expect(mockUpdateApi.checkForUpdate).not.toHaveBeenCalled();
+
+  mockState = { ...mockState, lastCheckedAt: Date.now() - 20 * 60 * 1000 };
+  await returnToApp(appState);
+  expect(mockUpdateApi.checkForUpdate).toHaveBeenCalledTimes(1);
+});
+
+test('a failed check is tried again, but not at every return', async () => {
+  mockState = { ...baseState(), state: 'ERROR', error: 'Offline', lastCheckedAt: 0 };
+  const appState = jest.spyOn(AppState, 'addEventListener');
+  await mount();
+  for (let i = 0; i < 3; i++) await returnToApp(appState);
+  expect(mockUpdateApi.checkForUpdate).toHaveBeenCalledTimes(1);
+
+  const now = Date.now();
+  jest.spyOn(Date, 'now').mockReturnValue(now + 2 * 60 * 1000);
+  await returnToApp(appState);
+  expect(mockUpdateApi.checkForUpdate).toHaveBeenCalledTimes(2);
+});
+
+test('a phone clock that was set back does not stop the checks', async () => {
+  mockState = { ...baseState(), state: 'UP_TO_DATE', lastCheckedAt: Date.now() + 48 * HOUR };
+  await mount();
+  expect(mockUpdateApi.checkForUpdate).toHaveBeenCalledTimes(1);
+});
+
+test('an installer left without an answer does not stop later checks', async () => {
+  mockState = { ...baseState(), state: 'INSTALLING' };
+  const appState = jest.spyOn(AppState, 'addEventListener');
+  await mount();
+  await returnToApp(appState);
+  expect(mockUpdateApi.checkForUpdate).not.toHaveBeenCalled();
+  mockState = { ...mockState, lastCheckedAt: Date.now() - HOUR };
+  await returnToApp(appState);
+  expect(mockUpdateApi.checkForUpdate).toHaveBeenCalledTimes(1);
+});
+
+test('an update prepared while the app is away installs on return', async () => {
+  const appState = jest.spyOn(AppState, 'addEventListener');
+  await mount();
+  const listener = mockUpdateApi.subscribe.mock.calls[0][0];
+  const before = AppState.currentState;
+  try {
+    AppState.currentState = 'background';
+    mockState = { ...mockState, state: 'READY_TO_INSTALL', latestVersion: '1.3' };
+    await ReactTestRenderer.act(async () => listener(mockState));
+    await flush();
+    expect(mockUpdateApi.installUpdate).not.toHaveBeenCalled();
+    AppState.currentState = 'active';
+    await returnToApp(appState);
+    expect(mockUpdateApi.installUpdate).toHaveBeenCalledTimes(1);
+  } finally {
+    AppState.currentState = before;
+  }
+});
+
+test('a downloaded update has an install button, and the notification gets its words', async () => {
+  mockState = { ...baseState(), state: 'READY_TO_INSTALL', installDeclined: true };
+  const view = await mount(true);
+  expect(texts(view)).toContain('Install App Update(s)');
+  expect(mockUpdateApi.saveTexts).toHaveBeenCalledWith(
+    'Update downloaded and ready to install.',
+    'Install App Update(s)',
+  );
+});
+
+test('an install permission given later lets the waiting update install', async () => {
+  mockState = {
+    ...baseState(),
+    state: 'PERMISSION_REQUIRED',
+    latestVersion: '1.3',
+    canInstall: true,
+  };
+  mockUpdateApi.installUpdate.mockImplementation(async () => {
+    mockState = { ...mockState, state: 'INSTALLING' };
+    return mockState;
+  });
+  await mount();
+  expect(mockUpdateApi.installUpdate).toHaveBeenCalledTimes(1);
 });
 
 test('download progress and error states have readable status text', () => {
