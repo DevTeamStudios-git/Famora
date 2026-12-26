@@ -11,7 +11,7 @@ import {
 } from 'react-native';
 import { useClient } from '../client';
 import type { AvatarConfig } from '../avatar';
-import {
+import { type MapPoint,
   OPTION_LABELS,
   PODIUM_DONE,
   SLIDE_FACTS,
@@ -41,7 +41,8 @@ import { QuizAvatar } from './QuizAvatar';
 import { ChangeName, KeptOut, ManagePlayers } from './players';
 import { PlayerBadge, Pill, Stage, StageText, Standings } from './parts';
 import { PuzzleInput, PuzzleOrder, itemName } from './puzzle';
-import { ImageSlide, Podium, PollResults, TitleSlide, VideoSlide, useSlideMedia } from './slides';
+import { PinMap } from './pin-map';
+import { ImageSlide, Podium, PollResults, RevealedMap, TitleSlide, VideoSlide, useSlideMedia } from './slides';
 import { ANSWER_ACCENTS, useLayout, usePlay, type PlayPalette } from './theme';
 import type {
   HostView,
@@ -185,11 +186,12 @@ function PlayerGame({
           view={view}
           media={media}
           now={now}
-          onSubmit={async optionIds =>
+          onSubmit={async (optionIds, pin) =>
             attempt(() =>
               act('game-session-submit', {
                 sessionQuestionId: view.question!.sessionQuestionId,
                 optionIds,
+                ...(pin ? { pin } : {}),
               }),
             )
           }
@@ -421,7 +423,7 @@ export function PlayerStage({
   media: LoadingMedia;
   now: () => number;
   /** Sends an answer; false when the server refused it. */
-  onSubmit: (optionIds: string[]) => Promise<boolean>;
+  onSubmit: (optionIds: string[], pin?: MapPoint) => Promise<boolean>;
 }) {
   const q = view.question;
   if (q?.type === 'LEADERBOARD') return <Podium view={view} />;
@@ -472,7 +474,7 @@ function PlayerQuestion({
   view: ParticipantView;
   media: LoadingMedia;
   now: () => number;
-  onSubmit: (optionIds: string[]) => Promise<boolean>;
+  onSubmit: (optionIds: string[], pin?: MapPoint) => Promise<boolean>;
 }) {
   const c = usePalette();
   const play = usePlay();
@@ -481,6 +483,11 @@ function PlayerQuestion({
   const poll = q.type === 'POLL' ? readContent('POLL', q.content) : null;
   const puzzle = q.type === 'PUZZLE';
   const multi = q.type === 'MULTIPLE_SELECT' || !!poll?.multiple;
+  const map = q.type === 'MAP_PIN';
+  const { height } = useLayout();
+  // A map pin can be moved until it is confirmed.
+  const [pin, setPin] = useState<MapPoint | null>(null);
+  const myPin = view.me.submittedPin ?? pin;
   const [picked, setPicked] = useState<string[]>([]);
   const [order, setOrder] = useState(() => q.options.map(o => o.id));
   const [sent, setSent] = useState<string[] | null>(null);
@@ -491,11 +498,11 @@ function PlayerQuestion({
   const submitted = sent ?? view.me.submittedOptionIds;
   const locked = submitted && !(changing && !timeUp) ? submitted : null;
 
-  const submit = async (optionIds: string[]) => {
-    if (busy || locked || !optionIds.length) return;
+  const submit = async (optionIds: string[], at?: MapPoint) => {
+    if (busy || locked || (!optionIds.length && !at)) return;
     setBusy(true);
     Vibration.vibrate(15);
-    if (await onSubmit(optionIds)) {
+    if (await (at ? onSubmit(optionIds, at) : onSubmit(optionIds))) {
       setSent(optionIds);
       setChanging(false);
     }
@@ -522,9 +529,22 @@ function PlayerQuestion({
         ) : multi ? (
           <StageText muted size={13}>{poll ? t('Select all that apply') : t('Choose every correct answer.')}</StageText>
         ) : null}
-        <SlidePicture url={media.url} />
+        {map ? null : <SlidePicture url={media.url} />}
       </Stage>
-      {puzzle ? (
+      {map ? (
+        media.url ? (
+          <PinMap
+            testID="play-map"
+            uri={media.url}
+            label={q.prompt}
+            maxHeight={height * 0.55}
+            onPick={locked || busy || timeUp ? undefined : setPin}
+            markers={myPin ? [{ ...myPin, kind: 'mine' }] : []}
+          />
+        ) : (
+          <Busy text={t('Loading the picture…')} />
+        )
+      ) : puzzle ? (
         <PuzzleInput
           items={q.options}
           order={locked ?? order}
@@ -587,7 +607,11 @@ function PlayerQuestion({
           })}
         </View>
       )}
-      {puzzle && !locked ? (
+      {map && !locked ? (
+        <Button testID="play-submit" disabled={!pin || busy || timeUp} onPress={() => pin && void submit([], pin)}>
+          {t('Confirm my pin')}
+        </Button>
+      ) : puzzle && !locked ? (
         <Button testID="play-submit" disabled={busy || timeUp} onPress={() => void submit(order)}>
           {t('Submit my order')}
         </Button>
@@ -605,6 +629,10 @@ function PlayerQuestion({
           ? poll
             ? t('Voting closed')
             : t("Time's up!")
+          : map
+          ? pin
+            ? t('Tap again to move your pin.')
+            : t('Tap the picture to place your pin.')
           : puzzle
           ? t('Drag the items, or use the arrows.')
           : multi
@@ -673,6 +701,7 @@ function PlayerReveal({ view, media }: { view: ParticipantView; media: LoadingMe
         ) : null}
         {view.reveal?.explanation ? <StageText muted size={14}>{view.reveal.explanation}</StageText> : null}
       </Stage>
+      {q?.type === 'MAP_PIN' ? <RevealedMap view={view} media={media} /> : null}
       {puzzle && q && view.reveal ? (
         <>
           <Label heading>{t('The right order')}</Label>
@@ -952,7 +981,8 @@ export function HostStage({
         </StageText>
         {q.description ? <StageText muted>{q.description}</StageText> : null}
         {q.type === 'PUZZLE' ? <StageText muted size={13}>{t('Put these in the right order')}</StageText> : null}
-        <SlidePicture url={media.url} />
+        {q.type === 'MAP_PIN' && !reveal ? <StageText muted size={13}>{t('Place your pin on your own screen')}</StageText> : null}
+        {q.type === 'MAP_PIN' && reveal?.pin ? <RevealedMap view={view} media={media} /> : <SlidePicture url={media.url} />}
         {reveal?.explanation ? <StageText muted size={14}>{reveal.explanation}</StageText> : null}
       </Stage>
       {poll && votes ? (

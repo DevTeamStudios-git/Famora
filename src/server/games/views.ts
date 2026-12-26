@@ -10,7 +10,7 @@ import {
   type ParticipantStatus,
   type SessionState,
 } from "@/lib/games/constants";
-import { PODIUM_DONE, isPresentation, isScored, readContent, readSlideState, type SlideType } from "@/lib/games/builder/slides";
+import { PODIUM_DONE, isPresentation, isScored, readContent, readPoint, readSlideState, withoutAnswer, type MapPoint, type SlideType } from "@/lib/games/builder/slides";
 import { rankParticipants } from "@/lib/games/leaderboard";
 import type {
   HostView,
@@ -58,6 +58,8 @@ export type LoadedAnswer = {
   isCorrect: boolean | null;
   points: number;
   responseMs: number;
+  pinX?: number | null;
+  pinY?: number | null;
   selections: { optionId: string; position?: number | null }[];
 };
 
@@ -180,6 +182,9 @@ const inRightOrder = (question: LoadedQuestion) =>
 const selectedIds = (answer: LoadedAnswer) =>
   [...answer.selections].sort((a, b) => (a.position ?? 0) - (b.position ?? 0)).map((s) => s.optionId);
 
+const pinOf = (answer: LoadedAnswer | undefined): MapPoint | null =>
+  answer ? readPoint({ x: answer.pinX, y: answer.pinY }) : null;
+
 function questionView(question: LoadedQuestion, total: number, number: number | null): QuestionView {
   return {
     sessionQuestionId: question.id,
@@ -189,7 +194,8 @@ function questionView(question: LoadedQuestion, total: number, number: number | 
     type: question.type,
     prompt: question.prompt,
     description: question.description ?? null,
-    content: readContent(question.type, question.content),
+    // Deliberately no right spot for a map pin: that only comes with the reveal.
+    content: withoutAnswer(question.type, question.content),
     imagePath: question.imagePath,
     timeLimitSeconds: question.timeLimitSeconds,
     points: question.points,
@@ -210,7 +216,24 @@ function countVotes(question: LoadedQuestion): Record<string, number> {
   return distribution;
 }
 
-function revealView(question: LoadedQuestion, settings: GameSettings, voterName: ((id: string) => string) | null): RevealView {
+function pinReveal(question: LoadedQuestion, myId: string | undefined, out: ReadonlySet<string>): RevealView["pin"] {
+  if (question.type !== "MAP_PIN") return null;
+  const { target, radius, aspect } = readContent("MAP_PIN", question.content);
+  if (!target) return null;
+  const pins = question.answers.flatMap((a) => {
+    const pin = pinOf(a);
+    return pin && !out.has(a.participantId) ? [{ ...pin, inside: a.isCorrect === true, isYou: a.participantId === myId }] : [];
+  });
+  return { target, radius, aspect, pins };
+}
+
+function revealView(
+  question: LoadedQuestion,
+  settings: GameSettings,
+  voterName: ((id: string) => string) | null,
+  myId: string | undefined,
+  out: ReadonlySet<string>,
+): RevealView {
   const named = voterName && question.type === "POLL" && !readContent("POLL", question.content).anonymous;
   return {
     correctOptionIds:
@@ -230,6 +253,7 @@ function revealView(question: LoadedQuestion, settings: GameSettings, voterName:
       : null,
     answeredCount: question.answers.length,
     correctCount: question.answers.filter((a) => a.isCorrect).length,
+    pin: pinReveal(question, myId, out),
   };
 }
 
@@ -320,7 +344,7 @@ export function buildSessionView(
         )
       : null,
     slideState: live ? slideState : {},
-    reveal: revealed ? revealView(question!, settings, seesVotes ? name : null) : null,
+    reveal: revealed ? revealView(question!, settings, seesVotes ? name : null, me?.id, out) : null,
     standings: showStandings ? standings : null,
     lobby: {
       locked: session.lobbyLocked,
@@ -389,6 +413,7 @@ export function buildSessionView(
       streak: me.streak,
       rank: showStandings ? (standings.find((s) => s.participantId === me.id)?.rank ?? null) : null,
       submittedOptionIds: myAnswer ? selectedIds(myAnswer) : null,
+      submittedPin: pinOf(myAnswer),
       lastResult: revealed ? myResult(myAnswer) : null,
     },
   };
@@ -434,6 +459,7 @@ export function buildResultsView(
         return options[i]?.text || OPTION_LABELS[i] || "";
       };
       const mine = me ? q.answers.find((a) => a.participantId === me.id) : undefined;
+      const map = q.type === "MAP_PIN" ? readContent("MAP_PIN", q.content) : null;
       return {
         index: q.position,
         prompt: q.prompt,
@@ -452,6 +478,9 @@ export function buildResultsView(
               status: myResult(mine).status,
               points: mine?.points ?? 0,
             }
+          : null,
+        pin: map?.target
+          ? { imagePath: q.imagePath, imageUrl: null, target: map.target, radius: map.radius, aspect: map.aspect, mine: pinOf(mine) }
           : null,
       };
     }),

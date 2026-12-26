@@ -17,7 +17,7 @@ import {
   type QuizStatus,
 } from "@/lib/games/constants";
 import { rankParticipants } from "@/lib/games/leaderboard";
-import { readContent, takesAnswers, type SlideContent, type SlideType } from "@/lib/games/builder/slides";
+import { readContent, takesAnswers, withoutAnswer, type SlideContent, type SlideType } from "@/lib/games/builder/slides";
 import type { ResultsView, SessionView } from "@/lib/games/projections";
 import {
   GameError,
@@ -227,7 +227,7 @@ export async function getQuiz(quizId: string, mode: "preview" | "edit" = "previe
       type: q.type,
       prompt: q.prompt,
       description: q.description,
-      content: readContent(q.type, q.content),
+      content: canEdit ? readContent(q.type, q.content) : withoutAnswer(q.type, q.content),
       explanation: canEdit ? q.explanation : null,
       imagePath: q.imagePath,
       timeLimitSeconds: q.timeLimitSeconds,
@@ -370,12 +370,19 @@ export async function getResults(sessionId: string): Promise<GameResult<ResultsV
     if (session.state !== "COMPLETED" && session.state !== "CANCELLED")
       throw new GameError("This game is still in progress.");
     const questions = await loadAllQuestions(prisma, sessionId);
-    return buildResultsView(
+    const results = buildResultsView(
       session as typeof session & { state: "COMPLETED" | "CANCELLED" },
       questions,
       viewerFor(access),
       new Date(),
     );
+    // The maps of pin slides that were revealed, so the answer can be shown.
+    const paths = results.questions.flatMap((q) => (q.pin?.imagePath ? [q.pin.imagePath] : []));
+    if (paths.length) {
+      const urls = await signQuizImages(paths);
+      for (const q of results.questions) if (q.pin?.imagePath) q.pin.imageUrl = urls[q.pin.imagePath] ?? null;
+    }
+    return results;
   });
 }
 

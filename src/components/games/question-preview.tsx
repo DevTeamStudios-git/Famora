@@ -10,6 +10,7 @@ import { OPTION_LABELS } from "@/lib/games/constants";
 import { SlideMini, slideLabel } from "@/components/games/editor/slide-meta";
 import { OPTION_ACCENTS } from "@/components/games/editor/model";
 import { cn } from "@/lib/utils";
+import { PinMap } from "@/components/games/live/slides/pin-map";
 import { useT } from "@/lib/i18n/client";
 
 export type PreviewQuestion = {
@@ -64,6 +65,9 @@ function AnswerPreview({
   const multi = question.type === "MULTIPLE_SELECT" || (question.type === "POLL" && readContent("POLL", question.content).multiple);
   // Only whoever may see answers gets a puzzle in its right order.
   const ordered = question.type === "PUZZLE" && showCorrect;
+  const map = question.type === "MAP_PIN";
+  const pinned = map && showCorrect ? readContent("MAP_PIN", question.content) : null;
+  const spot = pinned?.target ? { target: pinned.target, radius: pinned.radius } : null;
   return (
     <div
       className={cn(
@@ -80,13 +84,23 @@ function AnswerPreview({
         <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 tabular-nums">
           <Clock3 className="size-3.5" aria-hidden /> {t("{seconds}s", { seconds: question.timeLimitSeconds })}</span>
       </div>
-      {question.imageUrl ? (
+      {question.imageUrl && !map ? (
         // eslint-disable-next-line @next/next/no-img-element -- signed Storage URL
         <img src={question.imageUrl} alt="" className="aspect-video w-full rounded-2xl object-cover" />
       ) : null}
       <p className={cn("text-center text-[18px] font-semibold leading-snug", !question.prompt && "text-muted-foreground")}>
         {question.prompt || t("Your question appears here")}
       </p>
+      {map && question.imageUrl ? (
+        <PinMap
+          src={question.imageUrl}
+          label={question.prompt}
+          className="max-h-[300px]"
+          circle={spot ? { target: spot.target, radius: spot.radius } : undefined}
+          markers={spot ? [{ ...spot.target, kind: "target", label: t("Right spot") }] : []}
+        />
+      ) : null}
+      {map ? <p className="text-center text-[13px] text-muted-foreground">{t("Tap the picture to place your pin.")}</p> : null}
       {multi ? (
         <p className="mx-auto inline-flex items-center gap-1.5 rounded-full bg-[var(--play-blue-soft)] px-2.5 py-1 text-[12px] font-medium text-[var(--play-blue)]">
           <ListChecks className="size-3.5" aria-hidden /> {" "}{t("Select all that apply")}</p>

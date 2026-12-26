@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { Check, Clock3, Flame, Globe2, Hourglass, Lock, LogOut, Pause, Pencil, Send, ShieldCheck, Trophy, Users, WifiOff, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import type { MapPoint } from "@/lib/games/builder/slides";
 import type { ParticipantView } from "@/lib/games/projections";
 import { cn } from "@/lib/utils";
 import { leaveGameSession, renameInGame, submitGameAnswer, takeOverGameHost, updateMyGameAvatar } from "@/server/actions/game-session";
@@ -36,9 +37,9 @@ export function PlayerScreen({ initial }: { initial: ParticipantView }) {
   const countdown = useCountdown(view.state === "QUESTION_ACTIVE" ? view.timing.questionEndsAt : null, clock);
   useTicks(countdown?.seconds ?? null, view.settings.sound && view.settings.countdownSound && !view.me.submittedOptionIds);
 
-  const submit = async (optionIds: string[]) => {
+  const submit = async (optionIds: string[], pin?: MapPoint) => {
     unlockAudio();
-    const result = await submitGameAnswer({ sessionId: view.sessionId, sessionQuestionId: view.question!.sessionQuestionId, optionIds });
+    const result = await submitGameAnswer({ sessionId: view.sessionId, sessionQuestionId: view.question!.sessionQuestionId, optionIds, pin });
     if (result.ok) playCue("submit", view.settings.sound);
     else toast.error(t(result.error));
     await refresh();

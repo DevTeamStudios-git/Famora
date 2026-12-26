@@ -30,7 +30,7 @@ import { rankParticipants } from "@/lib/games/leaderboard";
 import { drawAvatarToken, drawGameName, rerollGameNames } from "@/lib/games/names";
 import type { SessionView } from "@/lib/games/projections";
 import { secureRandomSource } from "@/lib/games/random";
-import { isNewSlide, isScored, readContent, readSlideState, takesAnswers, type QuestionContent, type SlideType } from "@/lib/games/builder/slides";
+import { isScored, pinCloseness, pinDistance, readContent, readSlideState, slideLevel, takesAnswers, type MapPoint, type QuestionContent, type SlideType } from "@/lib/games/builder/slides";
 import { applySlideAction, initialSlideState } from "@/lib/games/slide-state";
 import { applyQuestionResult, isAnswerCorrect, isPuzzleCorrect, scoreAnswer, scoringRules } from "@/lib/games/scoring";
 import {
@@ -1027,10 +1027,10 @@ export async function hostSlideAction(rawInput: unknown): Promise<GameResult<Ses
 }
 
 /**
- * Whether a quiz or game uses slides that older installed apps can't show.
- * The mobile API asks this for apps that don't announce slide support.
+ * Whether a quiz or game uses slides that an installed app can't show.
+ * `appLevel` is what the app announced (see slideLevel).
  */
-export async function usesNewSlides(ref: { quizId?: string; sessionId?: string; code?: string }): Promise<boolean> {
+export async function usesNewSlides(ref: { quizId?: string; sessionId?: string; code?: string }, appLevel = 0): Promise<boolean> {
   const access = await requireGameAccess("games.read");
   let quizId = ref.quizId;
   if (!quizId) {
@@ -1038,7 +1038,7 @@ export async function usesNewSlides(ref: { quizId?: string; sessionId?: string; 
       where: { familyId: access.familyId, ...(ref.sessionId ? { id: ref.sessionId } : { code: normalizeJoinCode(ref.code ?? "") }) },
       select: { quizId: true, questions: { select: { type: true } } },
     });
-    if (session?.questions.length) return session.questions.some((q) => isNewSlide(q.type));
+    if (session?.questions.length) return session.questions.some((q) => slideLevel(q.type) > appLevel);
     quizId = session?.quizId ?? undefined;
   }
   if (!quizId) return false;
@@ -1046,7 +1046,7 @@ export async function usesNewSlides(ref: { quizId?: string; sessionId?: string; 
     where: { quizId, quiz: { familyId: access.familyId } },
     select: { type: true },
   });
-  return slides.some((q) => isNewSlide(q.type));
+  return slides.some((q) => slideLevel(q.type) > appLevel);
 }
 
 /**
@@ -1148,7 +1148,7 @@ const ANSWER_LOCKED = "You already answered this question.";
 
 export async function submitGameAnswer(
   rawInput: unknown,
-): Promise<GameResult<{ sessionQuestionId: string; optionIds: string[] }>> {
+): Promise<GameResult<{ sessionQuestionId: string; optionIds: string[]; pin: MapPoint | null }>> {
   return runGameAction(async () => {
     const access = await requireGameAccess("games.play");
     // Only ids are accepted; any score, timestamp or correctness is stripped.
@@ -1170,20 +1170,29 @@ export async function submitGameAnswer(
         const already = question.answers.some((a) => a.participantId === me.id);
         if (already && !poll?.allowChange) throw new GameError(ANSWER_LOCKED);
 
+        const map = question.type === "MAP_PIN" ? readContent("MAP_PIN", question.content) : null;
+        if (map ? !input.pin : !!input.pin)
+          throw new GameError(map ? "Tap the picture to place your pin." : "That answer is not part of this question.");
+
         const validIds = new Set(question.options.map((o) => o.id));
         if (!input.optionIds.every((id) => validIds.has(id)))
           throw new GameError("That answer is not part of this question.");
         const puzzle = question.type === "PUZZLE";
         if (puzzle && input.optionIds.length !== question.options.length)
           throw new GameError("Put every item in order first.");
-        if (!puzzle && question.type !== "MULTIPLE_SELECT" && !poll?.multiple && input.optionIds.length !== 1)
+        if (!map && !puzzle && question.type !== "MULTIPLE_SELECT" && !poll?.multiple && input.optionIds.length !== 1)
           throw new GameError("Choose one answer.");
         const selections = {
           create: input.optionIds.map((optionId, position) => (puzzle ? { optionId, position } : { optionId })),
         };
 
         const settings = parseGameSettings(session.settings);
-        const correct = puzzle
+        // How near the pin landed: 0 outside the radius (or with no spot set).
+        const closeness =
+          map?.target && input.pin ? pinCloseness(pinDistance(input.pin, map.target, map.aspect), map.radius) : 0;
+        const correct = map
+          ? closeness > 0
+          : puzzle
           ? isPuzzleCorrect(
               input.optionIds,
               [...question.options].sort((a, b) => (a.correctPosition ?? 0) - (b.correctPosition ?? 0)).map((o) => o.id),
@@ -1201,6 +1210,7 @@ export async function submitGameAnswer(
           timeLimitMs: snapshot.questionEndsAt!.getTime() - snapshot.questionStartedAt!.getTime(),
           streakBefore: me.streak,
           rules: scoringRules(settings),
+          closeness: map ? closeness : undefined,
           speedBonus: isScored(question.type) && (readContent(question.type, question.content) as QuestionContent).speedBonus,
         });
         // Changing a vote replaces it, so nobody is ever counted twice.
@@ -1215,6 +1225,7 @@ export async function submitGameAnswer(
             responseMs: elapsed,
             isCorrect: poll ? null : correct,
             points: poll ? 0 : points,
+            ...(input.pin ? { pinX: input.pin.x, pinY: input.pin.y } : {}),
             selections,
           },
         });
@@ -1231,7 +1242,7 @@ export async function submitGameAnswer(
         if (waitingFor.length === 0 && settings.revealMode === "AUTO")
           await applyTransition(tx, access, session, { type: "ALL_ANSWERED" }, "SYSTEM", now);
 
-        return { sessionQuestionId: question.id, optionIds: input.optionIds };
+        return { sessionQuestionId: question.id, optionIds: input.optionIds, pin: input.pin ?? null };
       });
     } catch (error) {
       if ((error as { code?: string } | null)?.code === "P2002") throw new GameError(ANSWER_LOCKED);

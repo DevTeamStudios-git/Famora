@@ -9,6 +9,8 @@ import {
   COUNTDOWN_CHOICES,
   IMAGE_FITS,
   LEADERBOARD_SIZES,
+  PIN_ASPECT_RANGE,
+  PIN_RADII,
   SLIDE_BACKGROUNDS,
   TITLE_TEMPLATES,
   defaultContent,
@@ -31,6 +33,9 @@ const videoSource = z.custom<VideoSource>((value) => {
 }, "Use a YouTube or Vimeo link, or upload a video.");
 
 const question = z.strictObject({ speedBonus: z.boolean(), keepOrder: z.boolean() });
+
+const fraction = z.number().min(0).max(1);
+export const mapPointSchema = z.strictObject({ x: fraction, y: fraction });
 
 const CONTENT_SCHEMAS = {
   TITLE: z.strictObject({
@@ -67,6 +72,12 @@ const CONTENT_SCHEMAS = {
   SINGLE_CHOICE: question,
   MULTIPLE_SELECT: question,
   TRUE_FALSE: question,
+  MAP_PIN: z.strictObject({
+    speedBonus: z.boolean(),
+    target: mapPointSchema.nullable(),
+    radius: oneOf<number>(PIN_RADII.map((r) => r.value)),
+    aspect: z.number().min(PIN_ASPECT_RANGE.min).max(PIN_ASPECT_RANGE.max),
+  }),
 } as const satisfies Record<SlideType, z.ZodType<SlideContent>>;
 
 /** Checks a slide's content; a slide sent without any gets its type's defaults. */

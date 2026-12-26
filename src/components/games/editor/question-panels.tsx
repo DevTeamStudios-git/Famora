@@ -263,7 +263,7 @@ export function QuestionSettings({
 
       ) : null}
 
-      {takesAnswers(question.type) ? (
+      {takesAnswers(question.type) && question.type !== "MAP_PIN" ? (
       <ImageField
         label={t("Question image")}
         imageUrl={question.imageUrl}

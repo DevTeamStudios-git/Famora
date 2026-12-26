@@ -837,3 +837,37 @@ describe("slides", () => {
     expect(m.db.quizAnswer.create).not.toHaveBeenCalled();
   });
 });
+
+describe("map pin answers", () => {
+  const content = { speedBonus: false, target: { x: 0.5, y: 0.5 }, radius: 0.08, aspect: 2 };
+  const show = () => {
+    seed({ questions: [{ type: "MAP_PIN", content, timeLimitSeconds: 20 }], questionCount: 1 });
+    Object.assign(m.state.question!, { type: "MAP_PIN", content, options: [], answers: [] });
+  };
+  const drop = (pin: unknown) => submitGameAnswer({ sessionId: SESSION, sessionQuestionId: SQ, pin });
+  const stored = () => m.db.quizAnswer.create.mock.calls.at(-1)![0].data;
+
+  it("scores by distance on the server", async () => {
+    show();
+    expect((await drop({ x: 0.5, y: 0.5 })).ok).toBe(true);
+    expect(stored()).toMatchObject({ isCorrect: true, points: 1000, pinX: 0.5, pinY: 0.5 });
+    show();
+    // At the edge of the circle: half the points.
+    expect((await drop({ x: 0.58, y: 0.5 })).ok).toBe(true);
+    expect(stored()).toMatchObject({ isCorrect: true, points: 500 });
+    show();
+    expect((await drop({ x: 0.7, y: 0.5 })).ok).toBe(true);
+    expect(stored()).toMatchObject({ isCorrect: false, points: 0 });
+  });
+
+  it("wants a pin, not an option", async () => {
+    show();
+    m.db.quizAnswer.create.mockClear();
+    expect(await submitGameAnswer({ sessionId: SESSION, sessionQuestionId: SQ, optionIds: [OPT_A] })).toEqual({
+      ok: false,
+      error: "Tap the picture to place your pin.",
+    });
+    expect((await drop({ x: 3, y: 0 })).ok).toBe(false);
+    expect(m.db.quizAnswer.create).not.toHaveBeenCalled();
+  });
+});

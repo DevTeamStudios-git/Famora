@@ -12,10 +12,13 @@ import {
   leaderboardLast,
   newQuestion,
   parseVideoUrl,
+  pinCloseness,
+  pinDistance,
   publishIssues,
   readContent,
   toDraft,
   videoPositionMs,
+  withoutAnswer,
   type EditorQuestion,
   type SlideType,
 } from "./index";
@@ -170,5 +173,36 @@ describe("editing", () => {
   it("estimates a quiz's length from all its slides", () => {
     expect(estimateQuizDurationSeconds([{ timeLimitSeconds: 20 }])).toBe(30);
     expect(estimateQuizDurationSeconds([good(), slide("TITLE"), slide("VIDEO", { content: { ...defaultContent("VIDEO"), durationSeconds: 95 } })])).toBe(140);
+  });
+});
+
+describe("map pin", () => {
+  const target = { x: 0.4, y: 0.6 };
+  const content = (patch: Record<string, unknown> = {}) => ({ ...defaultContent("MAP_PIN"), ...patch });
+
+  it("accepts only a spot on the picture, one of the radii and a sane shape", () => {
+    const ok = (patch: Record<string, unknown>) => parseSlideContent("MAP_PIN", content(patch)).success;
+    expect(ok({ target, radius: 0.04, aspect: 1.5 })).toBe(true);
+    expect(ok({ target: { x: 1.2, y: 0.5 } })).toBe(false);
+    expect(ok({ target: { x: -0.1, y: 0.5 } })).toBe(false);
+    expect(ok({ target: { ...target, z: 1 } })).toBe(false);
+    expect(ok({ radius: 0.9 })).toBe(false);
+    expect(ok({ aspect: 0 })).toBe(false);
+  });
+
+  it("needs a picture, a marked spot and a question before publishing", () => {
+    expect(issues(slide("MAP_PIN"))).toEqual(["Slide 1 needs a map or picture."]);
+    expect(issues(slide("MAP_PIN", { imagePath: "f/quizzes/map.png" }))).toEqual(["Slide 1 needs the right spot marked on the picture."]);
+    expect(issues(slide("MAP_PIN", { imagePath: "f/quizzes/map.png", content: content({ target }) as never }))).toEqual([]);
+  });
+
+  it("strips the right spot from content, and measures distance in picture widths", () => {
+    expect(withoutAnswer("MAP_PIN", content({ target }))).toMatchObject({ target: null });
+    // On a picture twice as wide as it is tall, half the height is a quarter of the width.
+    expect(pinDistance({ x: 0.5, y: 0 }, { x: 0.5, y: 0.5 }, 2)).toBeCloseTo(0.25);
+    expect(pinCloseness(0, 0.08)).toBe(1);
+    expect(pinCloseness(0.02, 0.08)).toBe(1);
+    expect(pinCloseness(0.08, 0.08)).toBe(0.5);
+    expect(pinCloseness(0.0801, 0.08)).toBe(0);
   });
 });

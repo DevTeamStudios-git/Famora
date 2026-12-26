@@ -42,6 +42,8 @@ const questionInclude = {
       isCorrect: true,
       points: true,
       responseMs: true,
+      pinX: true,
+      pinY: true,
       selections: { select: { optionId: true, position: true } },
     },
   },

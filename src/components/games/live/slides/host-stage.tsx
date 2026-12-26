@@ -9,6 +9,7 @@ import { AnswerTile, Leaderboard, RingTimer, StagePanel } from "@/components/gam
 import { PollResults } from "@/components/games/live/slides/poll";
 import { Podium } from "@/components/games/live/slides/podium";
 import { ImageSlide, TitleSlide, VideoSlide, type StageMedia } from "@/components/games/live/slides/presentation";
+import { RevealedMap } from "@/components/games/live/slides/player-stage";
 import { PuzzleOrder } from "@/components/games/live/slides/puzzle";
 import { useCountdown, type GameClock } from "@/components/games/live/use-countdown";
 import { readContent } from "@/lib/games/builder/slides";
@@ -62,8 +63,10 @@ export function HostStage({
   const poll = q.type === "POLL" ? readContent("POLL", q.content) : null;
   const reveal = view.reveal;
   const closed = view.state === "QUESTION_ACTIVE" && countdown !== null && countdown.msLeft === 0;
-  const hint =
-    q.type === "PUZZLE"
+  const map = q.type === "MAP_PIN";
+  const hint = map
+    ? reveal ? null : t("Place your pin on your own screen")
+    : q.type === "PUZZLE"
       ? t("Put these in the right order")
       : q.type === "MULTIPLE_SELECT" || poll?.multiple
         ? t("Select all that apply")
@@ -85,7 +88,11 @@ export function HostStage({
         </div>
         {q.description ? <p className="mt-2 max-w-4xl whitespace-pre-line text-[16px] text-[var(--play-stage-muted)] sm:text-[18px]">{q.description}</p> : null}
         {hint ? <p className="mt-2 inline-flex rounded-full bg-white/10 px-3 py-1 text-[13px]">{hint}</p> : null}
-        {media.url ? (
+        {map && reveal?.pin ? (
+          <div className="mt-5">
+            <RevealedMap view={view} media={media} className="max-h-[52vh]" />
+          </div>
+        ) : media.url ? (
           // eslint-disable-next-line @next/next/no-img-element -- short-lived signed storage URL
           <img src={media.url} alt="" className="mx-auto mt-5 max-h-[34vh] rounded-2xl object-contain" />
         ) : null}
@@ -96,7 +103,7 @@ export function HostStage({
         ) : null}
       </StagePanel>
 
-      {poll && (reveal || view.liveVotes) ? (
+      {map ? null : poll && (reveal || view.liveVotes) ? (
         <PollResults
           options={q.options}
           votes={reveal?.distribution ?? view.liveVotes ?? {}}

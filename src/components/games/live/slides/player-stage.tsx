@@ -8,12 +8,13 @@ import { Check, Clock3, Hourglass, Pause, Pencil, Send, Trophy, Vote, X } from "
 
 import { Button } from "@/components/ui/button";
 import { AnswerTile, Leaderboard, RingTimer, StagePanel } from "@/components/games/live/ui";
+import { PinMap, type MapMarker } from "@/components/games/live/slides/pin-map";
 import { PollResults } from "@/components/games/live/slides/poll";
 import { Podium } from "@/components/games/live/slides/podium";
 import { ImageSlide, TitleSlide, VideoSlide, type StageMedia } from "@/components/games/live/slides/presentation";
 import { PuzzleInput, PuzzleOrder, itemName } from "@/components/games/live/slides/puzzle";
 import { useCountdown, type GameClock } from "@/components/games/live/use-countdown";
-import { readContent } from "@/lib/games/builder/slides";
+import { readContent, type MapPoint } from "@/lib/games/builder/slides";
 import type { ParticipantView } from "@/lib/games/projections";
 import { useT } from "@/lib/i18n/client";
 import { cn } from "@/lib/utils";
@@ -23,7 +24,7 @@ type StageProps = {
   media: StageMedia;
   clock: GameClock;
   /** Sends an answer; resolves to false when the server refused it. */
-  onSubmit: (optionIds: string[]) => Promise<boolean>;
+  onSubmit: (optionIds: string[], pin?: MapPoint) => Promise<boolean>;
   onSecond?: (seconds: number | null, answered: boolean) => void;
 };
 
@@ -65,9 +66,13 @@ function Answering({ view, media, clock, onSubmit }: StageProps) {
   const [sent, setSent] = useState<string[] | null>(null);
   const [changing, setChanging] = useState(false);
   const [pending, setPending] = useState(false);
+  // A map pin can be moved until it is confirmed.
+  const [pin, setPin] = useState<MapPoint | null>(null);
 
   const poll = q.type === "POLL" ? readContent("POLL", q.content) : null;
   const puzzle = q.type === "PUZZLE";
+  const map = q.type === "MAP_PIN";
+  const myPin = view.me.submittedPin ?? pin;
   const multi = q.type === "MULTIPLE_SELECT" || !!poll?.multiple;
   const submitted = sent ?? view.me.submittedOptionIds;
   const timeUp = countdown !== null && countdown.msLeft === 0;
@@ -77,13 +82,13 @@ function Answering({ view, media, clock, onSubmit }: StageProps) {
       ? Date.parse(view.timing.questionEndsAt) - Date.parse(view.timing.questionStartedAt)
       : q.timeLimitSeconds * 1000;
 
-  const submit = async (optionIds: string[]) => {
-    if (locked || pending || !optionIds.length) return;
+  const submit = async (optionIds: string[], at?: MapPoint) => {
+    if (locked || pending || (!optionIds.length && !at)) return;
     const before = sent;
     setSent(optionIds); // lock immediately; the server has the final word
     setChanging(false);
     setPending(true);
-    if (!(await onSubmit(optionIds))) setSent(before);
+    if (!(await (at ? onSubmit(optionIds, at) : onSubmit(optionIds)))) setSent(before);
     setPending(false);
   };
 
@@ -105,7 +110,7 @@ function Answering({ view, media, clock, onSubmit }: StageProps) {
         {countdown ? <RingTimer msLeft={countdown.msLeft} totalMs={totalMs} size={64} /> : null}
       </div>
 
-      {media.url ? (
+      {media.url && !map ? (
         // eslint-disable-next-line @next/next/no-img-element -- short-lived signed storage URL
         <img src={media.url} alt="" className="mx-auto max-h-[28vh] rounded-2xl object-contain" />
       ) : null}
@@ -117,7 +122,9 @@ function Answering({ view, media, clock, onSubmit }: StageProps) {
           </span>
           <p className="text-[19px] font-semibold">{poll ? t("Vote sent") : t("Answer submitted")}</p>
           <p className="text-[14px] text-muted-foreground">
-            {puzzle
+            {map
+              ? t("Your pin is in. Waiting for everyone else…")
+              : puzzle
               ? t("Your order is in. Waiting for everyone else…")
               : t("You chose {answers}. Waiting for everyone else…", {
                   answers: q.options
@@ -129,6 +136,9 @@ function Answering({ view, media, clock, onSubmit }: StageProps) {
           <p className="text-[13px] text-muted-foreground" aria-live="polite">
             {t("{answered} of {total} answered", { answered: view.answeredCount, total: view.playerCount })}
           </p>
+          {map && media.url && myPin ? (
+            <PinMap src={media.url} label={q.prompt} className="max-h-[30vh]" markers={[{ ...myPin, kind: "mine", label: t("Your pin") }]} />
+          ) : null}
           {poll?.allowChange && !timeUp ? (
             <Button
               variant="outline"
@@ -143,6 +153,26 @@ function Answering({ view, media, clock, onSubmit }: StageProps) {
         </div>
       ) : timeUp ? (
         <Waiting title={poll ? t("Voting closed") : t("Time's up")} body={poll ? t("Waiting for the results…") : t("Waiting for the answer…")} icon={Clock3} />
+      ) : map ? (
+        <>
+          {media.url ? (
+            <PinMap
+              src={media.url}
+              label={q.prompt}
+              className="max-h-[52vh]"
+              onPick={pending ? undefined : setPin}
+              markers={pin ? [{ ...pin, kind: "mine", label: t("Your pin") }] : []}
+            />
+          ) : (
+            <Waiting title={t("Loading the picture…")} body={t("Hang tight.")} />
+          )}
+          <p className="text-center text-[13px] text-muted-foreground">
+            {pin ? t("Tap again to move your pin.") : t("Tap the picture to place your pin.")}
+          </p>
+          <Button size="lg" className="w-full" disabled={!pin} loading={pending} onClick={() => pin && void submit([], pin)}>
+            {pending ? null : <Send aria-hidden />} {t("Confirm my pin")}
+          </Button>
+        </>
       ) : puzzle ? (
         <>
           <PuzzleInput items={q.options} order={order} urls={media.optionUrls} onChange={setOrder} disabled={pending} />
@@ -207,6 +237,26 @@ function PollReveal({ view }: { view: ParticipantView }) {
   );
 }
 
+/** The map with the right spot, its circle and everyone's pins. */
+export function RevealedMap({ view, media, className }: { view: Pick<ParticipantView, "question" | "reveal">; media: StageMedia; className?: string }) {
+  const t = useT();
+  const pin = view.reveal?.pin;
+  if (!pin || !media.url) return null;
+  // Your own pin is drawn last, over the others.
+  const pins: MapMarker[] = [...pin.pins]
+    .sort((a, b) => Number(a.isYou) - Number(b.isYou))
+    .map((p) => ({ x: p.x, y: p.y, inside: p.inside, kind: p.isYou ? "mine" : "other", label: p.isYou ? t("Your pin") : undefined }));
+  return (
+    <PinMap
+      src={media.url}
+      label={view.question?.prompt ?? ""}
+      className={className}
+      circle={{ target: pin.target, radius: pin.radius }}
+      markers={[...pins.filter((m) => m.kind === "other"), { ...pin.target, kind: "target", label: t("Right spot") }, ...pins.filter((m) => m.kind === "mine")]}
+    />
+  );
+}
+
 function Reveal({ view, media }: { view: ParticipantView; media: StageMedia }) {
   const t = useT();
   const q = view.question;
@@ -238,7 +288,9 @@ function Reveal({ view, media }: { view: ParticipantView; media: StageMedia }) {
           </p>
         ) : null}
       </StagePanel>
-      {q.type === "PUZZLE" ? (
+      {q.type === "MAP_PIN" ? (
+        <RevealedMap view={view} media={media} className="max-h-[52vh]" />
+      ) : q.type === "PUZZLE" ? (
         <>
           <h3 className="text-[15px] font-semibold">{t("The right order")}</h3>
           <PuzzleOrder items={q.options} order={view.reveal.correctOptionIds} urls={media.optionUrls} />

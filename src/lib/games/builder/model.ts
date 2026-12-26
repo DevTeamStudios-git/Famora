@@ -9,7 +9,7 @@ import {
   type AccentColor,
   type QuizLanguage,
 } from "./limits";
-import { SLIDE_FACTS, defaultContent, isChoice, readContent, type SlideContent, type SlideType } from "./slides";
+import { SLIDE_FACTS, defaultContent, hasOptions, isChoice, readContent, type SlideContent, type SlideType } from "./slides";
 
 export type EditorOption = {
   key: string;
@@ -88,7 +88,7 @@ export function trueFalseOptions(language: QuizLanguage, correctIndex = 0): Edit
 
 /** The empty answers, poll choices or puzzle pieces a new slide starts with. */
 function startingOptions(type: SlideType, language: QuizLanguage): EditorOption[] {
-  if (!SLIDE_FACTS[type].answers) return [];
+  if (!hasOptions(type)) return [];
   if (type === "TRUE_FALSE") return trueFalseOptions(language);
   return Array.from({ length: 4 }, (_, i) => ({
     key: newKey(),
@@ -142,8 +142,8 @@ export function changeType(question: EditorQuestion, type: SlideType, language: 
     content: readContent(type, from.content),
     points: !SLIDE_FACTS[type].scored ? 0 : SLIDE_FACTS[from.type].scored ? from.points : DEFAULT_POINTS,
   };
-  if (!SLIDE_FACTS[type].answers) return { ...question, type, options: [] };
-  if (!SLIDE_FACTS[from.type].answers) return { ...question, type, options: startingOptions(type, language) };
+  if (!hasOptions(type)) return { ...question, type, options: [] };
+  if (!hasOptions(from.type)) return { ...question, type, options: startingOptions(type, language) };
   if (type === "TRUE_FALSE") {
     const correct = question.options.findIndex((o) => o.isCorrect);
     return { ...question, type, options: trueFalseOptions(language, correct === 1 ? 1 : 0) };

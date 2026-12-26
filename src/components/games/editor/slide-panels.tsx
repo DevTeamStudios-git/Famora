@@ -17,6 +17,7 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { FieldLabel, ImageField, Segmented } from "@/components/games/editor/fields";
 import { OPTION_ACCENTS, addOption, moveItem, type EditorOption, type EditorQuestion } from "@/components/games/editor/model";
+import { PinMap } from "@/components/games/live/slides/pin-map";
 import { VideoField } from "@/components/games/editor/video-field";
 import { TitleArt } from "@/components/games/live/slides/title-art";
 import {
@@ -24,6 +25,8 @@ import {
   COUNTDOWN_CHOICES,
   IMAGE_FITS,
   LEADERBOARD_SIZES,
+  PIN_ASPECT_RANGE,
+  PIN_RADII,
   SLIDE_BACKGROUNDS,
   TITLE_TEMPLATES,
   readContent,
@@ -206,6 +209,49 @@ function LeaderboardPanel({ question, onChange }: PanelProps) {
   );
 }
 
+function MapPinPanel({ question, issues, onChange }: PanelProps) {
+  const t = useT();
+  const c = readContent("MAP_PIN", question.content);
+  const set = (patch: Partial<typeof c>) => onChange(setContent(question, patch));
+  const prompt = issues.find((i) => i.field === "prompt");
+  const problem = issues.find((i) => i.field === "media" || i.field === "target");
+  const size = useRef(1);
+  const remember = (aspect: number) => {
+    size.current = Math.min(PIN_ASPECT_RANGE.max, Math.max(PIN_ASPECT_RANGE.min, aspect || 1));
+  };
+  return (
+    <div className="space-y-5">
+      <TextField label={t("Question")} rows={2} value={question.prompt} max={500} placeholder={t("Where is Lake Geneva?")} problem={prompt && translateIssue(prompt, t)} onChange={(value) => onChange({ ...question, prompt: value })} />
+      <TextField label={t("Description")} hint={t("Optional")} value={question.description} max={CONTENT_LIMITS.description} onChange={(description) => onChange({ ...question, description })} />
+      {/* A new picture needs its spot marked again. */}
+      <ImageField
+        label={t("Map or picture")}
+        imageUrl={question.imageUrl}
+        fit="contain"
+        onChange={(image) => onChange({ ...setContent(question, { target: null }), imagePath: image?.path ?? null, imageUrl: image?.url ?? null })}
+      />
+      {question.imageUrl ? (
+        <div className="space-y-2">
+          <FieldLabel hint={c.target ? undefined : t("Not marked yet")}>{t("Right spot")}</FieldLabel>
+          <p className="text-[12.5px] text-muted-foreground">{t("Tap the picture where the answer is. Pins inside the circle score, and closer pins score more.")}</p>
+          <PinMap
+            src={question.imageUrl}
+            label={t("Map or picture")}
+            className="max-h-[52vh]"
+            onSize={remember}
+            onPick={(target) => set({ target, aspect: size.current })}
+            circle={c.target ? { target: c.target, radius: c.radius } : undefined}
+            markers={c.target ? [{ ...c.target, kind: "target", label: t("Right spot") }] : []}
+          />
+          <FieldLabel>{t("How close a pin must be")}</FieldLabel>
+          <Segmented label={t("How close a pin must be")} size="sm" value={c.radius} onChange={(radius) => set({ radius })} options={PIN_RADII.map((r) => ({ value: r.value, label: t(r.label) }))} />
+        </div>
+      ) : null}
+      {problem ? <p className="text-[12.5px] text-warning">{translateIssue(problem, t)}</p> : null}
+    </div>
+  );
+}
+
 // --- Polls and puzzles: a question with a list -------------------------------
 
 function PieceImage({ option, letter, onChange }: { option: EditorOption; letter: string; onChange: (patch: Partial<EditorOption>) => void }) {
@@ -373,6 +419,8 @@ export function SlidePanel(props: PanelProps) {
       return <VideoPanel {...props} />;
     case "LEADERBOARD":
       return <LeaderboardPanel {...props} />;
+    case "MAP_PIN":
+      return <MapPinPanel key={props.question.key} {...props} />;
     default:
       return <ListPanel {...props} />;
   }

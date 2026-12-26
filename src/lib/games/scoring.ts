@@ -69,6 +69,8 @@ export type AnswerScoreInput = {
   rules: ScoringRules;
   /** False when this slide's author turned the speed bonus off. */
   speedBonus?: boolean;
+  /** 0–1: how near a map pin landed; scales the base points. */
+  closeness?: number;
 };
 
 export type AnswerScore = {
@@ -82,7 +84,7 @@ export function scoreAnswer(input: AnswerScoreInput): AnswerScore {
   if (!input.isCorrect) return { points: 0, basePoints: 0, speedBonus: 0, streakBonus: 0 };
   const { rules } = input;
   const basePoints = Math.round(
-    clamp(rules.basePointsOverride ?? input.questionPoints, 0, MAX_POINTS),
+    clamp(rules.basePointsOverride ?? input.questionPoints, 0, MAX_POINTS) * clamp(input.closeness ?? 1, 0, 1),
   );
   const limit = Math.max(1, input.timeLimitMs);
   const elapsed = clamp(input.responseMs, 0, limit);

@@ -374,3 +374,43 @@ describe("what each viewer sees of a slide", () => {
     expect(results.polls).toEqual([{ index: 1, prompt: "Which planet has the most moons?", answeredCount: 1, options: [{ text: "A", votes: 0 }, { text: "B", votes: 1 }] }]);
   });
 });
+
+describe("a map pin slide", () => {
+  const host: Viewer = { memberId: HOST, canModerate: false, canHost: true };
+  const alice: Viewer = { memberId: ALICE, canModerate: false, canHost: false };
+  const target = { x: 0.123, y: 0.456 };
+  const map = (patch: Partial<LoadedQuestion> = {}) =>
+    question({
+      type: "MAP_PIN",
+      content: { speedBonus: false, target, radius: 0.08, aspect: 1.5 },
+      options: [],
+      answers: [
+        { participantId: "pa", isCorrect: true, points: 1000, responseMs: 1, selections: [], pinX: 0.13, pinY: 0.46 },
+        { participantId: "pb", isCorrect: false, points: 0, responseMs: 1, selections: [], pinX: 0.9, pinY: 0.9 },
+      ],
+      ...patch,
+    });
+
+  it("sends the right spot and other pins to nobody before the reveal", () => {
+    for (const viewer of [host, alice]) {
+      const text = JSON.stringify(buildSessionView(session(), map(), viewer, now));
+      expect(text).not.toContain("0.123");
+      expect(text).not.toContain("0.9");
+    }
+    const mine = buildSessionView(session(), map(), alice, now)!;
+    expect(mine.role === "PARTICIPANT" && mine.me.submittedPin).toEqual({ x: 0.13, y: 0.46 });
+  });
+
+  it("shows the spot and everyone's unnamed pins at the reveal", () => {
+    const view = buildSessionView(session({ state: "ANSWER_REVEAL" }), map({ revealedAt: now }), alice, now)!;
+    expect(view.reveal!.pin).toEqual({
+      target,
+      radius: 0.08,
+      aspect: 1.5,
+      pins: [
+        { x: 0.13, y: 0.46, inside: true, isYou: true },
+        { x: 0.9, y: 0.9, inside: false, isYou: false },
+      ],
+    });
+  });
+});

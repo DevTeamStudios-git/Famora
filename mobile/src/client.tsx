@@ -173,7 +173,7 @@ export function ClientProvider({ children }: { children: React.ReactNode }) {
             // The server answers in this language (errors, labels).
             'X-Famora-Locale': getLocale(),
             // This version can show every Quizora slide type.
-            'X-Famora-Slides': '1',
+            'X-Famora-Slides': '2',
             ...options.headers,
           },
         });

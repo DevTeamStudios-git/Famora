@@ -3,7 +3,7 @@
 // other players' scores only on leaderboards, and the mapping between a real
 // member and a randomized game name only in the host/moderator view.
 
-import type { SlideContent, SlideState, SlideType } from "@/lib/games/builder/slides";
+import type { MapPoint, SlideContent, SlideState, SlideType } from "@/lib/games/builder/slides";
 import type { ParticipantStatus, SessionState } from "@/lib/games/constants";
 import type { GameSettings, ParticipantSettings } from "@/lib/games/settings";
 
@@ -61,6 +61,17 @@ export type RevealView = {
   correctCount: number;
   /** Who chose what in a named poll. Host only; null otherwise. */
   voters: Record<string, string[]> | null;
+  /** Map pin slides: the right spot and where everyone tapped, unnamed. */
+  pin: PinReveal | null;
+};
+
+export type PinReveal = {
+  target: MapPoint;
+  /** Fraction of the picture's width. */
+  radius: number;
+  /** The picture's width / height. */
+  aspect: number;
+  pins: (MapPoint & { inside: boolean; isYou: boolean })[];
 };
 
 export type TimingView = {
@@ -121,6 +132,8 @@ export type ParticipantView = SessionBase & {
     rank: number | null;
     /** Locked selection for the current question, if submitted. */
     submittedOptionIds: string[] | null;
+    /** Where they put their pin on a map pin slide, if they did. */
+    submittedPin: MapPoint | null;
     /** Result of the current question once revealed. */
     lastResult: MyResult | null;
   };
@@ -178,6 +191,8 @@ export type ResultsView = {
     answeredCount: number;
     correctCount: number;
     myAnswer: { optionTexts: string[]; status: MyResult["status"]; points: number } | null;
+    /** Map pin slides only: the picture, the right spot and the viewer's pin. */
+    pin: { imagePath: string | null; imageUrl: string | null; target: MapPoint; radius: number; aspect: number; mine: MapPoint | null } | null;
   }[];
   /** Polls held during the game, totals only. */
   polls: { index: number; prompt: string; answeredCount: number; options: { text: string; votes: number }[] }[];

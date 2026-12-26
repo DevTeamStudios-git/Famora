@@ -15,6 +15,7 @@ import { usePalette } from '../ui';
 import { radius, space } from '../theme';
 import { QuizAvatar } from './QuizAvatar';
 import { PlayerBadge, QuizoraMark, Standings } from './parts';
+import { PinMap, type MapMarker } from './pin-map';
 import { ANSWER_ACCENTS, useLayout, usePlay } from './theme';
 import type { QuestionView, SessionView, SlideMedia, StandingRow } from './types';
 import { useSecondsLeft } from './useGame';
@@ -245,6 +246,25 @@ export function VideoSlide({ view, media, now, onEnded }: SlideProps & { onEnded
   );
 }
 
+/** The map with the right spot, its circle and everyone's pins. */
+export function RevealedMap({ view, media }: { view: SessionView; media: SlideMedia }) {
+  const { height } = useLayout();
+  const pin = view.reveal?.pin;
+  if (!pin || !media.url) return null;
+  const pins: MapMarker[] = pin.pins.map(p => ({ x: p.x, y: p.y, inside: p.inside, kind: p.isYou ? 'mine' : 'other' }));
+  return (
+    <PinMap
+      testID="revealed-map"
+      uri={media.url}
+      label={view.question?.prompt ?? ''}
+      maxHeight={height * 0.55}
+      circle={{ target: pin.target, radius: pin.radius }}
+      // Your own pin is drawn last, over the others.
+      markers={[...pins.filter(m => m.kind === 'other'), { ...pin.target, kind: 'target' }, ...pins.filter(m => m.kind === 'mine')]}
+    />
+  );
+}
+
 /** Bars with counts and shares of the people who voted. */
 export function PollResults({
   options,
@@ -439,6 +459,13 @@ export function SlideMini({ type, width }: { type: SlideType; width: number }) {
     SINGLE_CHOICE: <>{heading}{tiles([1])}</>,
     MULTIPLE_SELECT: <>{heading}{tiles([0, 3])}</>,
     TRUE_FALSE: <>{heading}{tiles([0], true)}</>,
+    MAP_PIN: (
+      <>
+        <Path d="M10 40c12-10 20 2 32-8s14-20 30-18l14 4v31a5 5 0 0 1-5 5H15a5 5 0 0 1-5-5z" fill={play.teal} />
+        <Path d="M54 36s-9-10-9-17a9 9 0 0 1 18 0c0 7-9 17-9 17z" fill={play.coral} />
+        <Circle cx={54} cy={19} r={3.5} fill="#fff" />
+      </>
+    ),
     PUZZLE: (['blue', 'coral', 'teal'] as const).map((name, i) => <Rect key={name} x={20} y={9 + i * 14} width={56} height={11} rx={3} fill={play[name]} />),
     POLL: ([['teal', 58], ['amber', 34], ['violet', 46]] as const).map(([name, w], i) => <Rect key={name} x={16} y={11 + i * 14} width={w} height={9} rx={4.5} fill={play[name]} />),
     TITLE: (

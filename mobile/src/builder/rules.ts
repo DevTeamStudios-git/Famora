@@ -5,12 +5,12 @@
 // The server enforces them; both builders show them as you edit.
 
 import { MAX_OPTIONS, MIN_OPTIONS, tKey } from "./limits";
-import { SLIDE_FACTS, isChoice, readContent, type SlideType } from "./slides";
+import { SLIDE_FACTS, hasOptions, isChoice, readContent, type SlideType } from "./slides";
 
 export type PublishIssue = {
   /** The slide's place in the quiz; null for quiz-level issues. */
   questionIndex: number | null;
-  field: "title" | "questions" | "prompt" | "options" | "correct" | "media" | "order";
+  field: "title" | "questions" | "prompt" | "options" | "correct" | "media" | "order" | "target";
   /** English text, already interpolated (used by tests and server fallbacks). */
   message: string;
   /** Translation template with `{placeholders}` for the current locale. */
@@ -46,7 +46,7 @@ export function translateIssue(
 }
 
 export function optionCountRange(type: SlideType): { min: number; max: number } {
-  if (!SLIDE_FACTS[type].answers) return { min: 0, max: 0 };
+  if (!hasOptions(type)) return { min: 0, max: 0 };
   return type === "TRUE_FALSE" ? { min: 2, max: 2 } : { min: MIN_OPTIONS, max: MAX_OPTIONS };
 }
 
@@ -79,6 +79,12 @@ export function questionIssues(
   if (!SLIDE_FACTS[question.type].answers) return issues;
 
   if (!question.prompt.trim()) add("prompt", tKey("{label} needs question text."));
+  if (question.type === "MAP_PIN") {
+    if (!question.imagePath) add("media", tKey("{label} needs a map or picture."));
+    else if (!readContent("MAP_PIN", question.content).target)
+      add("target", tKey("{label} needs the right spot marked on the picture."));
+    return issues;
+  }
   if (question.type === "MULTIPLE_SELECT" && options.allowMultipleSelect === false)
     add("options", tKey("{label}: multiple-select questions are turned off for your family."));
 

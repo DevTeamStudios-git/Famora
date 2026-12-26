@@ -1653,6 +1653,7 @@ enum QuizQuestionType {
   VIDEO
   PUZZLE
   LEADERBOARD
+  MAP_PIN
 
   @@map("quiz_question_type")
 }
@@ -1966,6 +1967,9 @@ model QuizAnswer {
   // Null for a poll vote: there is no right answer.
   isCorrect         Boolean?
   points            Int
+  // Where a map pin landed, as fractions of the picture. Null for other types.
+  pinX              Float?
+  pinY              Float?
   // Set when the answer's points were applied to participant totals (reveal).
   scoredAt          DateTime? @db.Timestamptz(6)
 

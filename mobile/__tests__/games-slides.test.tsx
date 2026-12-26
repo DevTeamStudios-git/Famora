@@ -211,7 +211,7 @@ describe('building slides', () => {
     await press(view, { testID: 'builder-add' });
     for (const kind of SLIDE_TYPES)
       expect(find(view, { testID: `add-${kind}` }).props.accessibilityLabel).toContain(SLIDE_FACTS[kind].label);
-    expect(words(view).match(/Scored/g)).toHaveLength(4);
+    expect(words(view).match(/Scored/g)).toHaveLength(5);
   });
 
   it('saves a title slide without answers or points', async () => {

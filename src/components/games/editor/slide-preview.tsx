@@ -40,8 +40,14 @@ const mixed = <T,>(list: T[]) => (list.length > 1 ? [...list.slice(1), list[0]] 
 function sampleAnswers(question: EditorQuestion, ids: string[]): LoadedAnswer[] {
   const right = question.options.filter((o) => o.isCorrect).map((o) => o.key);
   const wrong = ids.find((id) => !right.includes(id)) ?? ids[0];
+  const spot = question.type === "MAP_PIN" ? readContent("MAP_PIN", question.content) : null;
   return SAMPLE.map((_, i) => {
     const good = i !== 2;
+    // Sample pins scattered around the right spot, one of them well off.
+    const nudge = (spot?.radius ?? 0) * (good ? 0.3 * (i + 1) : 3);
+    const pin = spot?.target
+      ? { pinX: Math.min(1, Math.max(0, spot.target.x + (i % 2 ? -nudge : nudge) * 0.7)), pinY: Math.min(1, Math.max(0, spot.target.y + (i < 2 ? -nudge : nudge) * 0.5)) }
+      : {};
     const picks =
       question.type === "PUZZLE" ? (good ? ids : mixed(ids)) : question.type === "POLL" ? [ids[[0, 1, 0, 2][i] % ids.length]] : good && right.length ? right : [wrong];
     return {
@@ -49,7 +55,8 @@ function sampleAnswers(question: EditorQuestion, ids: string[]): LoadedAnswer[] 
       isCorrect: question.type === "POLL" ? null : good,
       points: good && question.type !== "POLL" ? question.points : 0,
       responseMs: 3000,
-      selections: picks.map((optionId, position) => ({ optionId, position })),
+      selections: picks.flatMap((optionId, position) => (optionId ? [{ optionId, position }] : [])),
+      ...pin,
     };
   });
 }
@@ -79,7 +86,7 @@ export function previewView(quiz: EditorQuiz, index: number, phase: Phase, role:
     points: question.points,
     revealedAt: state === "ANSWER_REVEAL" ? now : null,
     options: (type === "PUZZLE" ? mixed(options) : options).map((o, position) => ({ ...o, position })),
-    answers: state === "ANSWER_REVEAL" && ids.length ? sampleAnswers(question, ids) : [],
+    answers: state === "ANSWER_REVEAL" && (ids.length || type === "MAP_PIN") ? sampleAnswers(question, ids) : [],
   };
   const participants: LoadedParticipant[] = SAMPLE.map((p, i) => ({
     id: `p${i}`,

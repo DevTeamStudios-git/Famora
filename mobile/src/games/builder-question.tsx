@@ -38,6 +38,7 @@ import {
   isPresentation,
   isScored,
   takesAnswers,
+  type SlideContent,
   type SlideType,
 } from '../builder';
 import { t } from '../i18n';
@@ -53,7 +54,7 @@ import {
   useImageUpload,
 } from './builder-parts';
 import { TypeSheet } from './builder-sheets';
-import { PuzzleItemFields, PuzzleItems, SlideFields, SlideOptions, VideoSourceBox } from './builder-slides';
+import { MapPinBox, PuzzleItemFields, PuzzleItems, SlideFields, SlideOptions, VideoSourceBox } from './builder-slides';
 import { QuizIcon } from './icons';
 import { IconAction, minutesLabel } from './library';
 import { useKeyboardOpen } from '../components';
@@ -109,7 +110,13 @@ export function QuestionEditor({
   const explanationInput = useRef<React.ComponentRef<typeof TextInput>>(null);
   const question = quiz.questions[index];
   const upload = useImageUpload(image =>
-    onChange(q => ({ ...q, imagePath: image.path, imageUrl: image.url })),
+    onChange(q => ({
+      ...q,
+      imagePath: image.path,
+      imageUrl: image.url,
+      // A new map needs its spot marked again.
+      ...(q.type === 'MAP_PIN' ? { content: { ...q.content, target: null } as SlideContent } : {}),
+    })),
   );
   const { type } = question;
   const answered = takesAnswers(type);
@@ -119,7 +126,7 @@ export function QuestionEditor({
   const full = quiz.questions.length >= MAX_QUESTIONS;
   const mine = showIssues ? issues.filter(i => i.questionIndex === index) : [];
   const promptProblem = mine.find(i => i.field === 'prompt');
-  const mediaProblem = mine.find(i => i.field === 'media');
+  const mediaProblem = mine.find(i => i.field === 'media' || i.field === 'target');
   const estimate = minutesLabel(estimateQuizDurationSeconds(quiz.questions));
 
   const bar = (
@@ -184,9 +191,11 @@ export function QuestionEditor({
 
   const media = !hasMedia ? null : type === 'VIDEO' ? (
     <VideoSourceBox question={question} onChange={onChange} problem={mediaProblem} />
+  ) : type === 'MAP_PIN' && question.imageUrl ? (
+    <MapPinBox question={question} onChange={onChange} onReplace={upload.pick} busy={upload.busy} problem={mediaProblem} />
   ) : (
     <MediaBox
-      label={type === 'TITLE' ? t('Background image') : type === 'IMAGE' ? t('Image') : t('Question image')}
+      label={type === 'TITLE' ? t('Background image') : type === 'IMAGE' ? t('Image') : type === 'MAP_PIN' ? t('Map or picture') : t('Question image')}
       url={question.imageUrl}
       busy={upload.busy}
       fit="contain"

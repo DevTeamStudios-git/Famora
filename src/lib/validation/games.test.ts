@@ -123,3 +123,17 @@ describe("quiz validation", () => {
     expect(submitAnswerSchema.safeParse({ ...parsed, optionIds: [parsed.optionIds[0], parsed.optionIds[0]] }).success).toBe(false);
   });
 });
+
+describe("a map pin answer", () => {
+  const ids = { sessionId: "6f1c4a8e-1d2b-4c3a-9e8f-0a1b2c3d4e5f", sessionQuestionId: "7f1c4a8e-1d2b-4c3a-9e8f-0a1b2c3d4e5f" };
+  const option = "8f1c4a8e-1d2b-4c3a-9e8f-0a1b2c3d4e5f";
+
+  it("is a point on the picture or a choice of answers, never both", () => {
+    const ok = (patch: Record<string, unknown>) => submitAnswerSchema.safeParse({ ...ids, ...patch }).success;
+    expect(ok({ pin: { x: 0, y: 1 } })).toBe(true);
+    expect(ok({ pin: { x: 2, y: 0.5 } })).toBe(false);
+    expect(ok({ pin: { x: "0.5", y: 0.5 } })).toBe(false);
+    expect(ok({ pin: { x: 0.5, y: 0.5 }, optionIds: [option] })).toBe(false);
+    expect(ok({})).toBe(false);
+  });
+});

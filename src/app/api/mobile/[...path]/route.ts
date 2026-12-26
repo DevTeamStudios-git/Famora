@@ -161,7 +161,7 @@ import type { SyncRequest } from "@/lib/tools/records";
 import { syncToolRecords, ToolSyncError } from "@/server/tools/sync";
 import { tellPhones } from "@/server/tools/tell-phones";
 import { tKey } from "@/lib/games/builder/limits";
-import type { VideoContent } from "@/lib/games/builder/slides";
+import { NEWEST_SLIDE_LEVEL, type VideoContent } from "@/lib/games/builder/slides";
 import { unblockPlayer } from "@/server/actions/game-players";
 import { GameError, type GameResult } from "@/server/games/access";
 import { TABLE_ACTION, mobileTableAction, mobileTables } from "@/server/games/tables/mobile";
@@ -188,7 +188,7 @@ const objectForm = (value: Record<string, unknown> = {}) => {
 const reachOf = (request: NextRequest) =>
   z.string().uuid().safeParse(request.nextUrl.searchParams.get("message")).data;
 class PayloadTooLarge extends Error {}
-/** Apps that can show every slide type send this header. */
+/** Apps send the highest slide level they can draw (see slideLevel). */
 const SLIDES_HEADER = "x-famora-slides";
 const UPDATE_APP = tKey("Update the Famora app to use this quiz.");
 // Keep native multipart requests below the hosting platform's 4.5 MB limit.
@@ -228,7 +228,11 @@ async function jsonBody(request: NextRequest): Promise<unknown> {
 async function handle(request: NextRequest, context: Context) {
   const { path } = await context.params;
   const t = await getT();
-  const oldApp = !request.headers.get(SLIDES_HEADER);
+  const appSlides = Number(request.headers.get(SLIDES_HEADER)) || 0;
+  // Only apps behind the newest level need their quizzes checked.
+  const oldApp = appSlides < NEWEST_SLIDE_LEVEL;
+  const needsUpdate = (ref: Parameters<typeof usesNewSlides>[0], level = appSlides) =>
+    oldApp ? usesNewSlides(ref, level) : Promise.resolve(false);
   if (request.method === "GET" && path.join("/") === "config")
     return json({
       supabaseUrl: env.NEXT_PUBLIC_SUPABASE_URL,
@@ -326,7 +330,8 @@ async function handle(request: NextRequest, context: Context) {
           // A quiz's page (preview) or the builder's copy with its answers
           // (edit: creator or moderator only), with short-lived image links.
           if ((target === "quiz" || target === "edit") && path[2]) {
-            if (target === "edit" && oldApp && (await usesNewSlides({ quizId: path[2] })))
+            // Apps from the first slides could open a preview, but can't draw a map pin.
+            if (await needsUpdate({ quizId: path[2] }, target === "edit" ? appSlides : Math.max(appSlides, 1)))
               return json({ error: t(UPDATE_APP), reason: "UPDATE_APP" }, 400);
             const quiz = await getQuiz(path[2], target === "edit" ? "edit" : "preview");
             const images = await signQuizImages([
@@ -352,6 +357,8 @@ async function handle(request: NextRequest, context: Context) {
           }
           if (target === "recent") return json({ items: await listRecentGames(), active: await listMyActiveGames() });
           if (target === "session" && path[2]) {
+            if (await needsUpdate({ sessionId: path[2] }, Math.max(appSlides, 1)))
+              return json({ error: t(UPDATE_APP), reason: "UPDATE_APP" }, 400);
             const result = await syncGameSession({ sessionId: path[2] });
             if (!result.ok) return json({ error: result.error }, 400);
             return json(result.data);
@@ -601,9 +608,8 @@ async function handle(request: NextRequest, context: Context) {
           // Apps from before slides can't show them: say so up front rather
           // than leaving someone on an empty screen mid-game.
           if (
-            oldApp &&
             (action === "game-session-create" || action === "game-session-join") &&
-            (await usesNewSlides({
+            (await needsUpdate({
               quizId: typeof data.quizId === "string" ? data.quizId : undefined,
               code: typeof data.code === "string" ? data.code : undefined,
             }))
@@ -700,6 +706,7 @@ async function handle(request: NextRequest, context: Context) {
                 sessionId: target || data.sessionId,
                 sessionQuestionId: data.sessionQuestionId,
                 optionIds: data.optionIds,
+                pin: data.pin,
               });
               break;
             case "game-session-leave":

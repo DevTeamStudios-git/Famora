@@ -151,6 +151,10 @@ pnpm test:android:auth       # needs a debug build and a running emulator
   `20261226090000_game_names_and_blocks` and
   `supabase/migrations/20261226090100_game_blocks_server_only.sql`, then deploy.
   Without them every game page fails. The app can follow later.
+- **Map pin slides, order of release:** apply `20270101090000_quizora_map_pin`,
+  then deploy. Without it every live game fails, since answers are read with the
+  new pin columns. The app can follow later: an older one is told to update only
+  for a quiz that has a map pin.
 - **Who is behind a game name:** only the host gets `identities`. A chosen or
   random name comes without photo or saved character, and its results stay off
   the family leaderboard, since either would give the player away.

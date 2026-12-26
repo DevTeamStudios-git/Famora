@@ -2,7 +2,7 @@
 // on the web). The server decides what each role may see; the app only
 // renders it.
 import type { AvatarConfig } from '../avatar';
-import type { SlideContent, SlideState, SlideType } from '../builder';
+import type { MapPoint, SlideContent, SlideState, SlideType } from '../builder';
 
 export type SessionState =
   | 'LOBBY'
@@ -62,6 +62,13 @@ export type RevealView = {
   correctCount: number;
   /** Who chose what in a named poll (host only). */
   voters: Record<string, string[]> | null;
+  /** Map pin slides: the right spot and where everyone tapped, unnamed. */
+  pin?: {
+    target: MapPoint;
+    radius: number;
+    aspect: number;
+    pins: (MapPoint & { inside: boolean; isYou: boolean })[];
+  } | null;
 };
 
 /** Links to the live slide's pictures and video. */
@@ -132,6 +139,7 @@ export type ParticipantView = SessionBase & {
     streak: number;
     rank: number | null;
     submittedOptionIds: string[] | null;
+    submittedPin?: MapPoint | null;
     lastResult: MyResult | null;
   };
 };

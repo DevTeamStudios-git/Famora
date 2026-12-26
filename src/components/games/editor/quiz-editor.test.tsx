@@ -103,7 +103,7 @@ describe("slides", () => {
     const dialog = screen.getByRole("dialog");
     for (const name of ["Single choice", "Multiple select", "True or false", "Puzzle", "Poll", "Title", "Image", "Video", "Final leaderboard"])
       expect(within(dialog).getByRole("button", { name: new RegExp(`^${name}`) })).toBeInTheDocument();
-    expect(within(dialog).getAllByText("Scored")).toHaveLength(4);
+    expect(within(dialog).getAllByText("Scored")).toHaveLength(5);
   });
 
   it("shows only what the slide type has", async () => {

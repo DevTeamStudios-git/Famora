@@ -1,6 +1,6 @@
 "use client";
 
-import { CircleDot, Heading, Image as ImageIcon, ListChecks, ListOrdered, MonitorPlay, ToggleLeft, Trophy, Vote } from "lucide-react";
+import { CircleDot, Heading, Image as ImageIcon, ListChecks, ListOrdered, MapPin, MonitorPlay, ToggleLeft, Trophy, Vote } from "lucide-react";
 
 import { SLIDE_FACTS, type SlideType } from "@/lib/games/builder/slides";
 import type { Translator } from "@/lib/i18n/types";
@@ -11,6 +11,7 @@ export const SLIDE_ICONS: Record<SlideType, typeof CircleDot> = {
   MULTIPLE_SELECT: ListChecks,
   TRUE_FALSE: ToggleLeft,
   PUZZLE: ListOrdered,
+  MAP_PIN: MapPin,
   POLL: Vote,
   IMAGE: ImageIcon,
   VIDEO: MonitorPlay,
@@ -44,6 +45,15 @@ const MINIS: Record<SlideType, React.ReactNode> = {
           <path d={`M26 ${12.5 + i * 14}h3M26 ${15.5 + i * 14}h3`} stroke="#fff" strokeWidth="1.4" />
         </g>
       ))}
+    </>
+  ),
+  MAP_PIN: (
+    <>
+      <rect x="10" y="6" width="76" height="48" rx="5" fill="var(--play-blue-soft)" />
+      <path d="M10 40c12-10 20 2 32-8s14-20 30-18l14 4v31a5 5 0 0 1-5 5H15a5 5 0 0 1-5-5z" fill="var(--play-teal)" />
+      <circle cx="54" cy="31" r="12" fill="#fff" opacity="0.45" />
+      <path d="M54 33s-8-9-8-15a8 8 0 0 1 16 0c0 6-8 15-8 15z" fill="var(--play-coral)" />
+      <circle cx="54" cy="18" r="3" fill="#fff" />
     </>
   ),
   POLL: (

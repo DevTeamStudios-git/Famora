@@ -10,6 +10,7 @@ import {
 } from 'react-native';
 import { useClient } from '../client';
 import {
+  readContent,
   OPTION_LABELS,
   SLIDE_FACTS,
   isChoice,
@@ -44,6 +45,7 @@ import {
   usePalette,
 } from '../ui';
 import { space, TARGET } from '../theme';
+import { PinMap } from './pin-map';
 import { QuizIcon, type QuizIconName } from './icons';
 import { QuizoraMark } from './parts';
 import { ANSWER_ACCENTS, useLayout, usePlay, type PlayPalette } from './theme';
@@ -707,7 +709,9 @@ export function QuizPage({
                 {question.prompt}
               </AppText>
             ) : null}
-            {image ? (
+            {image && question.type === 'MAP_PIN' ? (
+              <PinnedPreview uri={image} label={question.prompt} content={question.content} />
+            ) : image ? (
               <Image
                 source={{ uri: image }}
                 style={{ width: '100%', aspectRatio: 16 / 9, borderRadius: radius.control }}
@@ -928,3 +932,17 @@ export function SharingSheet({
 
 /** A category's label in the reader's language. */
 export const categoryText = (key: string) => t(categoryLabel(key));
+
+/** A map pin slide's picture; editors also see the right spot. */
+function PinnedPreview({ uri, label, content }: { uri: string; label: string; content: unknown }) {
+  const { target, radius: reach } = readContent('MAP_PIN', content);
+  return (
+    <PinMap
+      uri={uri}
+      label={label}
+      maxHeight={280}
+      circle={target ? { target, radius: reach } : undefined}
+      markers={target ? [{ ...target, kind: 'target' }] : []}
+    />
+  );
+}

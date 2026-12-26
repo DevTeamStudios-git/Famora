@@ -16,6 +16,7 @@ import { ManagePlayers } from "@/components/games/players/manage-players";
 import { playCue } from "@/components/games/live/sounds";
 import { Leaderboard, PlayerAvatar, StagePanel } from "@/components/games/live/ui";
 import { QuizAvatar } from "@/components/games/avatar/quiz-avatar";
+import { PinMap } from "@/components/games/live/slides/pin-map";
 import { useT } from "@/lib/i18n/client";
 
 export function ResultsScreen({ results, canHost }: { results: ResultsView; canHost: boolean }) {
@@ -153,11 +154,25 @@ export function ResultsScreen({ results, canHost }: { results: ResultsView; canH
                   <p className="text-[12.5px] text-muted-foreground">
                     {t("Question {number} · {correct} of {answered} correct", { number: i + 1, correct: q.correctCount, answered: q.answeredCount })}</p>
                   <p className="mt-1 text-[15px] font-medium">{q.prompt}</p>
+                  {q.pin?.imageUrl ? (
+                    <div className="mt-3">
+                      <PinMap
+                        src={q.pin.imageUrl}
+                        label={q.prompt}
+                        className="max-h-[40vh]"
+                        circle={{ target: q.pin.target, radius: q.pin.radius }}
+                        markers={[
+                          { ...q.pin.target, kind: "target", label: t("Right spot") },
+                          ...(q.pin.mine ? [{ ...q.pin.mine, kind: "mine" as const, label: t("Your pin") }] : []),
+                        ]}
+                      />
+                    </div>
+                  ) : null}
                   <p className="mt-2 flex items-start gap-1.5 text-[13.5px]">
                     <Check className="mt-0.5 size-4 shrink-0 text-[var(--play-green)]" aria-hidden />
                     <span>
                       <span className="sr-only">{t("Correct answer:")}</span>
-                      {q.correctAnswers.join(q.type === "PUZZLE" ? " → " : ", ")}
+                      {q.type === "MAP_PIN" ? t("The spot marked on the picture") : q.correctAnswers.join(q.type === "PUZZLE" ? " → " : ", ")}
                     </span>
                   </p>
                   {q.myAnswer ? (
@@ -167,7 +182,11 @@ export function ResultsScreen({ results, canHost }: { results: ResultsView; canH
                       ) : (
                         <X className="mt-0.5 size-4 shrink-0 text-[var(--play-coral)]" aria-hidden />
                       )}
-                      {t("You: {answer}", { answer: q.myAnswer.optionTexts.length ? q.myAnswer.optionTexts.join(q.type === "PUZZLE" ? " → " : ", ") : t("no answer") })}
+                      {q.pin?.mine
+                        ? q.myAnswer.status === "CORRECT"
+                          ? t("You: inside the circle")
+                          : t("You: outside the circle")
+                        : t("You: {answer}", { answer: q.myAnswer.optionTexts.length ? q.myAnswer.optionTexts.join(q.type === "PUZZLE" ? " → " : ", ") : t("no answer") })}
                       {q.myAnswer.points ? ` · +${q.myAnswer.points.toLocaleString()}` : ""}
                     </p>
                   ) : null}

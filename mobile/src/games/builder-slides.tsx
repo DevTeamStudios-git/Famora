@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { Image, Pressable, Text, View } from 'react-native';
 import { useClient } from '../client';
 import {
@@ -7,16 +7,19 @@ import {
   IMAGE_FITS,
   LEADERBOARD_SIZES,
   OPTION_LABELS,
+  PIN_ASPECT_RANGE,
+  PIN_RADII,
   SLIDE_BACKGROUNDS,
   TITLE_TEMPLATES,
   dropBlankOptions,
-  isChoice,
   isPresentation,
+  isScored,
   moveItem,
   parseVideoUrl,
   readContent,
   translateIssue,
   watchUrl,
+  withoutAnswer,
   type EditorQuestion,
   type PublishIssue,
   type SlideContent,
@@ -27,6 +30,7 @@ import { pickFile } from '../native';
 import { Button, Label, Toggle, radius, styles, usePalette } from '../ui';
 import { Field, tr, useImageUpload } from './builder-parts';
 import { QuizIcon } from './icons';
+import { PinMap } from './pin-map';
 import { Chip, IconAction } from './library';
 import { TitleArt } from './slides';
 import { ANSWER_ACCENTS, usePlay } from './theme';
@@ -452,6 +456,61 @@ export function PuzzleItemFields({ question, index, onChange }: PanelProps & { i
   );
 }
 
+/** A map pin slide's picture: tap it to mark the right spot. */
+export function MapPinBox({
+  question,
+  onChange,
+  onReplace,
+  busy,
+  problem,
+}: PanelProps & { onReplace: () => void; busy: boolean; problem?: PublishIssue }) {
+  const c = usePalette();
+  const size = useRef(1);
+  const content = readContent('MAP_PIN', question.content);
+  const set = setContent(onChange);
+  return (
+    <View style={{ gap: 10 }}>
+      <Label muted style={{ fontSize: 13 }}>
+        {t('Tap the picture where the answer is. Pins inside the circle score, and closer pins score more.')}
+      </Label>
+      <PinMap
+        testID="builder-map"
+        uri={question.imageUrl!}
+        label={t('Map or picture')}
+        maxHeight={360}
+        onSize={aspect => {
+          size.current = Math.min(PIN_ASPECT_RANGE.max, Math.max(PIN_ASPECT_RANGE.min, aspect));
+        }}
+        onPick={target => set({ target, aspect: size.current })}
+        circle={content.target ? { target: content.target, radius: content.radius } : undefined}
+        markers={content.target ? [{ ...content.target, kind: 'target' }] : []}
+      />
+      <Choices
+        label={t('How close a pin must be')}
+        value={content.radius}
+        testID="pin-radius"
+        options={PIN_RADII.map(r => ({ value: r.value, label: t(r.label) }))}
+        onChange={reach => set({ radius: reach })}
+      />
+      <View style={[styles.row, { gap: 10 }]}>
+        <Button secondary disabled={busy} onPress={onReplace}>
+          {busy ? t('Uploading…') : t('Replace image')}
+        </Button>
+        <IconAction
+          compact
+          danger
+          icon="trash"
+          label={t('Remove image')}
+          onPress={() => onChange(q => ({ ...q, imagePath: null, imageUrl: null, content: { ...q.content, target: null } as SlideContent }))}
+        />
+      </View>
+      {problem ? (
+        <Label style={{ color: c.danger, fontSize: 13 }}>{translateIssue(problem, tr)}</Label>
+      ) : null}
+    </View>
+  );
+}
+
 // ---------------------------------------------------------------------------
 // Preview: the game's own screens, with sample players
 // ---------------------------------------------------------------------------
@@ -523,11 +582,11 @@ export function previewView(
       sessionQuestionId: question.key,
       index,
       total,
-      number: isChoice(type) || type === 'PUZZLE' ? index + 1 : null,
+      number: isScored(type) ? index + 1 : null,
       type,
       prompt: question.prompt,
       description: question.description || null,
-      content: question.content,
+      content: withoutAnswer(type, question.content),
       imagePath: null,
       timeLimitSeconds: question.timeLimitSeconds,
       points: question.points,

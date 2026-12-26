@@ -147,3 +147,13 @@ describe("streaks and totals", () => {
     expect(personalStats(zero, 0).averageResponseMs).toBeNull();
   });
 });
+
+describe("map pin closeness", () => {
+  const r = rules({ scoringMode: "STANDARD" });
+
+  it("scales the base points and the speed bonus, and gives nothing outside the circle", () => {
+    expect(scoreAnswer({ ...base, responseMs: 0, rules: r, closeness: 0.5 }).points).toBe(750);
+    expect(scoreAnswer({ ...base, responseMs: 0, rules: r, closeness: 1 }).points).toBe(1500);
+    expect(scoreAnswer({ ...base, isCorrect: false, responseMs: 0, rules: r, closeness: 0 }).points).toBe(0);
+  });
+});

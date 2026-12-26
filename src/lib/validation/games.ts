@@ -16,8 +16,8 @@ import {
   QUIZ_LANGUAGE_CODES,
   type QuestionType,
 } from "@/lib/games/constants";
-import { CONTENT_LIMITS, SLIDE_ACTIONS, SLIDE_TYPES, isChoice, isScored, takesAnswers } from "@/lib/games/builder/slides";
-import { parseSlideContent } from "@/lib/validation/slides";
+import { CONTENT_LIMITS, SLIDE_ACTIONS, SLIDE_TYPES, hasOptions, isChoice, isScored } from "@/lib/games/builder/slides";
+import { mapPointSchema, parseSlideContent } from "@/lib/validation/slides";
 import { isValidJoinCode, normalizeJoinCode } from "@/lib/games/codes";
 import { playerNameSchema } from "@/lib/validation/player-name";
 import { gameSettingsPatchSchema } from "@/lib/games/settings";
@@ -86,7 +86,7 @@ export const quizQuestionDraftSchema = z.object({
     ...slide,
     content: content.data,
     points: isScored(slide.type) ? slide.points : 0,
-    options: !takesAnswers(slide.type)
+    options: !hasOptions(slide.type)
       ? []
       : slide.options.map((option) =>
           slide.type === "PUZZLE"
@@ -220,14 +220,18 @@ export const videoUploadSchema = z.object({
 });
 export const confirmVideoSchema = z.object({ path: storagePath });
 
-export const submitAnswerSchema = z.object({
-  sessionId: uuid,
-  sessionQuestionId: uuid,
-  optionIds: z
-    .array(uuid)
-    .min(1, "Choose an answer.")
-    .max(MAX_OPTIONS)
-    .refine((ids) => new Set(ids).size === ids.length, "Each answer can be chosen once."),
-});
+export const submitAnswerSchema = z
+  .object({
+    sessionId: uuid,
+    sessionQuestionId: uuid,
+    optionIds: z
+      .array(uuid)
+      .max(MAX_OPTIONS)
+      .refine((ids) => new Set(ids).size === ids.length, "Each answer can be chosen once.")
+      .default([]),
+    /** A map pin slide's answer: where the player tapped. */
+    pin: mapPointSchema.optional(),
+  })
+  .refine((answer) => (answer.optionIds.length > 0) !== !!answer.pin, "Choose an answer.");
 
 export type SubmitAnswerInput = z.infer<typeof submitAnswerSchema>;

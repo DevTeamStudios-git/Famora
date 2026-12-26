@@ -17,6 +17,7 @@ export const SLIDE_TYPES = [
   "MULTIPLE_SELECT",
   "TRUE_FALSE",
   "PUZZLE",
+  "MAP_PIN",
   "POLL",
   "IMAGE",
   "VIDEO",
@@ -40,6 +41,7 @@ export const SLIDE_FACTS: Record<SlideType, SlideFacts> = {
   MULTIPLE_SELECT: { label: tKey("Multiple select"), hint: tKey("Several right answers, all needed."), group: "QUESTION", scored: true, answers: true },
   TRUE_FALSE: { label: tKey("True or false"), hint: tKey("A statement players judge."), group: "QUESTION", scored: true, answers: true },
   PUZZLE: { label: tKey("Puzzle"), hint: tKey("Put the items in the right order."), group: "QUESTION", scored: true, answers: true },
+  MAP_PIN: { label: tKey("Map pin"), hint: tKey("Tap the right spot on a map or picture."), group: "QUESTION", scored: true, answers: true },
   POLL: { label: tKey("Poll"), hint: tKey("Ask for opinions. No points."), group: "OPINION", scored: false, answers: true },
   TITLE: { label: tKey("Title"), hint: tKey("Open the quiz or a new part of it."), group: "PRESENTATION", scored: false, answers: false },
   IMAGE: { label: tKey("Image"), hint: tKey("Show a picture on every screen."), group: "PRESENTATION", scored: false, answers: false },
@@ -59,8 +61,14 @@ export const isPresentation = (type: SlideType) => type === "TITLE" || type === 
 /** Scored by the options a player picks (not by their order). */
 export const isChoice = (type: SlideType): type is "SINGLE_CHOICE" | "MULTIPLE_SELECT" | "TRUE_FALSE" =>
   type === "SINGLE_CHOICE" || type === "MULTIPLE_SELECT" || type === "TRUE_FALSE";
-/** Types older apps can't show. */
-export const isNewSlide = (type: SlideType) => !isChoice(type);
+/** Answered by picking from, or ordering, a list of options. */
+export const hasOptions = (type: SlideType) => takesAnswers(type) && type !== "MAP_PIN";
+/**
+ * What an installed app must be able to draw to show this type: 0 every app,
+ * 1 the first slides, 2 map pins. Apps announce theirs (X-Famora-Slides).
+ */
+export const slideLevel = (type: SlideType) => (type === "MAP_PIN" ? NEWEST_SLIDE_LEVEL : isChoice(type) ? 0 : 1);
+export const NEWEST_SLIDE_LEVEL = 2;
 
 // --- Content ----------------------------------------------------------------
 
@@ -128,6 +136,17 @@ export type LeaderboardContent = {
   stepByStep: boolean;
   confetti: boolean;
 };
+/** A place on the slide's picture, as fractions of its width and height. */
+export type MapPoint = { x: number; y: number };
+export type MapPinContent = {
+  speedBonus: boolean;
+  /** The right spot. Never sent to anyone playing before the reveal. */
+  target: MapPoint | null;
+  /** How far a pin may land, as a fraction of the picture's width. */
+  radius: number;
+  /** The picture's width / height, so distances are the same both ways. */
+  aspect: number;
+};
 export type QuestionContent = {
   speedBonus: boolean;
   /** Keep the answers in this order even when the host shuffles answers. */
@@ -144,6 +163,7 @@ export type SlideContentByType = {
   SINGLE_CHOICE: QuestionContent;
   MULTIPLE_SELECT: QuestionContent;
   TRUE_FALSE: QuestionContent;
+  MAP_PIN: MapPinContent;
 };
 export type SlideContent = SlideContentByType[SlideType];
 
@@ -158,6 +178,7 @@ const DEFAULTS: SlideContentByType = {
   SINGLE_CHOICE: QUESTION_CONTENT,
   MULTIPLE_SELECT: QUESTION_CONTENT,
   TRUE_FALSE: QUESTION_CONTENT,
+  MAP_PIN: { speedBonus: true, target: null, radius: 0.08, aspect: 1 },
 };
 
 export const defaultContent = <T extends SlideType>(type: T): SlideContentByType[T] => ({ ...DEFAULTS[type] });
@@ -172,6 +193,16 @@ export const CONTENT_LIMITS = {
   itemDescription: 120,
 } as const;
 
+/** How forgiving a map pin slide is; values are fractions of the picture's width. */
+export const PIN_RADII = [
+  { value: 0.04, label: tKey("Very precise") },
+  { value: 0.08, label: tKey("Precise") },
+  { value: 0.14, label: tKey("Normal") },
+  { value: 0.22, label: tKey("Generous") },
+] as const;
+/** Width / height of pictures a pin can be placed on. */
+export const PIN_ASPECT_RANGE = { min: 1 / 20, max: 20 } as const;
+
 /** Allowed values for content fields that are picked from a list. */
 const CHOICES: Record<string, readonly unknown[]> = {
   template: TITLE_TEMPLATES.map((t) => t.id),
@@ -179,6 +210,7 @@ const CHOICES: Record<string, readonly unknown[]> = {
   countdownSeconds: COUNTDOWN_CHOICES,
   fit: IMAGE_FITS.map((f) => f.id),
   size: LEADERBOARD_SIZES,
+  radius: PIN_RADII.map((r) => r.value),
 };
 
 /** Stored content, with a default for anything missing or no longer valid. */
@@ -189,11 +221,46 @@ export function readContent<T extends SlideType>(type: T, raw: unknown): SlideCo
   for (const [key, fallback] of Object.entries(defaults)) {
     const value = stored[key];
     if (key === "source") result[key] = readVideoSource(value);
+    else if (key === "target") result[key] = readPoint(value);
+    else if (key === "aspect")
+      result[key] = typeof value === "number" && value >= PIN_ASPECT_RANGE.min && value <= PIN_ASPECT_RANGE.max ? value : fallback;
     else if (key === "durationSeconds") result[key] = typeof value === "number" && value > 0 ? value : null;
     else if (CHOICES[key]) result[key] = CHOICES[key].includes(value) ? value : fallback;
     else result[key] = typeof value === typeof fallback ? value : fallback;
   }
   return result as SlideContentByType[T];
+}
+
+// --- Map pin ----------------------------------------------------------------
+
+const fraction = (v: unknown): v is number => typeof v === "number" && v >= 0 && v <= 1;
+
+export function readPoint(raw: unknown): MapPoint | null {
+  if (!raw || typeof raw !== "object") return null;
+  const { x, y } = raw as Record<string, unknown>;
+  return fraction(x) && fraction(y) ? { x, y } : null;
+}
+
+/** A slide's content with the answer left out, for people who mustn't know it yet. */
+export function withoutAnswer(type: SlideType, raw: unknown): SlideContent {
+  const content = readContent(type, raw);
+  return type === "MAP_PIN" ? { ...(content as MapPinContent), target: null } : content;
+}
+
+/** The distance between two places, as a fraction of the picture's width. */
+export function pinDistance(a: MapPoint, b: MapPoint, aspect: number): number {
+  return Math.hypot(a.x - b.x, (a.y - b.y) / aspect);
+}
+
+/**
+ * How much of the points a pin earns: nothing outside the radius, everything
+ * within a quarter of it, and from there down to half at the edge.
+ */
+export function pinCloseness(distance: number, radius: number): number {
+  // The margin keeps a pin drawn exactly on the circle inside it.
+  if (!(distance <= radius + 1e-9)) return 0;
+  const inner = radius / 4;
+  return distance <= inner ? 1 : 1 - 0.5 * Math.min(1, (distance - inner) / (radius - inner));
 }
 
 // --- Video ------------------------------------------------------------------
