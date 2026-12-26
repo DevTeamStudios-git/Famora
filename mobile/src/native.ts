@@ -76,6 +76,7 @@ export const unsupportedUpdateState = (): AppUpdateState => ({
 type NativeUpdateServices = {
   getUpdateState(): Promise<AppUpdateState>;
   setAutoUpdates(enabled: boolean): Promise<AppUpdateState>;
+  saveUpdateTexts(ready: string, install: string): void;
   checkForUpdate(auto: boolean): Promise<AppUpdateState>;
   installUpdate(): Promise<AppUpdateState>;
   clearRelaunchPrompt(): Promise<AppUpdateState>;
@@ -144,6 +145,9 @@ export const appUpdates = {
     if (!updates) return unsupportedUpdateState();
     return updates.setAutoUpdates(enabled);
   },
+  /** The words of the notification shown while the app is closed. */
+  saveTexts: (ready: string, install: string): void =>
+    updateBridge()?.saveUpdateTexts(ready, install),
   checkForUpdate: async (auto: boolean): Promise<AppUpdateState> => {
     const updates = updateBridge();
     if (!updates) return unsupportedUpdateState();

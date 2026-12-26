@@ -2307,6 +2307,7 @@
   "Version {version} (build {build})": "Versão {version} (build {build})",
   "Install app updates automatically": "Instalar atualizações do aplicativo automaticamente",
   "When automatic updates are on, Famora checks GitHub Releases, downloads a newer version and opens the installer. You can still install updates manually at any time.": "Quando as atualizações automáticas estão ativadas, o Famora verifica as versões do GitHub, baixa uma versão mais recente e abre o instalador. Você ainda pode instalar atualizações manualmente a qualquer momento.",
+  "Install App Update(s)": "Instalar atualização(ões)",
   "Download and Install app update(s)": "Baixar e instalar atualização(ões) do aplicativo",
   "Relaunch now": "Reiniciar agora",
   "App updates are available in the Android app.": "As atualizações do aplicativo estão disponíveis no aplicativo Android.",
